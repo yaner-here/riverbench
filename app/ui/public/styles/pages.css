@@ -1120,6 +1120,53 @@ button.rw-matrix-cell:hover,
   border-left: 1px solid rgba(255, 255, 255, 0.06);
 }
 
+.rw-trainer-strategy-matrix {
+  container-type: inline-size;
+}
+
+.rw-trainer-matrix-swatch {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+.rw-trainer-matrix-cell {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--palette-paper-elevation4);
+  color: var(--palette-text-secondary);
+  font-size: clamp(8px, 3cqi, 11px);
+  font-weight: 600;
+}
+
+.rw-trainer-matrix-cell[data-coverage='solved'] {
+  color: white;
+  text-shadow: 0 1px 2px #000;
+}
+
+.rw-trainer-matrix-cell[data-coverage='unsampled'] {
+  background-image: repeating-linear-gradient(135deg, transparent 0 4px, rgba(255, 255, 255, 0.12) 4px 5px);
+}
+
+.rw-trainer-matrix-cell[data-hero-hand='true'] {
+  outline: 2px solid white;
+  outline-offset: -2px;
+}
+
+.rw-trainer-matrix-segments {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  display: flex;
+}
+
 .rw-trainer-stage {
   padding: 16px;
   display: flex;

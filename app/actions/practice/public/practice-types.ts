@@ -1,4 +1,5 @@
 import type { GradeKind } from '../../../ui/public/icons.tsx'
+import type { BrowserSolveResult } from '../../../data/public/browser-cfr.ts'
 import type {
   GtoBlockerImpact,
   GtoBreakdownBucket,
@@ -66,6 +67,9 @@ export interface SpotSolutionPayload {
   exactPrecomputed: boolean
   sampleEvidence?: GtoSampleEvidence
   solvedInBrowser?: boolean
+  rangeCoverage?: BrowserSolveResult['rangeCoverage']
+  handCoverage?: BrowserSolveResult['handCoverage']
+  heroInputRange?: string
   actions: GtoSpotAction[]
   heroRangeCount: number
   villainRangeCount: number
@@ -274,8 +278,8 @@ export const DEFAULT_TRAINER_SETTINGS: TrainerSettings = {
   swapPositions: false,
   customPotBb: 14.5,
   customStackBb: 85,
-  customHeroRange: 'QQ+,AKs,AKo,AQs,AJs,KQs,QJs,JTs,T9s,98s,77,44',
-  customVillainRange: 'JJ+,AKs,AQs,AJs,AKo,AQo,KQs,QJs,JTs,T9s,87s,66',
+  customHeroRange: '',
+  customVillainRange: '',
   customActorSide: 'OOP',
   customPreflopActions: '',
   customFlopActions: '',

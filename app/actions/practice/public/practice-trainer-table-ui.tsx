@@ -148,7 +148,7 @@ type TrainerTablesProps = {
   settings: TrainerSettings
   startTrainingSession: () => Promise<void>
   submitFrequencyAction: (tIdx: number) => Promise<void>
-  actionToneColor: (kind: GtoSpotAction['kind'], idx: number) => string
+  actionToneColor: (actions: readonly GtoSpotAction[], idx: number) => string
   submitTableAction: (tIdx: number, actionCode: string) => Promise<void>
   submitSimulationAction: (index: number, hand: SparringHand, turn: number, action: SparringAction) => void
   dealNewHandForTable: (tIdx: number) => Promise<void>
@@ -323,7 +323,7 @@ export function TrainerTables(handle: Handle<TrainerTablesProps>) {
                         type="button"
                         data-tst={`trainer-action-${act.code}`}
                         class="rw-btn rw-btn-lg min-w-[116px] flex items-center justify-center gap-2 text-white shadow"
-                        style={{ background: actionToneColor(act.kind, aIdx) }}
+                        style={{ background: actionToneColor(actions, aIdx) }}
                         mix={on('click', () => {
                           void submitTableAction(tIdx, act.code)
                         })}

@@ -67,6 +67,7 @@ export interface BrowserSolveRequest {
   includeActionLikelihoods?: boolean
   preserveHeroClasses?: boolean
   sampleRangeByWeight?: boolean
+  preferredHeroHands?: readonly string[] // Existing combinations or classes to retain when the acting range is sampled.
 }
 
 export interface BrowserRangeCoverage {
@@ -311,6 +312,7 @@ function capRangeStratified(
   maxN: number,
   locks?: ReadonlyMap<string, Record<string, number>>,
   preferHeavier = false,
+  priorities?: ReadonlyMap<string, number>,
 ): ComboEntry[] {
   if (range.length <= maxN) {
     return range.map((c) => ({ ...c, scale: 1 }))
@@ -326,17 +328,26 @@ function capRangeStratified(
   }
 
   const classes = [...byClass.values()]
+  const rank = (entry: ComboEntry) =>
+    Math.min(priorities?.get(entry.combo) ?? Number.MAX_SAFE_INTEGER, priorities?.get(entry.cls) ?? Number.MAX_SAFE_INTEGER)
   for (const group of classes) {
     group.sort((a, b) => Number(locks?.has(b.combo) ?? false) - Number(locks?.has(a.combo) ?? false) ||
+      rank(a) - rank(b) ||
       (preferHeavier ? b.w - a.w : 0))
   }
   if (classes.length >= maxN) {
     const isLocked = (group: ComboEntry[]) => locks?.has(group[0]!.cls) || locks?.has(group[0]!.combo)
     const lockedClasses = classes.filter(isLocked)
-    const otherClasses = classes.filter((group) => !isLocked(group))
-    const remaining = maxN - lockedClasses.length
-    if (remaining < 0) throw new Error('节点锁超过当前求解范围预算。请减少锁定手牌或缩小范围。')
-    const selected = [...lockedClasses]
+    const unlocked = classes.filter((group) => !isLocked(group))
+    const available = maxN - lockedClasses.length
+    if (available < 0) throw new Error('节点锁超过当前求解范围预算。请减少锁定手牌或缩小范围。')
+    const preferred = unlocked.filter(([entry]) => rank(entry!) < Number.MAX_SAFE_INTEGER)
+      .sort(([a], [b]) => rank(a!) - rank(b!))
+      .slice(0, available)
+    const selected = [...lockedClasses, ...preferred]
+    const remaining = maxN - selected.length
+    const retained = new Set(preferred)
+    const otherClasses = unlocked.filter((group) => !retained.has(group))
     if (preferHeavier && remaining > 0) {
       const weights = otherClasses.map((group) => group.reduce((sum, entry) => sum + entry.w, 0))
       const total = weights.reduce((sum, weight) => sum + weight, 0)
@@ -607,17 +618,22 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
     lockMap.set(lock.hand.trim(), lock.probs)
   }
   const weightSamples = holeCount === 2 && (coverClasses || req.preserveHeroClasses === true || req.sampleRangeByWeight === true)
-  const H = capRangeStratified(heroRange, maxHeroCap, lockMap, weightSamples)
+  const priorities = holeCount === 2 && req.preferredHeroHands?.length
+    ? new Map(req.preferredHeroHands.map((hand, index) => [hand, index])) : undefined
+  const preferred = (entry: ComboEntry) => priorities?.has(entry.combo) || priorities?.has(entry.cls)
+  const H = capRangeStratified(heroRange, maxHeroCap, lockMap, weightSamples, priorities)
   const V = capRangeStratified(oppRange, maxVilCap, undefined, weightSamples)
   let unpaired = H.filter((hero) => V.every((opp) => combosOverlap(hero.holes, opp.holes)))
-  if (coverClasses || (useCompactExact && unpaired.length === H.length)) {
+  if (coverClasses || unpaired.some(preferred) || (useCompactExact && unpaired.length === H.length)) {
     const extraBudget = useCompactExact ? 1 : 3
     const restoredClasses = new Set<string>()
     for (let extra = 0; extra < extraBudget && unpaired.length; extra++) {
       let witness: ComboEntry | undefined
       let mostPairs = 0
+      const requested = unpaired.filter(preferred)
+      const needsPair = requested.length ? requested : unpaired
       for (const opp of oppRange) {
-        const pairs = unpaired.filter((hero) => !combosOverlap(hero.holes, opp.holes)).length
+        const pairs = needsPair.filter((hero) => !combosOverlap(hero.holes, opp.holes)).length
         if (pairs > mostPairs || (pairs > 0 && pairs === mostPairs && witness && opp.w > witness.w)) {
           witness = opp
           mostPairs = pairs

@@ -1,9 +1,9 @@
-import { cards, deck, handClass, parseRange, ranks, score } from '../../../data/public/poker.js'
+import { cards, cardText, deck, grid, handClass, parseRange, ranks, score } from '../../../data/public/poker.js'
 import { solveCustomSpotInBrowser } from '../../../data/public/browser-cfr.ts'
 import { hasConditionalGtoStats } from '../../../data/public/gto-sample-evidence.ts'
 import { runBrowserCfrSolve } from '../../../data/public/solver-client.ts'
 import type { GradeKind } from '../../../ui/public/icons.tsx'
-import { analyzePreflopActions, inferPlayersCountFromGametype, postflopCommitmentTarget } from '../../../data/public/hand-progression.ts'
+import { analyzePreflopActions, derivePreflopRangeForSeat, inferPlayersCountFromGametype, postflopCommitmentTarget } from '../../../data/public/hand-progression.ts'
 import { computePreflopFallbackSpot } from '../../../data/public/preflop-spot.ts'
 import { apiGetSpotSolution, apiListAggregatedReports } from './practice-api.ts'
 import {
@@ -697,38 +697,25 @@ export function dealHeroHand(
   const minFreq = Math.min(settings.freqMin, settings.freqMax) / 100
   const maxFreq = Math.max(settings.freqMin, settings.freqMax) / 100
 
-  // Build candidate 2-card combos from matrix/combos
   type Candidate = { c1: string; c2: string; weight: number; evDelta: number }
   const candidates: Candidate[] = []
-
   const allCombos: Array<{ combo: string; hand: string; probs: Record<string, number>; actionEvs: Record<string, number>; reach: number }> = []
   const seenHands = new Set<string>()
-  if (spot.combos && spot.combos.length > 0) {
-    for (const c of spot.combos) {
-      allCombos.push({ combo: c.combo, hand: c.hand, probs: c.probs, actionEvs: c.actionEvs, reach: c.weight })
-      seenHands.add(c.hand)
-    }
+
+  for (const c of spot.combos) {
+    if (blocked.has(c.combo.slice(0, 2)) || blocked.has(c.combo.slice(2, 4)) ||
+      !getTrainerActionMix(spot.actions, c.probs)) continue
+    allCombos.push({ combo: c.combo, hand: c.hand, probs: c.probs, actionEvs: c.actionEvs, reach: c.weight })
+    seenHands.add(c.hand)
   }
 
-  // Supplement from full matrix/deck so all hand classes (e.g. manualHands, handType, freq filters) are sampled fairly
-  const live = deck.filter((c) => !blocked.has(c))
-  for (let i = 0; i < live.length; i++) {
-    for (let j = i + 1; j < live.length; j++) {
-      const aIdx = deck.indexOf(live[i]!)
-      const bIdx = deck.indexOf(live[j]!)
-      const hc = handClass(aIdx, bIdx)
-      if (seenHands.has(hc) && !manualSet?.has(hc)) continue
-      const cell = spot.matrix[hc]
-      if (cell && (cell.reach > 0.05 || manualSet?.has(hc))) {
-        allCombos.push({
-          combo: live[i]! + live[j]!,
-          hand: hc,
-          probs: cell.probs,
-          actionEvs: cell.actionEvs,
-          reach: cell.reach,
-        })
-      }
-    }
+  // Some stored spots provide only class-level strategies.
+  for (const { a, b } of parseRange(spot.heroInputRange ?? '*', cards(boardCards.join('')))) {
+    const hc = handClass(a, b)
+    if (seenHands.has(hc) || (manualSet && !manualSet.has(hc))) continue
+    const cell = spot.matrix[hc]
+    if (!cell || !getTrainerActionMix(spot.actions, cell.probs)) continue
+    allCombos.push({ combo: cardText(a) + cardText(b), hand: hc, probs: cell.probs, actionEvs: cell.actionEvs, reach: cell.reach })
   }
 
   for (const item of allCombos) {
@@ -753,27 +740,7 @@ export function dealHeroHand(
     })
   }
 
-  if (candidates.length === 0) {
-    // Fallback any two unblocked cards (sampling randomly across manual selection if given)
-    if (manualSet) {
-      const manualMatches: Array<[string, string]> = []
-      for (let i = 0; i < live.length; i++) {
-        for (let j = i + 1; j < live.length; j++) {
-          const hc = handClass(deck.indexOf(live[i]!), deck.indexOf(live[j]!))
-          if (manualSet.has(hc)) manualMatches.push([live[i]!, live[j]!])
-        }
-      }
-      if (manualMatches.length > 0) {
-        return manualMatches[Math.floor(rand() * manualMatches.length)]!
-      }
-    }
-    const pool = [...live]
-    const i1 = Math.floor(rand() * pool.length)
-    const c1 = pool.splice(i1, 1)[0] ?? 'As'
-    const i2 = Math.floor(rand() * pool.length)
-    const c2 = pool.splice(i2, 1)[0] ?? 'Kd'
-    return [c1, c2]
-  }
+  if (candidates.length === 0) throw new Error('当前节点没有符合筛选且有策略数据的手牌。请调整手牌筛选或输入范围。')
 
   if (settings.handsMode === 'close_decisions') {
     candidates.sort((a, b) => a.evDelta - b.evDelta)
@@ -812,6 +779,41 @@ export function deriveTrainerDefaultRange(pos: string, potType: string, isPreflo
     return 'JJ,TT,99,88,77,66,55,44,33,22,AQs,AJs,ATs,A9s,A8s,A7s,A6s,A5s,A4s,A3s,A2s,KQs,KJs,KTs,K9s,K8s,QJs,QTs,Q9s,JTs,J9s,T9s,T8s,98s,87s,76s,65s,54s,AQo,AJo,ATo,KQo,KJo,QJo,JTo'
   }
   return 'AA,KK,QQ,JJ,TT,99,88,77,66,55,44,33,22,AKs,AQs,AJs,ATs,A9s,A8s,A7s,A6s,A5s,A4s,A3s,A2s,KQs,KJs,KTs,K9s,QJs,QTs,Q9s,JTs,J9s,T9s,98s,87s,76s,65s,54s,AKo,AQo,AJo,ATo,KQo,KJo,QJo'
+}
+
+export function getTrainerInputRanges(params: {
+  gametype: string
+  depth: string
+  preflopActions: string
+  board?: string
+  actorPos: string
+  villainPos: string
+  potType: string
+  heroRange?: string
+  villainRange?: string
+}): { heroRange: string; villainRange: string } {
+  const isPreflop = (params.board?.length ?? 0) < 6
+  const preflop = isPreflop ? undefined : analyzePreflopActions(
+    params.preflopActions, inferPlayersCountFromGametype(params.gametype), Number(params.depth), params.gametype,
+  )
+  const rangeForSeat = (position: string, override?: string) => {
+    const raw = override?.trim()
+    if (raw) {
+      try {
+        if (parseRange(raw).length) return raw
+      } catch {
+        // Existing drills with invalid range syntax fall back to the inferred range.
+      }
+    }
+    return preflop?.readyForFlop && !preflop.invalidAction && preflop.activePositions.includes(position)
+      ? derivePreflopRangeForSeat(preflop, position)
+      : deriveTrainerDefaultRange(position, params.potType, isPreflop)
+  }
+
+  return {
+    heroRange: rangeForSeat(params.actorPos, params.heroRange),
+    villainRange: rangeForSeat(params.villainPos, params.villainRange),
+  }
 }
 
 export function dealVillainHand(
@@ -871,7 +873,9 @@ export function sampleSpotActionForHand(
   if (sum <= 0) return spot.actions[0]!
   let target = rand() * sum
   for (let i = 0; i < spot.actions.length; i++) {
-    target -= weights[i]!
+    const weight = weights[i]!
+    if (weight <= 0) continue
+    target -= weight
     if (target <= 0) return spot.actions[i]!
   }
   return spot.actions[spot.actions.length - 1]!
@@ -922,11 +926,12 @@ export async function resolveTrainerSpotSolution(params: {
   committedBb?: number
   heroRange?: string
   villainRange?: string
+  preferredHeroHands?: readonly string[]
   difficulty?: 'standard' | 'simple'
 }): Promise<{ spot: SpotSolutionPayload; sourceMode: 'precomputed' | 'browser-cfr' }> {
   if (/^PLO[45]/i.test(params.gametype)) throw new Error('训练器目前支持两张底牌的德州扑克。')
   const boardNorm = (params.board ?? '').replace(/\s+/g, '')
-  const cacheKey = [
+  const baseKey = [
     params.gametype,
     params.depth,
     params.preflopActions,
@@ -948,7 +953,23 @@ export async function resolveTrainerSpotSolution(params: {
     params.villainRange ?? '',
     params.difficulty ?? 'standard',
   ].join('|')
-  const cached = spotCache.get(cacheKey)
+  const preferredHeroHands = boardNorm ? [] : [...new Set((params.preferredHeroHands ?? []).flatMap((raw) => {
+    const name = raw.trim()
+    const hand = name.slice(0, 2).toUpperCase() + name.slice(2).toLowerCase()
+    if (grid.includes(hand)) return [hand]
+    try {
+      const [a, b] = cards(name)
+      if (a != null && b != null) return [cardText(Math.min(a, b)) + cardText(Math.max(a, b))]
+    } catch {
+      // Invalid entries cannot prioritize a combination in the acting range.
+    }
+    return []
+  }))]
+  const cacheKey = preferredHeroHands.length ? `${baseKey}|${preferredHeroHands.join(',')}` : baseKey
+  const baseline = preferredHeroHands.length ? spotCache.get(baseKey) : undefined
+  const cached = spotCache.get(cacheKey) ?? (baseline && preferredHeroHands.every((hand) => hand.length > 3
+    ? lookupHandStrategy(baseline, [hand.slice(0, 2), hand.slice(2)]).source !== 'unavailable'
+    : Boolean(getTrainerActionMix(baseline.actions, baseline.matrix[hand]?.probs))) ? baseline : undefined)
   if (cached) return { spot: cached, sourceMode: cached.solvedInBrowser ? 'browser-cfr' : 'precomputed' }
 
   // 1. Try precomputed GTO DB via GET /solutions/spot-solution/
@@ -986,19 +1007,8 @@ export async function resolveTrainerSpotSolution(params: {
   const actorSide = preflop && actorPos !== params.actorPos
     ? inferRelPos(actorPos as SeatPos, villainPos as SeatPos)
     : params.heroRelPos
-  const defaultHero = deriveTrainerDefaultRange(actorPos, params.potType, isPreflop)
-  const defaultVillain = deriveTrainerDefaultRange(villainPos, params.potType, isPreflop)
-  const safeRange = (raw: string | undefined, fallback: string) => {
-    const val = (raw || fallback).trim()
-    try {
-      const parsed = parseRange(val)
-      return parsed.length > 0 ? val : fallback
-    } catch {
-      return fallback
-    }
-  }
-  const oopRaw = actorSide === 'OOP' ? safeRange(params.heroRange, defaultHero) : safeRange(params.villainRange, defaultVillain)
-  const ipRaw = actorSide === 'IP' ? safeRange(params.heroRange, defaultHero) : safeRange(params.villainRange, defaultVillain)
+  const { heroRange, villainRange } = getTrainerInputRanges({ ...params, board: boardNorm, actorPos, villainPos })
+  const [oopRange, ipRange] = actorSide === 'OOP' ? [heroRange, villainRange] : [villainRange, heroRange]
   let facingAmt = params.isFacingBet ? Math.max(0, Number(params.facingBetBb ?? 0)) : 0
   if (preflop) {
     const replay = analyzePreflopActions(params.preflopActions, inferPlayersCountFromGametype(params.gametype), Number(params.depth), params.gametype)
@@ -1012,8 +1022,8 @@ export async function resolveTrainerSpotSolution(params: {
     displayPotBb: displayPot,
     stack: preflop ? (Number(params.depth) || params.stackBb) : params.stackBb,
     displayStackBb: preflop?.stackBb,
-    oopRange: oopRaw,
-    ipRange: ipRaw,
+    oopRange,
+    ipRange,
     betSizes: params.difficulty === 'simple' ? [50] : [33, 75, 125],
     iterations: 180,
     actor: actorSide,
@@ -1021,6 +1031,7 @@ export async function resolveTrainerSpotSolution(params: {
     villainPos,
     facingBetBb: facingAmt,
     customActions: preflop?.actions,
+    preferredHeroHands,
     sizeUnit: preflop ? 'bb' as const : undefined,
   }
   const solved =
@@ -1045,6 +1056,9 @@ export async function resolveTrainerSpotSolution(params: {
     stackBb: solved.stackBb,
     exactPrecomputed: false,
     solvedInBrowser: true,
+    rangeCoverage: solved.rangeCoverage,
+    handCoverage: solved.handCoverage,
+    heroInputRange: heroRange,
     actions: !preflop && committedBb > 0 ? solved.actions.map((action) => {
       if (action.kind !== 'raise' && action.kind !== 'allin') return action
       const sizeBb = Number(((action.sizeBb ?? 0) + committedBb).toFixed(2))
@@ -1064,33 +1078,55 @@ export async function resolveTrainerSpotSolution(params: {
   return { spot: payload, sourceMode: 'browser-cfr' }
 }
 
-export function lookupHandStrategy(
-  spot: SpotSolutionPayload,
-  heroHole: [string, string],
-): { handCls: string; probs: Record<string, number>; actionEvs: Record<string, number> } {
-  const c1 = cards(heroHole[0])[0]
-  const c2 = cards(heroHole[1])[0]
-  const handCls = c1 != null && c2 != null ? handClass(c1, c2) : 'AKs'
-  const direct = spot.combos.find((c) => c.combo === heroHole[0] + heroHole[1] || c.combo === heroHole[1] + heroHole[0])
+export function getTrainerActionMix(
+  actions: readonly GtoSpotAction[], probs: Record<string, number> | undefined,
+): number[] | undefined {
+  if (!probs) return
+  const weights = actions.map(({ code }) => {
+    const weight = Number(probs[code] ?? 0)
+    return Number.isFinite(weight) ? Math.max(0, weight) : 0
+  })
+  const total = weights.reduce((sum, weight) => sum + weight, 0)
+  return total > 0 ? weights.map((weight) => weight / total) : undefined
+}
+
+export interface TrainerHandStrategy {
+  handCls: string
+  source: 'combo' | 'hand-class' | 'unavailable'
+  probs: Record<string, number>
+  actionEvs: Record<string, number>
+}
+
+export function lookupHandStrategy(spot: SpotSolutionPayload, heroHole: [string, string]): TrainerHandStrategy {
+  const unavailable: TrainerHandStrategy = { handCls: '—', source: 'unavailable', probs: {}, actionEvs: {} }
+  let hole: ReturnType<typeof cards>
+  try {
+    hole = cards(heroHole.join(' '))
+  } catch {
+    return unavailable
+  }
+  const [first, second] = hole
+  if (first == null || second == null) return unavailable
+  const handCls = handClass(first, second)
+  unavailable.handCls = handCls
+  const boardCards = cards(spot.board)
+  if (boardCards.includes(first) || boardCards.includes(second)) return unavailable
+
+  const a = cardText(first)
+  const b = cardText(second)
+  const direct = spot.combos.find(({ combo }) => combo === a + b || combo === b + a)
+  const exactMix = getTrainerActionMix(spot.actions, direct?.probs)
+  if (exactMix && direct) {
+    return { handCls, source: 'combo', probs: Object.fromEntries(spot.actions.map(({ code }, i) => [code, exactMix[i]!])), actionEvs: direct.actionEvs }
+  }
   const cell = spot.matrix[handCls]
-  const rawProbs = direct?.probs ?? cell?.probs ?? Object.fromEntries(spot.actions.map((a, i) => [a.code, i === 0 ? 1 : 0]))
-  const rawEvs = direct?.actionEvs ?? cell?.actionEvs ?? Object.fromEntries(spot.actions.map((a) => [a.code, 0]))
-
-  // Normalize probabilities cleanly so cumulative sum is 1.0
-  const probs: Record<string, number> = {}
-  let sum = 0
-  for (const a of spot.actions) {
-    const p = Math.max(0, Number(rawProbs[a.code] ?? 0))
-    probs[a.code] = p
-    sum += p
+  const classMix = getTrainerActionMix(spot.actions, cell?.probs)
+  if (!classMix || !cell) return unavailable
+  if (spot.heroInputRange && !parseRange(spot.heroInputRange, boardCards).some(({ a, b }) =>
+    a === Math.min(first, second) && b === Math.max(first, second))) {
+    return unavailable
   }
-  if (sum > 0) {
-    for (const a of spot.actions) probs[a.code] = probs[a.code] / sum
-  } else if (spot.actions.length > 0) {
-    probs[spot.actions[0].code] = 1
-  }
-
-  return { handCls, probs, actionEvs: rawEvs }
+  return { handCls, source: 'hand-class', probs: Object.fromEntries(spot.actions.map(({ code }, i) => [code, classMix[i]!])), actionEvs: cell.actionEvs }
 }
 
 /**
@@ -1134,7 +1170,8 @@ export function gradeTrainerDecision(params: {
   rngRoll: number
 }): TrainerDecisionResult {
   const { spot, heroHole, chosenCode, rngMode, rngRoll } = params
-  const { handCls, probs, actionEvs } = lookupHandStrategy(spot, heroHole)
+  const { handCls, source, probs, actionEvs } = lookupHandStrategy(spot, heroHole)
+  if (source === 'unavailable') throw new Error('当前底牌缺少策略数据，无法评分。')
   const actions = spot.actions
   const chosenAct = actions.find((a) => a.code === chosenCode) ?? actions[0]
 
@@ -1238,7 +1275,8 @@ export function gradeFrequencyInput(params: {
   userFreqs: Record<string, number> // 0..100 percentages
 }): TrainerDecisionResult {
   const { spot, heroHole, userFreqs } = params
-  const { handCls, probs, actionEvs } = lookupHandStrategy(spot, heroHole)
+  const { handCls, source, probs, actionEvs } = lookupHandStrategy(spot, heroHole)
+  if (source === 'unavailable') throw new Error('当前底牌缺少策略数据，无法评分。')
 
   let diffSum = 0
   let bestAct = spot.actions[0]

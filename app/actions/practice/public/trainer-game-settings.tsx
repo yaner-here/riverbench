@@ -207,6 +207,7 @@ export function TrainerGameSettings(handle: Handle<TrainerGameSettingsProps>) {
               <input
                 type="text"
                 value={settings.customHeroRange}
+                placeholder="留空时按行动线和位置估算"
                 class="rounded border border-white/15 bg-paper-elevation1 px-2.5 py-1.5"
                 mix={on('input', (e) => onUpdate({ customHeroRange: e.currentTarget.value }))}
               />
@@ -216,6 +217,7 @@ export function TrainerGameSettings(handle: Handle<TrainerGameSettingsProps>) {
               <input
                 type="text"
                 value={settings.customVillainRange}
+                placeholder="留空时按行动线和位置估算"
                 class="rounded border border-white/15 bg-paper-elevation1 px-2.5 py-1.5"
                 mix={on('input', (e) => onUpdate({ customVillainRange: e.currentTarget.value }))}
               />

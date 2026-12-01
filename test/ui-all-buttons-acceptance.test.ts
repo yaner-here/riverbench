@@ -1288,8 +1288,8 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       const cells = [...document.querySelectorAll('${matrix} > *')]
       return {
         count: cells.length,
-        labels: [0, 1, 13, 168].map((index) => cells[index]?.title.split(':')[0]),
-        highlighted: cells.filter((cell) => cell.textContent.trim()).length,
+        labels: [0, 1, 13, 168].map((index) => cells[index]?.textContent.trim()),
+        highlighted: cells.filter((cell) => cell.dataset.heroHand === 'true').length,
         buttons: document.querySelectorAll('${matrix} button').length,
       }
     })()`)

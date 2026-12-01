@@ -38,9 +38,9 @@ import {
   dealPracticeBoard,
   dealRandomCardExcluding,
   dealVillainHand,
-  deriveTrainerDefaultRange,
   evaluateShowdownWinner,
   fetchMatchingFlopReports,
+  getTrainerInputRanges,
   gradeFrequencyInput,
   gradeTrainerDecision,
   lookupHandStrategy,
@@ -72,12 +72,14 @@ type SimulationSession = {
   profit: number
 }
 
-function actionToneColor(kind: GtoSpotAction['kind'], idx: number): string {
+function actionToneColor(actions: readonly GtoSpotAction[], idx: number): string {
+  const { kind } = actions[idx]!
   if (kind === 'fold') return 'var(--clr-F)'
-  if (kind === 'check' || kind === 'call') return 'var(--clr-X)'
-  if (idx <= 1) return 'var(--clr-R1)'
-  if (idx === 2) return 'var(--clr-R2)'
-  return 'var(--clr-R3)'
+  if (kind === 'check') return 'var(--clr-X)'
+  if (kind === 'call') return 'var(--clr-C)'
+  if (kind === 'allin') return 'var(--clr-R4)'
+  const smallerSizes = actions.slice(0, idx).filter((action) => action.kind === 'bet' || action.kind === 'raise').length
+  return `var(--clr-R${Math.min(4, smallerSizes + 1)})`
 }
 
 interface TrainerDeal {
@@ -284,6 +286,11 @@ export function PracticeTrainerView(handle: Handle<{
 
   const beginTableDecision = (table: TrainerTableState) => {
     const actions = table.spot?.actions ?? []
+    if (table.spot && lookupHandStrategy(table.spot, table.heroHole).source === 'unavailable') {
+      table.phase = 'hand_complete'
+      table.error = '当前底牌缺少可用的策略数据，无法评分。'
+      return
+    }
     table.freqInputs = Object.fromEntries(actions.map((action, i) => [action.code, i === 0 ? 100 : 0]))
     if (actions.length > 0) startTimeBankForTable(table.tableIndex)
   }
@@ -379,6 +386,15 @@ export function PracticeTrainerView(handle: Handle<{
     updateSimulationTable(table, hand, session)
   }
 
+  const customRangeOverrides = () => settings.startSpot === 'custom'
+    ? { heroRange: settings.customHeroRange, villainRange: settings.customVillainRange }
+    : {}
+
+  const preferredPreflopHands = (fixed?: [string, string]) => [
+    ...(fixed ? [fixed.join('')] : []),
+    ...(settings.handsMode === 'manual' ? settings.manualHands : []),
+  ]
+
   const dealNewHandForTable = async (
     tIdx: number,
     fixed: Partial<TrainerDeal> = {},
@@ -395,6 +411,7 @@ export function PracticeTrainerView(handle: Handle<{
     tbl.phase = 'loading'
     tbl.error = ''
     tbl.lastDecision = null
+    tbl.spot = null
     tbl.settlementNote = ''
     tbl.villainRevealed = false
     void handle.update()
@@ -413,10 +430,7 @@ export function PracticeTrainerView(handle: Handle<{
       })
       const facingBetBb = progression?.actorPos === bp.actorPos ? progression.facingBetBb : bp.facingBetBb
 
-      const heroRangeHint =
-        settings.handsMode === 'manual' && settings.manualHands.length > 0
-          ? settings.manualHands.join(',')
-          : settings.customHeroRange
+      const overrides = customRangeOverrides()
       const resolved = await resolveTrainerSpotSolution({
         gametype: bp.gametype,
         depth: bp.depth,
@@ -435,25 +449,21 @@ export function PracticeTrainerView(handle: Handle<{
         isFacingBet: facingBetBb > 0 || bp.isFacingBet,
         facingBetBb,
         committedBb: progression?.currentStreetCommittedBySeat[bp.actorPos],
-        heroRange: heroRangeHint,
-        villainRange: settings.customVillainRange,
+        ...overrides,
+        preferredHeroHands: street === 'preflop' ? preferredPreflopHands(fixed.hero) : undefined,
         difficulty: settings.difficulty,
       })
       if (handle.signal.aborted || tableDealSeq.get(tIdx) !== dealSeq) return
 
       const heroHole = fixed.hero ?? dealHeroHand(settings, resolved.spot, boardCards)
-      const vilRangeForDeal =
-        settings.customVillainRange ||
-        deriveTrainerDefaultRange(bp.villainPos, bp.potType, street === 'preflop')
-      const villainHole = fixed.villain ?? dealVillainHand(boardCards, heroHole, vilRangeForDeal)
-      const dice = rollRngDice()
-
+      const heroPos = resolved.spot.actorPos || bp.actorPos
+      const villainPos = resolved.spot.villainPos || bp.villainPos
+      const inputRanges = getTrainerInputRanges({ ...bp, ...overrides, board: boardStr, actorPos: heroPos, villainPos })
+      const villainHole = fixed.villain ?? dealVillainHand(boardCards, heroHole, inputRanges.villainRange)
       const callAction = resolved.spot.actions.find((a) => a.kind === 'call')
       const resolvedFacingBetBb = callAction
         ? Number(callAction.sizeBb ?? facingBetBb)
         : 0
-      const heroPos = resolved.spot.actorPos || bp.actorPos
-      const villainPos = resolved.spot.villainPos || bp.villainPos
       const streetCommitted: Record<string, number> = { ...progression?.currentStreetCommittedBySeat }
       if (progression && resolvedFacingBetBb > 0) {
         streetCommitted[villainPos] = Math.max(
@@ -490,7 +500,7 @@ export function PracticeTrainerView(handle: Handle<{
         riverActions: bp.riverActions,
         historySpot: bp.historySpot,
         spot: resolved.spot,
-        rngRoll: dice,
+        rngRoll: rollRngDice(),
         trail: bp.initialTrail.map((step) => ({ ...step })),
         lastDecision: null,
         settlementNote: '',
@@ -628,6 +638,7 @@ export function PracticeTrainerView(handle: Handle<{
 
     const isCall = chosenAction.kind === 'call'
     const isAgg = chosenAction.kind === 'bet' || chosenAction.kind === 'raise' || chosenAction.kind === 'allin'
+    const overrides = customRangeOverrides()
     const prevFacing = tbl.facingBetBb || 0
     const heroPreflop = replayTrainerPreflopAction(tbl, tbl.heroPos, chosenAction.code)
     const heroPostflop = tbl.street === 'preflop' ? undefined
@@ -699,8 +710,8 @@ export function PracticeTrainerView(handle: Handle<{
         isFacingBet: vilFacingBb > 0,
         facingBetBb: vilFacingBb,
         committedBb: heroPostflop?.committed[tbl.villainPos],
-        heroRange: settings.customVillainRange,
-        villainRange: settings.customHeroRange,
+        heroRange: overrides.villainRange,
+        villainRange: overrides.heroRange,
         difficulty: settings.difficulty,
       })
       if (handle.signal.aborted || !trainerLive || tableDealSeq.get(tbl.tableIndex) !== dealSeq) return
@@ -785,8 +796,8 @@ export function PracticeTrainerView(handle: Handle<{
               isFacingBet: true,
               facingBetBb: heroToCall,
               committedBb: villainPostflop?.committed[tbl.heroPos],
-              heroRange: settings.customHeroRange,
-              villainRange: settings.customVillainRange,
+              ...overrides,
+              preferredHeroHands: tbl.street === 'preflop' ? preferredPreflopHands(tbl.heroHole) : undefined,
               difficulty: settings.difficulty,
             })
             if (handle.signal.aborted || !trainerLive || tableDealSeq.get(tbl.tableIndex) !== dealSeq) return
@@ -883,8 +894,8 @@ export function PracticeTrainerView(handle: Handle<{
         potType: tbl.potType,
         isFacingBet: false,
         facingBetBb: 0,
-        heroRange: settings.customVillainRange,
-        villainRange: settings.customHeroRange,
+        heroRange: overrides.villainRange,
+        villainRange: overrides.heroRange,
         difficulty: settings.difficulty,
       })
       if (handle.signal.aborted || !trainerLive || tableDealSeq.get(tbl.tableIndex) !== dealSeq) return
@@ -937,8 +948,7 @@ export function PracticeTrainerView(handle: Handle<{
       potType: tbl.potType,
       isFacingBet: nextFacingBetBb > 0,
       facingBetBb: nextFacingBetBb,
-      heroRange: settings.customHeroRange,
-      villainRange: settings.customVillainRange,
+      ...overrides,
       difficulty: settings.difficulty,
     })
     if (handle.signal.aborted || !trainerLive || tableDealSeq.get(tbl.tableIndex) !== dealSeq) return
@@ -1259,7 +1269,7 @@ export function PracticeTrainerView(handle: Handle<{
     const activeSpot = activeTbl?.spot
     const activeHoleStrat = activeSpot && activeTbl ? lookupHandStrategy(activeSpot, activeTbl.heroHole) : null
     const rngTarget =
-      activeSpot && activeTbl && settings.rngMode !== 'off' && activeHoleStrat
+      activeSpot && activeTbl && settings.rngMode !== 'off' && activeHoleStrat && activeHoleStrat.source !== 'unavailable'
         ? resolveRngTargetAction(activeSpot.actions, activeHoleStrat.probs, activeTbl.rngRoll, settings.rngMode)
         : null
 

@@ -7,14 +7,59 @@ import {
   dealPracticeBoard,
   evaluateShowdownWinner,
   fetchMatchingFlopReports,
+  getTrainerInputRanges,
   gradeFrequencyInput,
   gradeTrainerDecision,
+  lookupHandStrategy,
   pickSpotBlueprint,
   replayTrainerPostflopAction,
   replayTrainerPreflopAction,
   resolveRngTargetAction,
   resolveTrainerSpotSolution,
 } from '../app/actions/practice/public/trainer-engine.ts'
+
+test('the BB turn fallback gives the matrix the line-derived range independently of the deal filter', async () => {
+  const request = {
+    gametype: 'Cash6mGeneral_6mNL50R50', depth: '100',
+    preflopActions: 'F-F-F-R2.5-F-C', flopActions: 'X-B33-C', historySpot: 3,
+    board: 'JsTh4h6c', potBb: 9.1, stackBb: 95.7, potType: 'SRP',
+    actorPos: 'BB', villainPos: 'BTN', heroRelPos: 'OOP',
+  } as const
+  const board = ['Js', 'Th', '4h', '6c']
+  const ranges = getTrainerInputRanges(request)
+  expect(ranges.heroRange).toContain('AA:0.05')
+  expect(ranges.heroRange).toContain('76s')
+  expect(ranges.villainRange).toContain('AA,KK')
+  expect(getTrainerInputRanges({ ...request, heroRange: '7h7d:0.5', villainRange: 'AsAd' })).toEqual({
+    heroRange: '7h7d:0.5', villainRange: 'AsAd',
+  })
+
+  const miss = Object.assign(async () => Response.json({ found: false }), { preconnect: fetch.preconnect })
+  const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(miss)
+  try {
+    const { spot } = await resolveTrainerSpotSolution(request)
+    expect(spot.rangeCoverage).toEqual({ heroInput: 245, heroSolved: 80, villainInput: 231, villainSolved: 24 })
+    expect(Object.values(spot.handCoverage ?? {}).filter((coverage) => coverage.solved > 0)).toHaveLength(50)
+    expect(spot.handCoverage?.['76s']?.solved).toBeGreaterThan(0)
+    expect(spot.handCoverage?.['72o']).toBeUndefined()
+
+    const actual77 = lookupHandStrategy(spot, ['7h', '7d'])
+    expect(actual77).toMatchObject({ source: 'hand-class', handCls: '77' })
+    expect(actual77.probs.B33).toBeCloseTo(spot.matrix['77']!.probs.B33, 3)
+    const sampled77 = spot.combos.find((combo) => combo.hand === '77')!
+    const sampledHole: [string, string] = [sampled77.combo.slice(0, 2), sampled77.combo.slice(2)]
+    expect(lookupHandStrategy(spot, sampledHole)).toMatchObject({ source: 'combo', actionEvs: sampled77.actionEvs })
+
+    const settings = { ...DEFAULT_TRAINER_SETTINGS, handsMode: 'manual' } as const
+    expect(dealHeroHand({ ...settings, manualHands: ['77'] }, spot, board).map((card) => card[0])).toEqual(['7', '7'])
+    expect(dealHeroHand.bind(null, { ...settings, manualHands: ['72o'] }, spot, board)).toThrow('没有符合筛选且有策略数据的手牌')
+    expect(lookupHandStrategy(spot, ['2d', '7c'])).toMatchObject({ source: 'unavailable', probs: {} })
+    expect(() => gradeTrainerDecision({ spot, heroHole: ['2d', '7c'], chosenCode: 'X', rngMode: 'off', rngRoll: 50 }))
+      .toThrow('缺少策略数据，无法评分')
+  } finally {
+    fetchSpy.mockRestore()
+  }
+}, 15_000)
 
 test('trainer adds only chips not already committed on blinds, reraises and calls', () => {
   const table = { street: 'preflop', gametype: 'Cash6mGeneral_6mNL50R50', depth: '100' } as const

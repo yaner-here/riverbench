@@ -44,14 +44,16 @@ function setupBrowser() {
       { code: 'X', kind: 'check', label: 'Check', totalFreq: 1, combosCount: 1 },
       { code: 'B33', kind: 'bet', label: 'Bet 3', sizeBb: 3, totalFreq: 0, combosCount: 1 },
     ]
+    const aces = ['Ah', 'Ad', 'As', 'Ac'].filter((card) => !board.includes(card))
+    const hole = aces.length >= 2 ? aces : ['Kh', 'Kd', 'Ks', 'Kc'].filter((card) => !board.includes(card))
     const combo = {
-      combo: 'AhAd', hand: 'AA', probs: { X: 1, B33: 0 }, actionEvs: { X: 1, B33: 0 },
+      combo: hole.slice(0, 2).join(''), hand: hole[0][0].repeat(2), probs: { X: 1, B33: 0 }, actionEvs: { X: 1, B33: 0 },
       ev: 1, eq: 0.5, eqr: 1, weight: 1,
     }
     return Response.json({ found: true, spot: {
       spotKey: url.search, depth: query.depth, board, potBb: 10, stackBb: 40, exactPrecomputed: true,
       street: ({ 0: 'preflop', 6: 'flop', 8: 'turn', 10: 'river' })[board.length],
-      actions, matrix: {}, combos: board.includes('Ah') || board.includes('Ad') ? [] : [combo],
+      actions, matrix: {}, combos: [combo],
       avgEv: 1, avgEq: 0.5, avgEqr: 1, heroRangeCount: 1, villainRangeCount: 1, breakdown: {}, blockers: [],
     } })
   }
@@ -327,10 +329,10 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     expect(Object.fromEntries(new URL(href).searchParams)).toMatchObject(spot)
   }, 15_000)
 
-  test('SB facing a BTN open sees fold, call and raise on a preflop library miss', async () => {
+  test('SB facing a BTN open gets legal actions and the linked combo on a preflop library miss', async () => {
     await open({
       test_cfr: '1', fh_start_spot: 'preflop', preflop_actions: 'F-F-F-R2.5',
-      history_spot: '4', heroPos: 'SB', villainPos: 'BTN',
+      history_spot: '4', heroPos: 'SB', villainPos: 'BTN', hand_tmp: '7d2c',
     })
     await evaluateUntil(exists('[data-tst="trainer-action-C"]'), 'preflop call action')
     const actions = await evaluate('Array.from(document.querySelectorAll("[data-tst^=trainer-action-]"), e => e.querySelector("span").textContent)')
@@ -338,6 +340,56 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     expect(actions).toContain('Call')
     expect(actions.some((label) => label.startsWith('Raise'))).toBe(true)
     expect(actions).not.toContain('Check')
+    await click('[data-tst="trainer-action-F"]')
+    const unsampled = '[data-tst^="trainer-matrix-cell-"][data-coverage="unsampled"]'
+    await evaluateUntil(exists(unsampled), 'sampled preflop matrix distinguishes missing hands')
+    expect(await evaluate(`document.querySelector('${unsampled}').title`)).toMatch(/已求解 0\/\d+ 个组合/)
+    expect(await evaluate(exists('[data-tst="trainer-matrix-cell-72o"][data-coverage="solved"][data-hero-hand="true"]'))).toBe(true)
+    expect(await evaluate(exists('[data-tst="trainer-hand-strategy"][data-source="combo"]'))).toBe(true)
+  }, 20_000)
+
+  test('an out-of-range linked turn hand displays missing strategy without recording a grade', async () => {
+    await open({
+      test_cfr: '1', board: 'JsTh4h6c', depth: '100', heroPos: 'BB', villainPos: 'BTN',
+      preflop_actions: 'F-F-F-R2.5-F-C', flop_actions: 'X-B33-C', history_spot: '3', hand_tmp: '7d2c',
+    })
+    await evaluateUntil(exists('[data-tst="trainer-hand-strategy"][data-source="unavailable"]'), 'unavailable combo feedback')
+    expect(await evaluate(exists('[data-tst="trainer-matrix-cell-72o"][data-coverage="out-of-range"][data-hero-hand="true"]'))).toBe(true)
+    expect(await evaluate(exists('[data-tst^="trainer-action-"]'))).toBe(false)
+    expect(await evaluate('window.trainerWrites.length')).toBe(0)
+  }, 20_000)
+
+  test('the 77 drill grades the linked turn within the BB range and displays the coverage of each hand class', async () => {
+    await open({
+      test_cfr: '1', board: 'JsTh4h6c', depth: '100', heroPos: 'BB', villainPos: 'BTN',
+      preflop_actions: 'F-F-F-R2.5-F-C', flop_actions: 'X-B33-C', history_spot: '3',
+      hand_tmp: '7h7d', fh_groups_selection: 'manual', fh_groups: '77', fh_trainer_mode: 'single_spot',
+    })
+    await ready()
+    await click(table(0) + ' ' + action)
+    const matrix = '[data-tst="trainer-strategy-matrix"]'
+    await evaluateUntil(exists(matrix), 'linked turn matrix')
+    const strategy = await evaluate(`(() => {
+      const matrix = document.querySelector('${matrix}')
+      const cell = (hand) => matrix.querySelector('[data-tst="trainer-matrix-cell-' + hand + '"]')
+      return {
+        cells: matrix.querySelectorAll('[data-coverage]').length,
+        solved: matrix.querySelectorAll('[data-coverage="solved"]').length,
+        hero: cell('77').dataset.heroHand,
+        handClass: cell('77').title,
+        excluded: cell('72o').dataset.coverage,
+        source: document.querySelector('[data-tst="trainer-hand-strategy"]').dataset.source,
+        actionColors: [...cell('77').querySelectorAll('.rw-trainer-matrix-segments > span')]
+          .map((segment) => getComputedStyle(segment).backgroundColor),
+        legendColors: [...matrix.querySelectorAll('[aria-label="矩阵行动图例"] span[aria-hidden="true"]')]
+          .filter((swatch) => swatch.offsetWidth > 0 && swatch.offsetHeight > 0)
+          .map((swatch) => getComputedStyle(swatch).backgroundColor),
+      }
+    })()`)
+    expect(strategy).toMatchObject({ cells: 169, solved: 50, hero: 'true', excluded: 'out-of-range', source: 'hand-class' })
+    expect(strategy.handClass).toMatch(/Check .*%.*Bet .*%.*Bet .*%.*Bet .*%.*已求解 2\/6 个组合/)
+    expect(new Set(strategy.actionColors).size).toBe(4)
+    expect(strategy.legendColors).toEqual(strategy.actionColors)
   }, 20_000)
 
   test('stopping reports a failed write and retries the same result exactly once', async () => {

@@ -2,7 +2,7 @@ import type { SpotSolutionPayload } from './practice-types.ts'
 import { on } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 import { HandMatrix } from '../../../ui/public/hand-matrix.tsx'
-import { GradeBadgeIcon } from '../../../ui/public/icons.tsx'
+import { CardMini, GradeBadgeIcon, parseCardCode } from '../../../ui/public/icons.tsx'
 import {
   GRADE_META,
   type PracticeStatsOverview,
@@ -11,6 +11,7 @@ import {
   type TrainerTableState,
 } from './practice-types.ts'
 import type { GtoSpotAction } from '../../../data/public/gto-library-types.ts'
+import { getTrainerActionMix, type TrainerHandStrategy } from './trainer-engine.ts'
 
 type TrainerInspectorProps = {
   settings: TrainerSettings
@@ -19,10 +20,10 @@ type TrainerInspectorProps = {
   sessionTotal: number
   rightTab: 'range' | 'strategy' | 'stats' | 'history'
   activeTbl: TrainerTableState
-  activeHoleStrat: { handCls: string; probs: Record<string, number>; actionEvs: Record<string, number>; } | null
+  activeHoleStrat: TrainerHandStrategy | null
   activeSpot: SpotSolutionPayload | null
   rngTarget: GtoSpotAction | null
-  actionToneColor: (kind: GtoSpotAction['kind'], idx: number) => string
+  actionToneColor: (actions: readonly GtoSpotAction[], idx: number) => string
   sessionHands: SessionTelemetryHand[]
   activeSessionId: string | null
   sessionAvgScore: string
@@ -33,6 +34,67 @@ type TrainerInspectorProps = {
   onOpenSessionHands: (e: Dispatched<PointerEvent, HTMLAnchorElement>) => void
   onOpenSessionDetail: (e: Dispatched<PointerEvent, HTMLAnchorElement>) => void
   onOpenStats: (e: Dispatched<PointerEvent, HTMLAnchorElement>) => void
+}
+
+function TrainerStrategyMatrix(handle: Handle<{
+  spot: SpotSolutionPayload
+  heroClass: string | undefined
+  actionColors: string[]
+}>) {
+  return () => {
+    const { spot, heroClass, actionColors } = handle.props
+    const mixes = new Map<string, number[]>()
+    for (const [hand, cell] of Object.entries(spot.matrix)) {
+      const mix = getTrainerActionMix(spot.actions, cell.probs)
+      if (mix) mixes.set(hand, mix)
+    }
+    const coverage = spot.rangeCoverage
+    const hasUnsampled = Object.values(spot.handCoverage ?? {}).some(({ solved }) => solved === 0)
+
+    return (
+      <div class="rw-trainer-strategy-matrix flex flex-col gap-1.5" data-tst="trainer-strategy-matrix">
+        <div class="flex flex-wrap justify-between gap-x-2 text-[11px] text-text-secondary">
+          <span>节点 13×13 GTO 策略矩阵</span>
+          <span class="tabular-nums">{mixes.size}/169 类有策略</span>
+        </div>
+        <div class="flex flex-wrap gap-x-2.5 gap-y-1 text-[11px] text-text-secondary" aria-label="矩阵行动图例">
+          {spot.actions.map((action, index) => (
+            <span key={action.code} class="inline-flex items-center gap-1 whitespace-nowrap">
+              <span aria-hidden="true" class="rw-trainer-matrix-swatch" style={{ background: actionColors[index] }} />
+              {action.label}
+            </span>
+          ))}
+        </div>
+        <HandMatrix layout="compact" aria-label="检查器策略矩阵" renderCell={(hand) => {
+          const mix = mixes.get(hand)
+          const count = spot.handCoverage?.[hand]
+          const state = mix ? 'solved' : count ? 'unsampled' : spot.handCoverage ? 'out-of-range' : 'unavailable'
+          const frequencies = mix?.map((value, index) => `${spot.actions[index]!.label} ${(value * 100).toFixed(1)}%`).join(' · ')
+          const note = count ? `已求解 ${count.solved}/${count.input} 个组合` :
+            mix ? undefined : spot.handCoverage ? '当前输入范围无可配对组合' : '策略库未提供此手型'
+          const title = [hand, frequencies, note].filter(Boolean).join(' · ')
+          return (
+            <div key={hand} class="rw-trainer-matrix-cell" title={title}
+              data-tst={`trainer-matrix-cell-${hand}`} data-coverage={state} data-hero-hand={heroClass === hand ? 'true' : undefined}>
+              {mix ? (
+                <span class="rw-trainer-matrix-segments" aria-hidden="true">
+                  {spot.actions.map((action, index) => (
+                    <span key={action.code} style={{ width: `${mix[index]! * 100}%`, background: actionColors[index] }} />
+                  ))}
+                </span>
+              ) : null}
+              <span>{hand}</span>
+            </div>
+          )
+        }} />
+        <p class="text-[11px] leading-relaxed text-text-secondary">
+          按手型汇总。{spot.handCoverage ? '灰格无可配对组合。' : '灰格暂无策略。'}
+          {hasUnsampled ? '斜纹格有输入组合，但求解抽样未覆盖。' : null}
+          {coverage ? ` 浏览器近似 · ${spot.actorPos} ${coverage.heroSolved}/${coverage.heroInput} · ${spot.villainPos} ${coverage.villainSolved}/${coverage.villainInput} 个组合。` : null}
+        </p>
+      </div>
+    )
+  }
 }
 
 export function TrainerInspector(handle: Handle<TrainerInspectorProps>) {
@@ -59,6 +121,7 @@ export function TrainerInspector(handle: Handle<TrainerInspectorProps>) {
       onOpenSessionDetail,
       onOpenStats,
     } = handle.props
+    const actionColors = activeSpot?.actions.map((_, index) => actionToneColor(activeSpot.actions, index)) ?? []
 
     return (
       <aside class="rw-trainer-inspector" aria-label="实时策略检查器">
@@ -101,18 +164,25 @@ export function TrainerInspector(handle: Handle<TrainerInspectorProps>) {
         {/* Inspector Content */}
         <div class="flex-1 min-h-0 overflow-y-auto flex flex-col gap-2.5">
           {rightTab === 'strategy' ? (
-            activeTbl?.lastDecision || settings.learningMode ? (
+            activeTbl?.lastDecision || settings.learningMode || activeHoleStrat?.source === 'unavailable' ? (
               <div class="flex flex-col gap-2.5">
                 {/* Action Breakdown Bars */}
                 {activeHoleStrat && activeSpot ? (
-                  <div class="rw-surface-2 p-2.5 flex flex-col gap-1.5 text-[11px]">
-                    <div class="flex justify-between text-text-secondary">
-                      <span>手牌 {activeHoleStrat.handCls} 策略</span>
+                  <div class="rw-surface-2 p-2.5 flex flex-col gap-1.5 text-[11px]"
+                    data-tst="trainer-hand-strategy" data-source={activeHoleStrat.source}>
+                    <div class="flex flex-wrap justify-between gap-1 text-text-secondary">
+                      <span class="inline-flex items-center gap-1">
+                        {activeTbl.heroHole.map((card) => <CardMini key={card} {...parseCardCode(card)} />)}
+                        {activeHoleStrat.handCls} · {activeHoleStrat.source === 'combo' ? '底牌组合策略' :
+                          activeHoleStrat.source === 'hand-class' ? '手型均值' : '暂无策略'}
+                      </span>
                       <span>底池 {activeSpot.potBb} BB</span>
                     </div>
-                    {activeSpot.actions.map((a, idx) => {
+                    {activeHoleStrat.source === 'unavailable' ? (
+                      <p class="text-text-secondary">当前底牌没有可用的策略数据。</p>
+                    ) : activeSpot.actions.map((a, idx) => {
                       const fPct = Number(((activeHoleStrat.probs[a.code] ?? 0) * 100).toFixed(1))
-                      const evVal = Number((activeHoleStrat.actionEvs[a.code] ?? 0).toFixed(2))
+                      const evVal = activeHoleStrat.actionEvs[a.code]
                       const isTarget = rngTarget?.code === a.code
                       return (
                         <div key={a.code} class="flex flex-col gap-0.5">
@@ -121,11 +191,11 @@ export function TrainerInspector(handle: Handle<TrainerInspectorProps>) {
                               {a.label} {isTarget ? '🎲' : ''}
                             </span>
                             <span class="tabular-nums">
-                              <strong>{fPct}%</strong> · EV {evVal}
+                              <strong>{fPct}%</strong> · EV {Number.isFinite(evVal) ? evVal!.toFixed(2) : '—'}
                             </span>
                           </div>
                           <div class="h-1.5 rounded bg-paper-elevation4 overflow-hidden">
-                            <div style={{ width: `${fPct}%`, height: '100%', background: actionToneColor(a.kind, idx) }} />
+                            <div style={{ width: `${fPct}%`, height: '100%', background: actionColors[idx] }} />
                           </div>
                         </div>
                       )
@@ -133,41 +203,8 @@ export function TrainerInspector(handle: Handle<TrainerInspectorProps>) {
                   </div>
                 ) : null}
 
-                {/* Mini 13x13 Strategy Matrix (when showHeroStrategy is enabled) */}
                 {settings.showHeroStrategy && activeSpot ? (
-                  <div class="flex flex-col gap-1">
-                    <div class="text-[11px] text-text-secondary">节点 13×13 GTO 策略矩阵</div>
-                    <HandMatrix
-                      layout="compact"
-                      aria-label="检查器策略矩阵"
-                      renderCell={(hc) => {
-                        const cell = activeSpot.matrix[hc]
-                        const fBet = activeSpot.actions
-                          .filter((a) => a.kind === 'bet' || a.kind === 'raise' || a.kind === 'allin')
-                          .reduce((s, a) => s + (cell?.probs?.[a.code] ?? 0), 0)
-                        const fCall = activeSpot.actions
-                          .filter((a) => a.kind === 'call' || a.kind === 'check')
-                          .reduce((s, a) => s + (cell?.probs?.[a.code] ?? 0), 0)
-                        const rPct = Math.round(fBet * 100)
-                        const cPct = Math.round(fCall * 100)
-                        const isHeroCls = activeHoleStrat?.handCls === hc
-                        return (
-                          <div
-                            key={hc}
-                            title={`${hc}: Bet/Raise ${rPct}% · Check/Call ${cPct}%`}
-                            class="aspect-square text-[6px] flex items-center justify-center rounded-[1px] font-bold"
-                            style={{
-                              background: `linear-gradient(90deg, var(--clr-R1) 0% ${rPct}%, var(--clr-X) ${rPct}% ${rPct + cPct}%, var(--palette-paper-elevation4) ${rPct + cPct}% 100%)`,
-                              outline: isHeroCls ? '1.5px solid #fff' : undefined,
-                              zIndex: isHeroCls ? 2 : undefined,
-                            }}
-                          >
-                            {isHeroCls ? hc : ''}
-                          </div>
-                        )
-                      }}
-                    />
-                  </div>
+                  <TrainerStrategyMatrix spot={activeSpot} heroClass={activeHoleStrat?.handCls} actionColors={actionColors} />
                 ) : null}
 
                 {/* Overall Frequencies / Breakdown */}
