@@ -99,7 +99,7 @@ export function StudySavedRangeImport(handle: Handle<{
                 {text('重试', 'Retry')}
               </button>
             </div>
-          ) : loadState === 'idle' || loadState === 'loading' ? (
+          ) : loadState === 'idle' ? null : loadState === 'loading' ? (
             <span role="status" class="text-text-secondary">{text('正在加载…', 'Loading…')}</span>
           ) : !strategies.length ? (
             <a class="text-primary-main underline" href={routes.practice.section.href({ section: 'range' })}>
