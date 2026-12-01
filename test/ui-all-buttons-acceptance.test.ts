@@ -1139,8 +1139,8 @@ test.skipIf(!findBrowserExecutable())('Analyze Reports regression in Chromium', 
 
     const allInBatch = await upload(MULTIWAY_ALL_IN_HAND)
     await navigateReport(`?batchId=${allInBatch}`)
-    await waitFor('document.querySelector("[data-tst=winnings-chart] button:disabled")?.textContent.includes("All-in EV")')
-    expect(await cdp.eval('document.querySelector("[data-tst=winnings-chart]").textContent.includes("无完整 All-in EV")')).toBe(true)
+    await waitFor('document.querySelector("[data-tst=winnings-chart] button:disabled")?.textContent.includes("全下 EV")')
+    expect(await cdp.eval('document.querySelector("[data-tst=winnings-chart]").textContent.includes("无完整全下 EV")')).toBe(true)
 
     cdp.failedRequests = []
     largeSeries = true
@@ -1154,7 +1154,7 @@ test.skipIf(!findBrowserExecutable())('Analyze Reports regression in Chromium', 
       slider.value = '39221'
       slider.dispatchEvent(new Event('input', { bubbles: true }))
     })()`)
-    await waitFor(`document.querySelector('${chart}').textContent.includes("#39221")`)
+    await waitFor(`document.querySelector('${chart}').textContent.includes("第 39221 手")`)
     expect(cdp.exceptions).toEqual([])
     expect(cdp.failedRequests).toEqual([])
   } finally {
