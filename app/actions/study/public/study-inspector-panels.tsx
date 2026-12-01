@@ -1,11 +1,11 @@
 import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
 import { localizePokerHandCategory } from '../../../ui/public/poker-hand-category-labels.ts'
 import { studyCopy } from './study-copy.ts'
-import { on } from 'remix/component'
+import { on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 import { CardMini } from '../../../ui/public/icons.tsx'
 import { buildMatrixGradient, studyHandCoverageNote } from './study-types.ts'
-import type { ComboItem, MatrixCell } from '../../../data/public/gto-library-types.ts'
+import type { ComboItem, MatrixCell, SpotAction } from '../../../data/public/gto-library-types.ts'
 import { cards, parseRange } from '../../../data/public/poker.js'
 import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 
@@ -81,13 +81,127 @@ type StudyHandInspectorProps = {
   spot: SpotSolutionModel
   showExactCombos: boolean
   selectedHand: string | null
-  filteredCombos: ComboItem[]
+  filteredCombos: readonly ComboItem[]
   handInRange: boolean
   chosenCell?: MatrixCell
   onShowOnlyChosenCombosClick: () => void
 }
 
+const COMBO_ROW_HEIGHT = 38
+const COMBO_ROW_GAP = 6
+const COMBO_ROW_STRIDE = COMBO_ROW_HEIGHT + COMBO_ROW_GAP
+const COMBO_OVERSCAN = 4
+
+function StudyComboList(handle: Handle<{
+  combos: readonly ComboItem[]
+  actions: SpotAction[]
+  label: string
+  emptyMessage: string
+  showEquity: boolean
+  showStats: boolean
+}>) {
+  let viewport: HTMLDivElement | undefined
+  let currentCombos: readonly ComboItem[] | undefined
+  let viewportHeight = 640
+  let scrollTop = 0
+  let start = 0
+  let end = 0
+  let gradientActions: SpotAction[] | undefined
+  let gradients = new WeakMap<ComboItem, string>()
+
+  const windowStart = () => Math.max(0, Math.floor(scrollTop / COMBO_ROW_STRIDE) - COMBO_OVERSCAN)
+  const windowEnd = (count: number) => Math.min(count, Math.ceil((scrollTop + viewportHeight) / COMBO_ROW_STRIDE) + COMBO_OVERSCAN)
+
+  const syncViewport = (list: HTMLDivElement) => {
+    if (list.clientHeight > 0) viewportHeight = list.clientHeight
+    scrollTop = Math.max(0, list.scrollTop)
+    if (start !== windowStart() || end !== windowEnd(handle.props.combos.length)) void handle.update()
+  }
+  const observeViewport = ref((node, signal) => {
+    const list = node as HTMLDivElement
+    viewport = list
+    syncViewport(list)
+    const observer = new ResizeObserver(() => syncViewport(list))
+    observer.observe(list)
+    signal.addEventListener('abort', () => {
+      observer.disconnect()
+      viewport = undefined
+    }, { once: true })
+  })
+
+  return () => {
+    const { combos, actions, label, emptyMessage, showEquity, showStats } = handle.props
+    if (currentCombos !== combos) {
+      currentCombos = combos
+      scrollTop = 0
+      handle.queueTask(() => {
+        if (!viewport || currentCombos !== combos) return
+        viewport.scrollTop = 0
+        syncViewport(viewport)
+      })
+    }
+    if (gradientActions !== actions) {
+      gradientActions = actions
+      gradients = new WeakMap()
+    }
+    start = windowStart()
+    end = windowEnd(combos.length)
+
+    return (
+      <div
+        class="rw-study-hand-list"
+        role="region"
+        aria-label={label}
+        tabIndex={0}
+        data-tst="study-hand-list"
+        data-combo-count={combos.length}
+        mix={[observeViewport, on('scroll', ({ currentTarget }) => syncViewport(currentTarget as HTMLDivElement))]}
+      >
+        {combos.length === 0 ? (
+          <div class="rw-surface-2 px-3 py-4 text-center text-[11px] text-text-secondary">{emptyMessage}</div>
+        ) : (
+          <div role="list" class="relative" style={{ blockSize: `${combos.length * COMBO_ROW_STRIDE - COMBO_ROW_GAP}px` }}>
+            {combos.slice(start, end).map((row, offset) => {
+              const index = start + offset
+              let gradient = gradients.get(row)
+              if (gradient === undefined) {
+                gradient = buildMatrixGradient(row.probs, actions)
+                gradients.set(row, gradient)
+              }
+              return (
+                <div
+                  key={row.combo}
+                  role="listitem"
+                  aria-posinset={index + 1}
+                  aria-setsize={combos.length}
+                  data-tst="study-combo-row"
+                  data-combo={row.combo}
+                  data-combo-index={index}
+                  class="rw-study-combo-row rw-surface-2 px-2 grid grid-cols-[auto_minmax(32px,1fr)_auto_auto] gap-1.5 items-center text-[11px]"
+                  style={{ blockSize: `${COMBO_ROW_HEIGHT}px`, insetBlockStart: `${index * COMBO_ROW_STRIDE}px` }}
+                >
+                  <div class="flex items-center gap-0.5 shrink-0">
+                    <CardMini rank={row.combo[0]!} suit={row.combo[1]! as 's' | 'h' | 'd' | 'c'} />
+                    <CardMini rank={row.combo[2]!} suit={row.combo[3]! as 's' | 'h' | 'd' | 'c'} />
+                  </div>
+                  <div class="h-2 rounded-sm overflow-hidden" style={{ background: gradient }} />
+                  {showEquity ? <span class="text-text-secondary whitespace-nowrap">EQ {(row.eq * 100).toFixed(0)}%</span> : null}
+                  {showStats ? <span class="text-primary-main text-right font-semibold whitespace-nowrap">EV {row.ev.toFixed(2)}</span> : null}
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </div>
+    )
+  }
+}
+
 export function StudyHandInspector(handle: Handle<StudyHandInspectorProps>) {
+  let countedCombos: ComboItem[] | undefined
+  let countedHand: string | null = null
+  let chosenHandComboCount = 0
+
   return () => {
     const locale = getUiLocale(handle)
     const copy = studyCopy(locale)
@@ -104,7 +218,12 @@ export function StudyHandInspector(handle: Handle<StudyHandInspectorProps>) {
     const showStats = spot.sampleEvidence?.conditionalStatsAvailable !== false
     const showEquity = showStats && !spot.fullTreeEvidence
     const evUnit = spot.fullTreeEvidence?.evUnit === '奖金池百分点' ? copy.prizePoolPoints : 'BB'
-    const listedComboCount = showExactCombos ? spot.combos.filter(({ hand }) => hand === selectedHand).length : spot.combos.length
+    if (showExactCombos && (countedCombos !== spot.combos || countedHand !== selectedHand)) {
+      countedCombos = spot.combos
+      countedHand = selectedHand
+      chosenHandComboCount = spot.combos.reduce((count, { hand }) => count + Number(hand === selectedHand), 0)
+    }
+    const listedComboCount = showExactCombos ? chosenHandComboCount : spot.combos.length
     const classComboCount = chosenCell?.combos ?? 0
     const partialClass = showExactCombos && Number.isInteger(classComboCount) && classComboCount > listedComboCount
     const selectedHandNote = selectedHand === null ? undefined : studyHandCoverageNote(
@@ -138,28 +257,16 @@ export function StudyHandInspector(handle: Handle<StudyHandInspectorProps>) {
               ) : null}
             </div>
 
-            <div class="rw-study-hand-list flex flex-col gap-1.5" role="region" aria-label={copy.inspector.combos} tabIndex={0} data-tst="study-hand-list">
-              {filteredCombos.length === 0 ? (
-                <div class="rw-surface-2 px-3 py-4 text-center text-[11px] text-text-secondary">
-                  {listedComboCount > 0 ? copy.inspector.noMatches : showExactCombos && handInRange
-                    ? copy.inspector.useMatrix
-                    : copy.inspector.noComboDetails}
-                </div>
-              ) : filteredCombos.map((row) => (
-                <div
-                  key={row.combo}
-                  class="rw-surface-2 px-2 py-1.5 grid grid-cols-[auto_minmax(32px,1fr)_auto_auto] gap-1.5 items-center text-[11px]"
-                >
-                  <div class="flex items-center gap-0.5 shrink-0">
-                    <CardMini rank={row.combo[0]!} suit={row.combo[1]! as 's' | 'h' | 'd' | 'c'} />
-                    <CardMini rank={row.combo[2]!} suit={row.combo[3]! as 's' | 'h' | 'd' | 'c'} />
-                  </div>
-                  <div class="h-2 rounded-sm overflow-hidden" style={{ background: buildMatrixGradient(row.probs, spot.actions) }} />
-                  {showEquity ? <span class="text-text-secondary whitespace-nowrap">EQ {(row.eq * 100).toFixed(0)}%</span> : null}
-                  {showStats ? <span class="text-primary-main text-right font-semibold whitespace-nowrap">EV {row.ev.toFixed(2)}</span> : null}
-                </div>
-              ))}
-            </div>
+            <StudyComboList
+              combos={filteredCombos}
+              actions={spot.actions}
+              label={copy.inspector.combos}
+              emptyMessage={listedComboCount > 0 ? copy.inspector.noMatches : showExactCombos && handInRange
+                ? copy.inspector.useMatrix
+                : copy.inspector.noComboDetails}
+              showEquity={showEquity}
+              showStats={showStats}
+            />
           </div>
 
         </div>

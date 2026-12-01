@@ -9,7 +9,7 @@ import { DEFAULT_GAME_MODES } from '../app/actions/study/public/study-gmf.ts'
 import { computePreflopFallbackSpot } from '../app/data/public/preflop-spot.ts'
 import { DEFAULT_SOLVED_NLH_SPOT as DEFAULT_OFFLINE_SPOT } from '../app/actions/study/public/default-solved-spot.ts'
 import { solveCustomSpotInBrowser } from '../app/data/public/browser-cfr.ts'
-import { cards, handClass, parseRange } from '../app/data/public/poker.js'
+import { cards, cardText, handClass, parseRange } from '../app/data/public/poker.js'
 import type { BrowserSolveRequest } from '../app/data/public/solver-client.ts'
 import { openGtoLibrarySqlite } from '../app/data/storage/drizzle/connection.ts'
 import { gtoFlopReports, gtoGameModes, gtoNodes } from '../app/data/storage/drizzle/gto-schema.ts'
@@ -481,6 +481,21 @@ async function seedAndStartTestServer() {
   const dir = mkdtempSync(join(tmpdir(), 'rw-acceptance-'))
   const gtoPath = join(dir, 'gto.sqlite')
   const wbPath = join(dir, 'wb.sqlite')
+  const denseBoard = 'Th7h3s'
+  const denseCombos = parseRange('*', cards(denseBoard)).map(({ a, b }, index) => ({
+    ...DEFAULT_OFFLINE_SPOT.combos[0]!,
+    combo: cardText(a) + cardText(b),
+    hand: handClass(a, b),
+    ev: index / 100 - 5,
+  }))
+  const denseStudySpot = {
+    ...DEFAULT_OFFLINE_SPOT,
+    board: denseBoard,
+    spotKey: DEFAULT_OFFLINE_SPOT.spotKey.replace(DEFAULT_OFFLINE_SPOT.board, denseBoard),
+    combos: denseCombos,
+    heroRangeCount: denseCombos.length,
+    solverSource: 'baseline_fallback',
+  }
 
   const gtoSeed = openGtoLibrarySqlite(gtoPath, { readonly: false })
   try {
@@ -537,6 +552,10 @@ async function seedAndStartTestServer() {
             index === 0 ? { ...row, category: '同花听牌', group: 'draw' as const } : row,
           ),
         },
+      },
+      {
+        ...denseStudySpot,
+        payload: denseStudySpot,
       },
       {
         spotKey: 'Cash6mGeneral_6mNL50R50|100|F-F-F-R2.5-F-C|0|AsKd7c|||',
@@ -783,6 +802,7 @@ async function seedAndStartTestServer() {
     baseUrl,
     app,
     practiceHand,
+    denseStudySpot,
     cleanup: async () => {
       try {
         await server.stop(true)
@@ -3136,55 +3156,152 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     expect(shades[0]!.lightness).toBeGreaterThan(shades.at(-1)!.lightness + 20)
   }, 20_000)
 
-  test('Study shows every hand combo in a scrollable inspector', async () => {
+  test('Study keeps every hand combo reachable in a bounded scrollable inspector', async () => {
     const browser = cdp
     if (!browser) {
       console.warn('No headless Chrome/Edge executable found. Skipping Study hand list check.')
       return
     }
     await browser.setViewport(1440, 900)
-    await browser.navigate(`${ctx.baseUrl}/study/study`)
     const selector = '[data-tst="study-hand-list"]'
-    const inspectList = () => browser.eval<{ count: number; fillsPanel: boolean; scrolls: boolean }>(`(() => {
+    const rowSelector = '[data-tst="study-combo-row"]'
+    const countSelector = '[data-tst="study-hand-list-count"]'
+    const inspectList = () => browser.eval<{
+      count: number
+      mounted: number
+      height: number
+      scrollTop: number
+      maxScroll: number
+      fillsPanel: boolean
+    }>(`(() => {
       const list = document.querySelector('${selector}');
       const section = list.closest('[data-tst="study-section-hands"]');
-      const listRect = list.getBoundingClientRect();
-      list.scrollTop = list.scrollHeight;
       return {
-        count: list.children.length,
-        fillsPanel: Math.abs(listRect.bottom - section.getBoundingClientRect().bottom) < 2,
-        scrolls: list.scrollTop > 0 && list.lastElementChild.getBoundingClientRect().bottom <= listRect.bottom + 1,
+        count: Number(list.dataset.comboCount),
+        mounted: list.querySelectorAll('${rowSelector}').length,
+        height: list.clientHeight,
+        scrollTop: list.scrollTop,
+        maxScroll: list.scrollHeight - list.clientHeight,
+        fillsPanel: Math.abs(list.getBoundingClientRect().bottom - section.getBoundingClientRect().bottom) < 2,
       };
     })()`)
-    expect(DEFAULT_OFFLINE_SPOT.combos.length).toBeGreaterThan(30)
-    expect(await inspectList()).toEqual({ count: DEFAULT_OFFLINE_SPOT.combos.length, fillsPanel: true, scrolls: true })
+    const waitForList = async (condition: string) => {
+      const deadline = Date.now() + 5000
+      while (Date.now() < deadline) {
+        if (await browser.eval(`(() => {
+          const list = document.querySelector('${selector}');
+          return Boolean(list && (${condition}));
+        })()`)) return
+        await sleep(25)
+      }
+      throw new Error('Study hand list condition timed out: ' + condition)
+    }
+    const assertRow = async (index: number, total: number, combo: string) => {
+      const row = `${selector} ${rowSelector}[data-combo-index="${index}"]`
+      await waitForList(`Boolean(list.querySelector('${rowSelector}[data-combo-index="${index}"]'))`)
+      expect(await browser.eval(`(() => {
+        const row = document.querySelector('${row}');
+        const bounds = row.getBoundingClientRect();
+        const viewport = row.closest('${selector}').getBoundingClientRect();
+        const cards = [...row.querySelectorAll('.rw-card-mini')].map(el =>
+          el.firstElementChild.textContent + el.dataset.suit);
+        return {
+          combo: cards.join(''),
+          position: row.getAttribute('aria-posinset'),
+          size: row.getAttribute('aria-setsize'),
+          visible: bounds.bottom > viewport.top && bounds.top < viewport.bottom,
+        };
+      })()`)).toEqual({ combo, position: String(index + 1), size: String(total), visible: true })
+    }
+    const assertBoundedList = async (total: number) => {
+      const viewport = await inspectList()
+      expect(viewport).toMatchObject({ count: total, fillsPanel: true })
+      expect(viewport.mounted).toBeGreaterThan(0)
+      expect(viewport.mounted).toBeLessThanOrEqual(Math.ceil(viewport.height / 44) + 10)
+      expect(viewport.mounted).toBeLessThan(total / 4)
+      expect(viewport.maxScroll).toBeGreaterThan(0)
+      return viewport
+    }
+    const { board, gametype, depth, preflopActions, combos } = ctx.denseStudySpot
+    const url = new URL('/study/strategy', ctx.baseUrl)
+    url.search = new URLSearchParams({ gametype, depth, board, preflop_actions: preflopActions }).toString()
+    const denseList = `Number(list.dataset.comboCount) === ${combos.length}`
+    await browser.navigate(url.href)
+    await waitForList(denseList)
+    expect(combos).toHaveLength(1176)
+    expect(await browser.eval(`document.querySelector('${countSelector}').textContent.trim()`)).toBe('显示 1176 个组合')
+    expect((await assertBoundedList(combos.length)).scrollTop).toBe(0)
+    await assertRow(0, combos.length, combos[0]!.combo)
+    await browser.eval(`(() => {
+      const list = document.querySelector('${selector}');
+      list.scrollTop = (list.scrollHeight - list.clientHeight) / 2;
+    })()`)
+    const middle = Math.floor(combos.length / 2)
+    await assertRow(middle, combos.length, combos[middle]!.combo)
+    const middleTop = (await assertBoundedList(combos.length)).scrollTop
+    await browser.clickSelector('[data-tst="matrix-display-ranges"]')
+    expect((await inspectList()).scrollTop).toBe(middleTop)
+    await browser.clickSelector('[data-tst="matrix-display-strategy"]')
+    expect((await inspectList()).scrollTop).toBe(middleTop)
+
+    const scrollListToEnd = async () => {
+      await browser.eval(`document.querySelector('${selector}').focus()`)
+      for (const type of ['keyDown', 'keyUp']) {
+        await browser.send('Input.dispatchKeyEvent', { type, key: 'End', code: 'End', windowsVirtualKeyCode: 35 })
+      }
+      await waitForList('Math.abs(list.scrollHeight - list.clientHeight - list.scrollTop) < 2')
+      await assertRow(combos.length - 1, combos.length, combos.at(-1)!.combo)
+      const viewport = await assertBoundedList(combos.length)
+      expect(Math.abs(viewport.scrollTop - viewport.maxScroll)).toBeLessThan(2)
+    }
+    await scrollListToEnd()
     await browser.setViewport(390, 844)
-    await assertNoOverflow(browser, 'Study full hand list @390x844')
-    expect(await inspectList()).toEqual({ count: DEFAULT_OFFLINE_SPOT.combos.length, fillsPanel: true, scrolls: true })
+    await assertNoOverflow(browser, 'Study virtual hand list @390x844')
+    await scrollListToEnd()
     await browser.setViewport(1440, 900)
 
-    const hand = '.rw-matrix-cell[data-hand="83s"]'
+    await browser.clickSelector('[data-tst="board_picker_opener"]')
+    await browser.clickSelector('[data-tst="board-picker-slot-0"]')
+    await browser.clickSelector('[data-tst="board-picker-card-Ts"]')
+    await browser.clickSelector('[data-tst="board-picker-apply"]')
+    const originalCount = DEFAULT_OFFLINE_SPOT.combos.length
+    await waitForList(`Number(list.dataset.comboCount) === ${originalCount} && list.scrollTop === 0`)
+    await assertRow(0, originalCount, DEFAULT_OFFLINE_SPOT.combos[0]!.combo)
+
+    const hand = '.rw-matrix-cell[data-hand="AKo"]'
     const scope = '[data-tst="study-section-hands"] [data-tst="study-hand-list-scope"]'
     const allCategories = '[data-tst="study-all-made-categories"]'
+    const selectedCombos = DEFAULT_OFFLINE_SPOT.combos.filter((combo) => combo.hand === 'AKo')
     const pickTrips = () => browser.eval(`[...document.querySelector('${allCategories}').parentElement.querySelectorAll('button')]
       .find(button => button.textContent.trim() === '三条').click()`)
     const listContent = () => browser.eval<string>(`document.querySelector('${selector}').textContent`)
     await browser.clickSelector(hand)
     expect(await browser.eval(`document.querySelector('${scope}').textContent.trim()`)).toBe('查看范围组合')
+    await assertRow(0, selectedCombos.length, selectedCombos[0]!.combo)
     await pickTrips()
-    await browser.clickSelector(allCategories)
+    await waitForList('Number(list.dataset.comboCount) === 0')
     expect(await listContent()).toContain('没有符合筛选条件的组合')
     expect(await browser.eval(`document.querySelector('${hand}').getAttribute('aria-pressed')`)).toBe('true')
 
-    await pickTrips()
     await browser.clickSelector(scope)
-    expect(await browser.eval(`document.querySelector('${scope}').textContent.trim()`)).toBe('仅看 83s')
+    expect(await browser.eval(`document.querySelector('${scope}').textContent.trim()`)).toBe('仅看 AKo')
     expect((await inspectList()).count).toBe(DEFAULT_OFFLINE_SPOT.combos.filter((combo) => combo.handCategory === '三条').length)
     await browser.clickSelector(allCategories)
-    expect((await inspectList()).count).toBe(DEFAULT_OFFLINE_SPOT.combos.length)
+    expect((await inspectList()).count).toBe(originalCount)
     await browser.clickSelector(scope)
-    expect(await listContent()).toContain('没有符合筛选条件的组合')
-  }, 20_000)
+    await assertRow(0, selectedCombos.length, selectedCombos[0]!.combo)
+
+    try {
+      await browser.eval(`document.cookie = 'rw_locale=en; Path=/'`)
+      await browser.navigate(url.href)
+      await waitForList(denseList)
+      expect(await browser.eval(`document.querySelector('${countSelector}').textContent.trim()`)).toBe('Showing 1176 combinations')
+      expect(await browser.eval(`document.querySelector('${selector}').getAttribute('aria-label')`)).toBe('Hand combinations')
+      await scrollListToEnd()
+    } finally {
+      await browser.eval(`document.cookie = 'rw_locale=zh; Path=/'`)
+    }
+  }, 30_000)
 
   test('Study orders matrix cards and keeps display controls open', async () => {
     const browser = cdp

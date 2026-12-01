@@ -424,11 +424,14 @@
   flex: 1;
   min-block-size: min(15rem, 45vh);
   overflow-y: auto;
+  overflow-anchor: none;
   contain: size;
 }
 
-.rw-study-hand-list > * {
-  flex-shrink: 0;
+.rw-study-combo-row {
+  position: absolute;
+  inset-inline: 0;
+  box-sizing: border-box;
 }
 
 .rw-inspector-col {

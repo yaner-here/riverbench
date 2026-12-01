@@ -135,6 +135,7 @@ const MADE_FILTER_CATEGORIES = [
   '两对', '三条', '明三条', '暗三条', '顺子', '同花', '葫芦/四条',
 ]
 const DRAW_FILTER_CATEGORIES = ['翻前', 'high_card', 'connected', '同花潜力', '两张高牌', '卡顺+高牌', '卡顺听牌', '双卡顺听牌', '双头顺听牌', '同花听牌']
+const EMPTY_COMBOS: readonly ComboItem[] = []
 
 export const StudyPage = clientEntry(
   import.meta.url,
@@ -269,6 +270,17 @@ export const StudyPage = clientEntry(
     let cachedComboCatsSpot: SpotSolutionModel | null = null
     let cachedUniqueMadeCats: string[] = []
     let cachedUniqueDrawCats: string[] = []
+    let cachedComboFilters: {
+      combos: ComboItem[]
+      madeFilter: string
+      drawFilter: string
+      suitFilter: string
+      availableMadeCats: Set<string>
+      availableDrawCats: Set<string>
+      availableSuits: Set<string>
+      matchingCombos: ComboItem[]
+      matchingCombosByHand: Map<string, ComboItem[]>
+    } | undefined
     let cachedRailSpot: SpotSolutionModel | null = null
     let cachedRailPlayers = -1
     let cachedRailNodes: ReturnType<typeof buildActionRailNodes> | null = null
@@ -2070,28 +2082,51 @@ export const StudyPage = clientEntry(
         if (filterSuit !== 'all' && !spot.combos.some((combo) => matchesMade(combo) && matchesDraw(combo) && matchesSuit(combo))) filterSuit = 'all'
       }
 
-      const availableMadeCats = new Set<string>()
-      const availableDrawCats = new Set<string>()
-      const availableSuits = new Set<string>()
-      const filteredCombos: ComboItem[] = []
-      for (const combo of spot.combos) {
-        const made = matchesMade(combo)
-        const draw = matchesDraw(combo)
-        const suit = matchesSuit(combo)
-        if (draw && suit) availableMadeCats.add(madeCategory(combo))
-        if (made && suit) availableDrawCats.add(drawCategory(combo))
-        if (made && draw) {
-          for (const key of SUITS) {
-            if (combo.combo.includes(key)) availableSuits.add(key)
+      if (!cachedComboFilters || cachedComboFilters.combos !== spot.combos ||
+        cachedComboFilters.madeFilter !== filterMadeCat || cachedComboFilters.drawFilter !== filterDrawCat ||
+        cachedComboFilters.suitFilter !== filterSuit) {
+        const availableMadeCats = new Set<string>()
+        const availableDrawCats = new Set<string>()
+        const availableSuits = new Set<string>()
+        const matchingCombos: ComboItem[] = []
+        const matchingCombosByHand = new Map<string, ComboItem[]>()
+        for (const combo of spot.combos) {
+          const made = matchesMade(combo)
+          const draw = matchesDraw(combo)
+          const suit = matchesSuit(combo)
+          if (draw && suit) availableMadeCats.add(madeCategory(combo))
+          if (made && suit) availableDrawCats.add(drawCategory(combo))
+          if (made && draw) {
+            for (const key of SUITS) {
+              if (combo.combo.includes(key)) availableSuits.add(key)
+            }
+          }
+          if (made && draw && suit) {
+            matchingCombos.push(combo)
+            const sameHand = matchingCombosByHand.get(combo.hand)
+            if (sameHand) sameHand.push(combo)
+            else matchingCombosByHand.set(combo.hand, [combo])
           }
         }
-        if (made && draw && suit && (!showExactCombos || combo.hand === selectedHand)) filteredCombos.push(combo)
+        cachedComboFilters = {
+          combos: spot.combos,
+          madeFilter: filterMadeCat,
+          drawFilter: filterDrawCat,
+          suitFilter: filterSuit,
+          availableMadeCats,
+          availableDrawCats,
+          availableSuits,
+          matchingCombos,
+          matchingCombosByHand,
+        }
       }
-
+      const { availableMadeCats, availableDrawCats, availableSuits, matchingCombos, matchingCombosByHand } = cachedComboFilters
+      const filteredCombos = showExactCombos ? matchingCombosByHand.get(selectedHand) ?? EMPTY_COMBOS : matchingCombos
+      const handSearch = matrixSearch.trim().toLowerCase()
+      const hasComboFilter = filterMadeCat !== 'all' || filterDrawCat !== 'all' || filterSuit !== 'all'
       const cellMatchesFilters = (hand: string): boolean => {
-        if (matrixSearch.trim() && !hand.toLowerCase().includes(matrixSearch.trim().toLowerCase())) return false
-        if (filterMadeCat === 'all' && filterDrawCat === 'all' && filterSuit === 'all') return true
-        return spot.combos.some((combo) => combo.hand === hand && matchesMade(combo) && matchesDraw(combo) && matchesSuit(combo))
+        if (handSearch && !hand.toLowerCase().includes(handSearch)) return false
+        return !hasComboFilter || matchingCombosByHand.has(hand)
       }
 
       const practiceHref = buildPracticeTrainerHref({
