@@ -2,7 +2,9 @@ import { on, ref, type Handle } from 'remix/component'
 
 import { PROFILE_LINE_FILTERS, type DecisionProfile, type ProfileActionLine, type ProfileActionLineGroup, type ProfileLineFilter } from '../../../data/public/decision-profile-types.ts'
 import { WorkbenchIcon } from '../../../ui/public/icons.tsx'
-import { actionLineColor, actionLineLabel, PROFILE_LINE_FILTER_LABELS, PROFILE_STREET_LABELS } from './decision-profile-labels.ts'
+import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
+import { decisionProfileCopy } from './decision-profile-copy.ts'
+import { actionLineColor, actionLineLabel, decisionProfileLabels } from './decision-profile-labels.ts'
 import { buildActionSankey, sharesActionPath, type SankeyNode } from './decision-profile-sankey.ts'
 
 interface Props {
@@ -11,27 +13,11 @@ interface Props {
   onReplay: (id: string) => Promise<void>
 }
 
-const number = new Intl.NumberFormat('zh-CN')
 const percent = (rate: number) => rate > 0 && rate < 0.0005 ? '<0.1%' : (rate * 100).toFixed(1) + '%'
-const actionsLabel = (branch: ProfileActionLine) => branch.actions.map(actionLineLabel).join(' → ')
-const branchLabel = (branch: ProfileActionLine) => PROFILE_STREET_LABELS[branch.street] + ' ' + actionsLabel(branch)
-
-function nodeLabel(node: SankeyNode) {
-  if (node.branch) return actionsLabel(node.branch)
-  if (node.kind === 'ended') return '无后续行动'
-  if (node.kind === 'other') return '其余分支'
-  return '有效手牌'
-}
 
 function nodeColor(node: SankeyNode) {
   const action = node.branch?.actions.at(-1)
   return action ? actionLineColor(action) : node.kind
-}
-
-function pathLabel(prefix: ProfileActionLine[], node: SankeyNode) {
-  const labels = [...prefix, ...node.path].map(branchLabel)
-  if (!node.branch) labels.push(nodeLabel(node))
-  return labels.join(' / ')
 }
 
 export function ActionLineExplorer(handle: Handle<Props>) {
@@ -58,6 +44,21 @@ export function ActionLineExplorer(handle: Handle<Props>) {
 
   return () => {
     const { root, filters, onReplay } = handle.props
+    const locale = getUiLocale(handle)
+    const copy = decisionProfileCopy(locale).sankey
+    const labels = decisionProfileLabels(locale)
+    const number = new Intl.NumberFormat(locale)
+    const handsLabel = (hands: number) => labels.hands(number.format(hands))
+    const actionsLabel = (branch: ProfileActionLine) => branch.actions.map((action) => actionLineLabel(action, labels)).join(' → ')
+    const branchLabel = (branch: ProfileActionLine) => labels.streets[branch.street] + ' ' + actionsLabel(branch)
+    const nodeLabel = (node: SankeyNode) => node.branch ? actionsLabel(node.branch)
+      : node.kind === 'ended' ? copy.ended : node.kind === 'other' ? copy.other : copy.root
+    const pathLabel = (node: SankeyNode) => {
+      const parts = [...scope, ...node.path].map(branchLabel)
+      if (!node.branch) parts.push(nodeLabel(node))
+      return parts.join(' / ')
+    }
+
     const filteredRoot = selectedFilter ? filters?.[selectedFilter] ?? root : root
     const group = scope.at(-1)?.next ?? filteredRoot
     const availableFilters = PROFILE_LINE_FILTERS.flatMap((filter) => {
@@ -79,30 +80,30 @@ export function ActionLineExplorer(handle: Handle<Props>) {
     const canFocus = Boolean(selected?.target.branch?.next.branches.length)
 
     return (
-      <section class="decision-profile-section" aria-label="行动线桑基图">
+      <section class="decision-profile-section" aria-label={copy.title}>
         <header class="decision-profile-between">
           <div>
-            <h3>行动线桑基图</h3>
-            <p>连线越宽，经过的手牌越多。选一条连线或节点，高亮它的前序与后续路径。</p>
+            <h3>{copy.title}</h3>
+            <p>{copy.description}</p>
           </div>
           <div class="decision-profile-inline">
             {availableFilters.length ? (
               <label class="action-sankey-filter" for="profile-action-filter">
-                行动筛选
+                {copy.filter}
                 <select id="profile-action-filter" value={selectedFilter} mix={on('change', (event) => {
                   const value = event.currentTarget.value
                   selectedFilter = availableFilters.find(({ filter }) => filter === value)?.filter ?? ''
                   void changeScope([], false)
                 })}>
-                  <option value="">全部行动</option>
+                  <option value="">{copy.allActions}</option>
                   {availableFilters.map(({ filter, hands }) => (
-                    <option key={filter} value={filter}>{PROFILE_LINE_FILTER_LABELS[filter]} · {number.format(hands)} 手</option>
+                    <option key={filter} value={filter}>{labels.lineFilters[filter]} · {handsLabel(hands)}</option>
                   ))}
                 </select>
               </label>
             ) : null}
-            {scope.length ? <button type="button" class="rw-btn rw-btn-sm rw-btn-outline" mix={on('click', () => changeScope([]))}>返回全图</button> : null}
-            <button type="button" class="rw-btn rw-btn-sm rw-btn-outline" disabled={!selected} mix={on('click', () => select(null))}>清除高亮</button>
+            {scope.length ? <button type="button" class="rw-btn rw-btn-sm rw-btn-outline" mix={on('click', () => changeScope([]))}>{copy.resetScope}</button> : null}
+            <button type="button" class="rw-btn rw-btn-sm rw-btn-outline" disabled={!selected} mix={on('click', () => select(null))}>{copy.clearHighlight}</button>
           </div>
         </header>
 
@@ -110,23 +111,23 @@ export function ActionLineExplorer(handle: Handle<Props>) {
           <div class="action-sankey-description" role="status">
             {selected ? (
               <>
-                <strong>{pathLabel(scope, selected.target)}</strong>
-                <p>{number.format(selected.target.hands)} 手 · 占起点 {percent(selected.target.hands / selected.source.hands)} · 占全部有效手牌 {percent(selected.target.hands / root.hands)}</p>
+                <strong>{pathLabel(selected.target)}</strong>
+                <p>{copy.pathShares(handsLabel(selected.target.hands), percent(selected.target.hands / selected.source.hands), percent(selected.target.hands / root.hands))}</p>
               </>
             ) : (
-              <p>{scope.length ? scope.map(branchLabel).join(' / ') + ' · ' : ''}{number.format(group.hands)} 手可浏览</p>
+              <p>{scope.length ? scope.map(branchLabel).join(' / ') + ' · ' : ''}{copy.browseHands(handsLabel(group.hands))}</p>
             )}
           </div>
           {selected ? (
             <div class="decision-profile-inline">
               {selected.target.exampleIds.map((id, index) => (
                 <button key={id} type="button" class="rw-btn rw-btn-md rw-btn-outline decision-profile-replay" mix={on('click', () => onReplay(id))}>
-                  <WorkbenchIcon name="play" /> 回放 {index + 1}
+                  <WorkbenchIcon name="play" /> {copy.exampleReplay(index + 1)}
                 </button>
               ))}
               {canFocus ? (
                 <button type="button" class="rw-btn rw-btn-md rw-btn-outline" mix={on('click', () => changeScope([...scope, ...selected.target.path]))}>
-                  聚焦后续分支
+                  {copy.focus}
                 </button>
               ) : null}
             </div>
@@ -134,7 +135,7 @@ export function ActionLineExplorer(handle: Handle<Props>) {
         </div>
 
         <figure class="action-sankey">
-          <div class="action-sankey-viewport" role="region" aria-label="桑基图，可横向滚动" tabIndex={0} mix={ref((element) => { viewport = element })}>
+          <div class="action-sankey-viewport" role="region" aria-label={copy.viewport} tabIndex={0} mix={ref((element) => { viewport = element })}>
             <div class="action-sankey-frame" data-highlighted={!!selected} style={{ minInlineSize: width + 'px', blockSize: height + 'px' }}>
               <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" aria-hidden="true" focusable="false">
                 {links.map(({ target, centerline }) => (
@@ -155,7 +156,7 @@ export function ActionLineExplorer(handle: Handle<Props>) {
 
               {columns.map((column, index) => {
                 const street = columnStreets[index]
-                const heading = index === 0 ? '样本' : street ? PROFILE_STREET_LABELS[street] : '后续行动'
+                const heading = index === 0 ? copy.sample : street ? labels.streets[street] : copy.later
                 return (
                   <span key={index} class="action-sankey-column" style={{ insetInlineStart: xPercent(column[0].x), inlineSize: xPercent(nodeWidth) }}>{heading}</span>
                 )
@@ -168,19 +169,19 @@ export function ActionLineExplorer(handle: Handle<Props>) {
                   inlineSize: xPercent(nodeWidth - 6),
                 }
                 const label = !columnStreets[index] && node.branch ? branchLabel(node.branch) : nodeLabel(node)
-                const content = <><strong>{label}</strong><small>{number.format(node.hands)} 手</small></>
+                const content = <><strong>{label}</strong><small>{handsLabel(node.hands)}</small></>
                 return node.kind === 'root' ? (
                   <div key={node.id} class="action-sankey-label" data-color="root" style={style}>{content}</div>
                 ) : (
                   <button key={node.id} type="button" class="action-sankey-label" style={style}
                     data-color={nodeColor(node)} data-related={share(node.id)} aria-pressed={selected?.target.id === node.id}
-                    aria-label={pathLabel(scope, node) + '，' + number.format(node.hands) + ' 手'} title={label}
+                    aria-label={copy.nodeSummary(pathLabel(node), handsLabel(node.hands))} title={label}
                     mix={on('click', () => select(node.id))}>{content}</button>
                 )
               }))}
             </div>
           </div>
-          <figcaption><span class="action-sankey-scroll-note">可横向滑动查看后续行动。 </span>选中的连线若有多个后续分支，会一起高亮。可聚焦主分支，查看总图中汇总的后续。{filters?.bluff ? ' 疑似 Bluff 按河牌高牌且投入至少 ⅓ 池的下注或加注标记。' : null}</figcaption>
+          <figcaption><span class="action-sankey-scroll-note">{copy.scrollHint}</span>{copy.caption}{filters?.bluff ? ' ' + copy.bluffRule : null}</figcaption>
         </figure>
       </section>
     )

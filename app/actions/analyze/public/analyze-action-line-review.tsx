@@ -1,56 +1,62 @@
 import { on, type Handle } from 'remix/component'
 
 import {
-  PROFILE_ACTIONS, PROFILE_SIZES, PROFILE_STREETS, REVIEW_STRENGTHS,
-  type ProfileAction, type ProfileReview, type ReviewDecision, type ReviewHand, type ReviewMove, type ReviewNode, type ReviewPattern, type ReviewStreet,
+  PROFILE_ACTIONS, PROFILE_STREETS, REVIEW_STRENGTHS,
+  type ProfileAction, type ProfileReview, type ReviewDecision, type ReviewHand, type ReviewMove, type ReviewNode, type ReviewStreet,
 } from '../../../data/public/decision-profile-types.ts'
-import { PROFILE_ACTION_LABELS as ACTIONS, PROFILE_STREET_LABELS as STREETS } from './decision-profile-labels.ts'
+import type { LocaleCode } from '../../../ui/public/i18n.ts'
+import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
+import { actionLineReviewCopy } from './action-line-review-copy.ts'
+import { decisionProfileLabels, reviewValueLabel } from './decision-profile-labels.ts'
 
-const STRENGTHS = { strong: '强成牌', showdown: '中等摊牌牌力', weak: '弱牌' }
-const PATTERNS: Record<ReviewPattern, string> = {
-  'ip-3bet-called-check': '有位置 3-bet，被跟注后对手翻牌先过牌',
-  'ip-calls-3bet-check': '有位置跟注 3-bet，翻牌对手先过牌',
-  'ip-turn-bet-call-check': '有位置翻牌下注被跟注，转牌对手先过牌',
-  'ip-river-after-check-back': '有位置翻牌下注被跟注，转牌对手先过、Hero 随后过牌',
-}
-const CANDIDATES: Record<ProfileAction, string> = {
-  fold: '评估跟注成本和能赢的组合，控制继续投入。',
-  check: '保留弱牌的权益，或让对手有机会主动投入。',
-  call: '比较价格和权益，保留对手范围里的弱牌。',
-  bet: '找会跟注的更差牌，或可能弃牌的更好牌。',
-  raise: '先核对对手已投入的尺度、有效后手和能够继续的组合。',
-}
-const BB = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 })
+const NO_CALL = '无需跟注'
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0)
-const bb = (value: number) => `${BB.format(value)} BB`
-const signed = (value: number) => (value > 0 ? '+' : '') + bb(value)
 const percent = (value: number) => `${(value * 100).toFixed(1)}%`
 const frequency = (hits: number, total: number) => total ? `${hits}/${total} · ${percent(hits / total)}` : '—'
 const cards = (values: string[]) => values.map((card) => card.replace('T', '10').replace(/[shdc]$/, (suit) => ({ s: '♠', h: '♥', d: '♦', c: '♣' })[suit]!)).join(' ')
 const opportunities = (node: ReviewNode) => sum(node.branches.map(({ byStrength }) => sum(byStrength)))
 const evidenceGap = (node: ReviewNode) => node.focus ? node.focus.interval[0] - node.focus.otherInterval[1] : 0
 
-function nodeTitle(node: ReviewNode) {
-  if (node.pattern === 'ip-river-after-check-back') {
-    return `${PATTERNS[node.pattern]}，河牌对手${node.pressure === '无需跟注' ? '先过牌' : '先下注'}`
+function reviewPresentation(locale: LocaleCode) {
+  const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 })
+  const labels = decisionProfileLabels(locale)
+  const bb = (value: number) => number.format(value) + ' BB'
+  return {
+    copy: actionLineReviewCopy(locale), labels, bb,
+    signed: (value: number) => (value > 0 ? '+' : '') + bb(value),
+    handCount: (count: number) => labels.hands(number.format(count)),
   }
-  if (node.pattern) return PATTERNS[node.pattern]
+}
+
+type ReviewPresentation = ReturnType<typeof reviewPresentation>
+
+function nodeTitle(node: ReviewNode, { copy, labels }: ReviewPresentation) {
+  if (node.pattern === 'ip-river-after-check-back') {
+    return copy.riverPattern(copy.patterns[node.pattern], node.pressure === NO_CALL)
+  }
+  if (node.pattern) return copy.patterns[node.pattern]
   const moves = node.prefix.find(({ street }) => street === node.street)?.moves ?? []
-  return moves.length ? moves.map(({ actor, action }) => `${actor === 0 ? 'Hero' : node.opponents === 1 ? '对手' : `对手 ${actor}`}${ACTIONS[action]}`).join(' → ') + ' → Hero 决策' : 'Hero 在当街先行动'
+  if (!moves.length) return copy.heroFirst
+  const priorActions = moves.map(({ actor, action }) => {
+    const player = actor === 0 ? 'Hero' : copy.opponent(node.opponents === 1 ? undefined : actor)
+    return copy.actionBy(player, labels.actions[action])
+  })
+  return [...priorActions, copy.heroDecision].join(' → ')
 }
 
-function moveText(move: ReviewMove) {
+function moveText(move: ReviewMove, { copy, labels, bb }: ReviewPresentation) {
   const { action, paidBb, raiseToBb } = move
-  const ratio = paidBb !== null && move.potBb > 0 ? ` · 投入 ${percent(paidBb / move.potBb)} 池` : ''
+  const ratio = paidBb !== null && move.potBb > 0 ? ' · ' + copy.inPot(percent(paidBb / move.potBb)) : ''
   const amount = paidBb === null ? '' : action === 'raise'
-    ? `到 ${raiseToBb === null ? '未知' : bb(raiseToBb)}（本次投入 ${bb(paidBb)}）`
+    ? copy.raisedTo(raiseToBb === null ? copy.unknown : bb(raiseToBb), bb(paidBb))
     : ` ${bb(paidBb)}`
-  return `${move.player} ${ACTIONS[action]}${amount}${move.allIn ? ' · 全下' : ''}${action === 'raise' || action === 'bet' ? ratio : ''}`
+  return `${move.player} ${labels.actions[action]}${amount}${move.allIn ? ' · ' + copy.allIn : ''}${action === 'raise' || action === 'bet' ? ratio : ''}`
 }
 
-function renderTimeline(hand: ReviewHand, limit: number, street: ReviewStreet, revealed: boolean) {
+function renderTimeline(hand: ReviewHand, limit: number, street: ReviewStreet, revealed: boolean, presentation: ReviewPresentation) {
+  const { copy, labels, bb } = presentation
   return (
-    <ol class="profile-review-timeline" aria-label={revealed ? '逐街实录' : '决策前已知行动'}>
+    <ol class="profile-review-timeline" aria-label={revealed ? copy.timeline : copy.knownActions}>
       {PROFILE_STREETS.map((key, index) => {
         const moves = hand.moves.slice(0, limit).filter((move) => move.street === key)
         const boardCount = index === 0 ? 0 : index + 2
@@ -58,8 +64,8 @@ function renderTimeline(hand: ReviewHand, limit: number, street: ReviewStreet, r
         if (!moves.length && key !== street && !(revealed && dealt)) return null
         return (
           <li key={key}>
-            <strong>{STREETS[key]} {dealt ? cards(hand.board.slice(0, boardCount)) : ''}{moves.length ? ` · 首动前底池 ${bb(moves[0].potBb)}` : ''}</strong>
-            <span>{moves.length ? moves.map(moveText).join(' → ') : revealed ? '无可核对行动' : '等待 Hero 行动'}</span>
+            <strong>{labels.streets[key]} {dealt ? cards(hand.board.slice(0, boardCount)) : ''}{moves.length ? ' · ' + copy.openingPot(bb(moves[0].potBb)) : ''}</strong>
+            <span>{moves.length ? moves.map((move) => moveText(move, presentation)).join(' → ') : revealed ? copy.noVerifiedAction : copy.waiting}</span>
           </li>
         )
       })}
@@ -72,30 +78,38 @@ function ReviewExample(handle: Handle<{
 }>) {
   return () => {
     const { decision, hand, label, node, onReplay } = handle.props
+    const locale = getUiLocale(handle)
+    const presentation = reviewPresentation(locale)
+    const { copy, labels, bb, signed } = presentation
     const move = hand.moves[decision.moveIndex]
     const shown = hand.shown.map(({ player, cards: hole }) => `${player} ${cards(hole)}`).join(' · ')
+    const stacks = decision.remainingStacks.map(({ player, bb: stack }) => `${player} ${bb(stack)}`).join(' · ')
+    const draws = decision.draws.map((draw) => reviewValueLabel(locale, 'draw', draw)).join(copy.drawSeparator)
+    const previous = decision.previousMade && decision.previousStrength
+      ? copy.previousStreet(reviewValueLabel(locale, 'made', decision.previousMade), copy.strengths[decision.previousStrength])
+      : ''
     return (
       <article class="decision-profile-card profile-review-example">
         <h4>{label} · #{hand.label}</h4>
-        {hand.tournamentId ? <p>赛事 #{hand.tournamentId}</p> : null}
-        <p>{hand.hero} 持有 {cards(hand.hole)} · {node.position} {node.relativePosition} · 底池 {bb(move.potBb)} · {decision.callBb ? `需跟 ${bb(decision.callBb)}` : '无需跟注'}</p>
-        <p>决策前后手 {decision.remainingStacks.length ? decision.remainingStacks.map(({ player, bb: stack }) => `${player} ${bb(stack)}`).join(' · ') : '未知'}{decision.effectiveBb !== null ? ` · 有效后手 ${bb(decision.effectiveBb)}` : ''}</p>
-        {renderTimeline(hand, decision.moveIndex, node.street, false)}
+        {hand.tournamentId ? <p>{copy.tournament(hand.tournamentId)}</p> : null}
+        <p>{copy.holding(hand.hero, cards(hand.hole))} · {node.position} {node.relativePosition} · {copy.pot(bb(move.potBb))} · {decision.callBb ? copy.toCall(bb(decision.callBb)) : copy.noCall}</p>
+        <p>{copy.stacks(stacks || copy.unknown)}{decision.effectiveBb !== null ? ' · ' + copy.effective(bb(decision.effectiveBb)) : ''}</p>
+        {renderTimeline(hand, decision.moveIndex, node.street, false, presentation)}
         <details class="decision-profile-samples">
-          <summary>比较候选行动</summary>
+          <summary>{copy.compareActions}</summary>
           <ul class="profile-review-options">
-            {node.branches.map(({ action }) => <li key={action}><strong>{ACTIONS[action]}</strong>　{CANDIDATES[action]}</li>)}
+            {node.branches.map(({ action }) => <li key={action}><strong>{labels.actions[action]}</strong> {copy.candidates[action]}</li>)}
           </ul>
         </details>
         <details class="decision-profile-samples">
-          <summary>揭示实战与后续公共牌</summary>
+          <summary>{copy.reveal}</summary>
           <div class="profile-review-reveal">
-            <p><strong>{moveText(move)}</strong></p>
-            <p>{STRENGTHS[decision.strength]} · {decision.made}{decision.draws.length ? ` · ${decision.draws.join('、')}` : ''}{decision.previousMade ? ` · 上一街 ${decision.previousMade}（${STRENGTHS[decision.previousStrength!]}）` : ''}</p>
-            {renderTimeline(hand, hand.verifiedMoves, node.street, true)}
-            {hand.verifiedMoves < hand.moves.length ? <p>后续行动顺序有缺口，余下动作记为未知。</p> : null}
-            <p>对手亮牌 {shown || '未知'} · 牌谱总底池 {hand.finalPotBb === null ? '未知' : bb(hand.finalPotBb)} · Hero 实际净输赢 {hand.netBb === null ? '未知' : signed(hand.netBb)}</p>
-            <button type="button" class="rw-btn rw-btn-sm rw-btn-outline" mix={on('click', () => onReplay(decision.handId))}>打开完整回放</button>
+            <p><strong>{moveText(move, presentation)}</strong></p>
+            <p>{[copy.strengths[decision.strength], reviewValueLabel(locale, 'made', decision.made), draws, previous].filter(Boolean).join(' · ')}</p>
+            {renderTimeline(hand, hand.verifiedMoves, node.street, true, presentation)}
+            {hand.verifiedMoves < hand.moves.length ? <p>{copy.missingActions}</p> : null}
+            <p>{copy.revealedResults(shown || copy.unknown, hand.finalPotBb === null ? copy.unknown : bb(hand.finalPotBb), hand.netBb === null ? copy.unknown : signed(hand.netBb))}</p>
+            <button type="button" class="rw-btn rw-btn-sm rw-btn-outline" mix={on('click', () => onReplay(decision.handId))}>{copy.fullReplay}</button>
           </div>
         </details>
       </article>
@@ -103,60 +117,72 @@ function ReviewExample(handle: Handle<{
   }
 }
 
-function decodeRange(node: ReviewNode, direction: 'from-strength' | 'from-action') {
+function decodeRange(node: ReviewNode, direction: 'from-strength' | 'from-action', { copy, labels, handCount }: ReviewPresentation) {
   const fromStrength = direction === 'from-strength'
   const strengthTotals = node.drawCounts.map(sum)
   return (
-    <div class="decision-profile-table" tabIndex={0} role="region" aria-label="行动与牌力交叉统计">
+    <div class="decision-profile-table" tabIndex={0} role="region" aria-label={copy.strengthTable}>
       <table>
-        <thead><tr><th scope="col">行动</th>{REVIEW_STRENGTHS.map((key, index) => <th scope="col" key={key}>{STRENGTHS[key]} · {strengthTotals[index]} 手</th>)}</tr></thead>
+        <thead><tr><th scope="col">{copy.action}</th>{REVIEW_STRENGTHS.map((key, index) => <th scope="col" key={key}>{copy.strengths[key]} · {handCount(strengthTotals[index])}</th>)}</tr></thead>
         <tbody>
           {node.branches.map(({ action, byStrength }) => (
             <tr key={action}>
-              <th scope="row">{ACTIONS[action]}</th>
+              <th scope="row">{labels.actions[action]}</th>
               {byStrength.map((count, index) => <td key={REVIEW_STRENGTHS[index]}>{frequency(count, fromStrength ? strengthTotals[index] : sum(byStrength))}</td>)}
             </tr>
           ))}
-          {node.street !== 'river' ? <tr><th scope="row">其中有听牌</th>{node.drawCounts.map(([draw], index) => <td key={REVIEW_STRENGTHS[index]}>{frequency(draw, strengthTotals[index])}</td>)}</tr> : null}
+          {node.street !== 'river' ? <tr><th scope="row">{copy.withDraw}</th>{node.drawCounts.map(([draw], index) => <td key={REVIEW_STRENGTHS[index]}>{frequency(draw, strengthTotals[index])}</td>)}</tr> : null}
         </tbody>
       </table>
     </div>
   )
 }
 
-function renderContinuation(continuation: NonNullable<ReviewNode['continuation']>) {
+function renderContinuation(continuation: NonNullable<ReviewNode['continuation']>, { copy, labels }: ReviewPresentation) {
   if (!continuation.total) return null
   return (
     <div class="profile-review-block">
-      <h4>Hero 转牌随后过牌的 {continuation.total} 手，河牌对手先做什么？</h4>
+      <h4>{copy.riverContinuation(continuation.total)}</h4>
       {(['bet', 'check'] as const).map((action) => {
         const before = continuation[action]
         const { counts, allowed } = continuation.responses[action]
         const observed = sum(counts)
+        const responses = PROFILE_ACTIONS.flatMap((move, index) =>
+          allowed[index] ? [`${labels.actions[move]} ${frequency(counts[index], allowed[index])}`] : [],
+        )
         return (
           <div key={action}>
-            <strong>对手先{ACTIONS[action]} · {frequency(before, continuation.total)}</strong>
-            {observed ? <p>随后 Hero {PROFILE_ACTIONS.flatMap((move, index) => allowed[index] ? [`${ACTIONS[move]} ${frequency(counts[index], allowed[index])}`] : []).join(' · ')}</p> : null}
-            {before > observed ? <p>Hero 行动未知 {before - observed} 手</p> : null}
+            <strong>{copy.opponentFirst(labels.actions[action])} · {frequency(before, continuation.total)}</strong>
+            {observed ? <p>{copy.nextHero(responses.join(' · '))}</p> : null}
+            {before > observed ? <p>{copy.heroUnknown(before - observed)}</p> : null}
           </div>
         )
       })}
-      <p>河牌首个动作未知 · {frequency(continuation.unknown, continuation.total)}</p>
-      <p>Hero 的各分支以相应行动合法且有实战记录的机会为分母。</p>
+      <p>{copy.unknownRiverAction} · {frequency(continuation.unknown, continuation.total)}</p>
+      <p>{copy.continuationDenominator}</p>
     </div>
   )
 }
 
-function adjustments(node: ReviewNode) {
+function adjustments(node: ReviewNode, copy: ReviewPresentation['copy']) {
   if (node.branches.some(({ action }) => action === 'bet')) {
-    return node.relativePosition === 'IP'
-      ? '用能承受下注的强牌比较领打与先过牌。先过牌可能保留会下注却不会跟注的空气；领打则可能向愿意跟注的差牌收价值。用同尺度的例牌检查各类牌实际怎样打。'
-      : '比较主动下注与过牌。找会跟注的更差牌、可能弃掉的更好牌，以及留给位置方主动下注的弱牌。'
+    return node.relativePosition === 'IP' ? copy.adjustments.inPosition : copy.adjustments.outOfPosition
   }
   if (node.branches.some(({ action }) => action === 'raise')) {
-    return '比较对手目前可以选择的尺度，并复查 Hero 跟注与加注各含哪些牌。遇到 Hero 加注后才有再加注分支，先看两人的已投入金额及后手，再用同节点的弃牌记录检验更大尺度。'
+    return copy.adjustments.raise
   }
-  return '比较不同下注尺度下 Hero 的跟注与弃牌，检查更差牌是否会付钱、较好牌是否会弃掉，并把全下机会单独看。'
+  return copy.adjustments.call
+}
+
+function nodeContextLabels(node: ReviewNode, locale: LocaleCode, copy: ReviewPresentation['copy']) {
+  const { format, potType, depth, pressure, texture } = node
+  return {
+    format: reviewValueLabel(locale, 'format', format),
+    pot: reviewValueLabel(locale, 'pot', potType) + (node.straddled ? ' / ' + copy.straddle : ''),
+    depth: reviewValueLabel(locale, 'depth', depth),
+    pressure: reviewValueLabel(locale, 'pressure', pressure),
+    texture: texture ? reviewValueLabel(locale, 'texture', texture) : '',
+  }
 }
 
 export function ActionLineReview(handle: Handle<{ review: ProfileReview; onReplay: (id: string) => Promise<void> }>) {
@@ -169,39 +195,53 @@ export function ActionLineReview(handle: Handle<{ review: ProfileReview; onRepla
 
   return () => {
     const { review, onReplay } = handle.props
+    const locale = getUiLocale(handle)
+    const presentation = reviewPresentation(locale)
+    const { copy, labels, signed, handCount } = presentation
     const node = review.nodes[selected]
     if (!node) return (
-      <section class="decision-profile-section" aria-label="行动线马脚复盘">
-        <h3>行动线马脚复盘</h3>
-        <p class="decision-profile-message">暂无可复核的翻后决策节点。首个行动者或前序行动缺失的牌谱按未知处理。</p>
+      <section class="decision-profile-section" aria-label={copy.title}>
+        <h3>{copy.title}</h3>
+        <p class="decision-profile-message">{copy.empty}</p>
       </section>
     )
     const total = opportunities(node)
     const focus = node.focus
     const common = node.branches.toSorted((a, b) => sum(b.byStrength) - sum(a.byStrength))[0]
     const examples = exampleBranch === null ? node.comparison.map(({ role, decision }) => ({
-      label: role === 'representative' ? '代表手' : '同节点反例', decision,
-    })) : (node.branches.find(({ action }) => action === exampleBranch)?.examples ?? []).map((decision) => ({ label: '分支例牌', decision }))
+      label: role === 'representative' ? copy.representative : copy.alternate, decision,
+    })) : (node.branches.find(({ action }) => action === exampleBranch)?.examples ?? []).map((decision) => ({ label: copy.branchExample, decision }))
     const { results } = node
     const matchup = node.matchups.find(({ player }) => player === opponent)
     const draw = node.branches.some(({ action }) => action === 'bet' || action === 'raise')
+    const context = nodeContextLabels(node, locale, copy)
+    const nodeDetails = [
+      context.format,
+      copy.tableSize(node.tableSize),
+      [node.position, node.relativePosition].filter(Boolean).join(' '),
+      copy.opponents(node.opponents),
+      context.pot,
+      node.depth.endsWith('BB') ? copy.startingDepth(context.depth) : context.depth,
+      node.pressure === NO_CALL ? context.pressure : copy.toCall(context.pressure),
+      context.texture,
+    ].filter(Boolean).join(' · ')
     return (
-      <section class="decision-profile-section" aria-label="行动线马脚复盘" data-tst="action-line-review">
+      <section class="decision-profile-section" aria-label={copy.title} data-tst="action-line-review">
         <header>
-          <h3>行动线马脚复盘</h3>
-          <p>同一手可进入不同节点，每个节点每手只计首次。一手走到节点才进入分母。</p>
+          <h3>{copy.title}</h3>
+          <p>{copy.description}</p>
         </header>
         <div class="decision-profile-controls profile-review-controls">
-          <label>街道<select value={street} mix={on('change', (event) => {
+          <label>{copy.street}<select value={street} mix={on('change', (event) => {
             street = event.currentTarget.value as ReviewStreet
             selected = review.nodes.findIndex((item) => item.street === street)
             exampleBranch = null
             opponent = ''
             void handle.update()
           })}>
-            {(['flop', 'turn', 'river'] as const).filter((key) => review.nodes.some((item) => item.street === key)).map((key) => <option key={key} value={key}>{STREETS[key]}</option>)}
+            {(['flop', 'turn', 'river'] as const).filter((key) => review.nodes.some((item) => item.street === key)).map((key) => <option key={key} value={key}>{labels.streets[key]}</option>)}
           </select></label>
-          <label>决策节点<select value={String(selected)} mix={on('change', (event) => {
+          <label>{copy.decisionNode}<select value={String(selected)} mix={on('change', (event) => {
             selected = Number(event.currentTarget.value)
             exampleBranch = null
             opponent = ''
@@ -210,98 +250,112 @@ export function ActionLineReview(handle: Handle<{ review: ProfileReview; onRepla
             {([true, false] as const).map((pattern) => {
               const options = review.nodes.flatMap((item, index) => {
                 if (item.street !== street || Boolean(item.pattern) !== pattern) return []
-                const previous = item.prefix.filter(({ street: key }) => key !== street).map(({ street: key, moves }) =>
-                  `${STREETS[key]} ${moves.map(({ actor, action }) => `${actor ? `对${actor}` : 'H'}${ACTIONS[action]}`).join('、')}`).join(' · ')
-                return [<option key={index} value={String(index)}>{nodeTitle(item)} · {item.format} · {item.potType}{item.straddled ? ' / Straddle' : ''} · {item.position} · {item.depth} · {item.pressure} · {opportunities(item)} 手{item.texture ? ` · ${item.texture}` : ''}{previous ? ` · ${previous}` : ''}</option>]
+                const itemContext = nodeContextLabels(item, locale, copy)
+                const previous = item.prefix.filter(({ street: key }) => key !== street).map(({ street: key, moves }) => {
+                  const actions = moves.map(({ actor, action }) =>
+                    copy.actionBy(actor ? copy.shortOpponent(actor) : 'H', labels.actions[action]),
+                  )
+                  return labels.streets[key] + ' ' + actions.join(copy.drawSeparator)
+                }).join(' · ')
+                const option = [
+                  nodeTitle(item, presentation), itemContext.format, itemContext.pot, item.position,
+                  itemContext.depth, itemContext.pressure, handCount(opportunities(item)), itemContext.texture, previous,
+                ].filter(Boolean).join(' · ')
+                return [<option key={index} value={String(index)}>{option}</option>]
               })
-              return options.length ? <optgroup key={String(pattern)} label={pattern ? '常见路线' : '按双方前序行动匹配'}>{options}</optgroup> : null
+              return options.length ? <optgroup key={String(pattern)} label={pattern ? copy.commonLines : copy.matchingActions}>{options}</optgroup> : null
             })}
           </select></label>
         </div>
         <article class="decision-profile-card profile-review-node" key={selected}>
           <header>
-            <h4>{nodeTitle(node)}</h4>
-            <p>{node.format} · {node.tableSize} 人桌 · {node.position} {node.relativePosition} · 当前 {node.opponents} 名对手 · {node.potType}{node.straddled ? ' / Straddle' : ''} · {node.depth}{node.depth.endsWith('BB') ? ' 起始有效筹码' : ''} · {node.pressure === '无需跟注' ? node.pressure : `需跟 ${node.pressure}`} {node.texture ? `· ${node.texture}` : ''}</p>
+            <h4>{nodeTitle(node, presentation)}</h4>
+            <p>{nodeDetails}</p>
           </header>
           {node.prefix.length ? (
-            <ol class="decision-profile-line" aria-label="双方前序行动">
-              {node.prefix.map(({ street: key, moves }) => <li key={key}><span>{STREETS[key]}</span><strong>{moves.map(({ actor, action }) => `${actor === 0 ? 'Hero' : `对手 ${actor}`} ${ACTIONS[action]}`).join(' → ')}</strong></li>)}
+            <ol class="decision-profile-line" aria-label={copy.priorActions}>
+              {node.prefix.map(({ street: key, moves }) => <li key={key}><span>{labels.streets[key]}</span><strong>{moves.map(({ actor, action }) => copy.actionBy(actor === 0 ? 'Hero' : copy.opponent(actor), labels.actions[action])).join(' → ')}</strong></li>)}
             </ol>
-          ) : <p>该路线合并符合上述顺序的不同牌面，例牌保留各自的完整行动。</p>}
+          ) : <p>{copy.groupedBoards}</p>}
           {focus ? (
             <div class="decision-profile-message profile-review-finding" aria-live="polite">
-              <strong>在这个节点，{STRENGTHS[focus.strength]}更常{ACTIONS[focus.action]}（{frequency(focus.hits, focus.total)}），其余牌为 {frequency(focus.otherHits, focus.otherTotal)}。</strong>
-              <p>Wilson 95% 区间 {focus.interval.map(percent).join('–')} 与 {focus.otherInterval.map(percent).join('–')}。</p>
+              <strong>{copy.finding(copy.strengths[focus.strength], labels.actions[focus.action], frequency(focus.hits, focus.total), frequency(focus.otherHits, focus.otherTotal))}</strong>
+              <p>{copy.wilson(focus.interval.map(percent).join('–'), focus.otherInterval.map(percent).join('–'))}</p>
             </div>
-          ) : <p aria-live="polite"><strong>观察到 {total} 次机会，最常见分支为{ACTIONS[common.action]}（{frequency(sum(common.byStrength), total)}）。</strong> 样本暂未通过分组频差筛查。</p>}
+          ) : <p aria-live="polite"><strong>{copy.mostCommon(total, labels.actions[common.action], frequency(sum(common.byStrength), total))}</strong> {copy.noFinding}</p>}
 
           <div class="profile-review-block">
-            <h4>到达节点后的行动</h4>
-            <div class="decision-profile-table" tabIndex={0} role="region" aria-label="合法分支与行动次数">
+            <h4>{copy.afterNode}</h4>
+            <div class="decision-profile-table" tabIndex={0} role="region" aria-label={copy.branchesTable}>
               <table>
-                <thead><tr><th scope="col">分支</th><th scope="col">次数 / 机会</th>{draw ? <th scope="col">实战尺度</th> : null}{node.street !== 'flop' ? <th scope="col">较上一街牌力分组提升</th> : null}</tr></thead>
+                <thead><tr><th scope="col">{copy.branch}</th><th scope="col">{copy.counts}</th>{draw ? <th scope="col">{copy.observedSize}</th> : null}{node.street !== 'flop' ? <th scope="col">{copy.improvedStrength}</th> : null}</tr></thead>
                 <tbody>
                   {node.branches.map(({ action, byStrength, sizes, improved }) => (
                     <tr key={action}>
-                      <th scope="row">{ACTIONS[action]}</th><td>{frequency(sum(byStrength), total)}</td>
-                      {draw ? <td>{sizes.flatMap((count, index) => count ? [`${PROFILE_SIZES[index]} ${count} 手`] : []).join(' · ') || '—'}</td> : null}
+                      <th scope="row">{labels.actions[action]}</th><td>{frequency(sum(byStrength), total)}</td>
+                      {draw ? <td>{sizes.flatMap((count, index) => count ? [`${labels.sizes[index]} ${handCount(count)}`] : []).join(' · ') || '—'}</td> : null}
                       {node.street !== 'flop' ? <td>{frequency(improved, sum(byStrength))}</td> : null}
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            {draw ? <p>尺度为实际新增投入 ÷ 行动前底池。全下单列。</p> : null}
+            {draw ? <p>{copy.sizingDescription}</p> : null}
           </div>
-          {node.continuation ? renderContinuation(node.continuation) : null}
+          {node.continuation ? renderContinuation(node.continuation, presentation) : null}
           <div class="profile-review-block">
-            <label class="profile-review-direction">牌力与行动<select value={direction} mix={on('change', (event) => {
+            <label class="profile-review-direction">{copy.strengthAndAction}<select value={direction} mix={on('change', (event) => {
               direction = event.currentTarget.value as typeof direction
               void handle.update()
             })}>
-              <option value="from-strength">拿到这类牌时，怎么打？</option>
-              <option value="from-action">做出这个动作时，持有什么牌？</option>
+              <option value="from-strength">{copy.fromStrength}</option>
+              <option value="from-action">{copy.fromAction}</option>
             </select></label>
-            {decodeRange(node, direction)}
-            <p>强成牌为底牌形成或提升的顶对、超对及两对以上。中等摊牌牌力为其他底牌参与的成牌或 A 高（含公牌成牌时的 A 踢脚），弱牌为其余。听牌另标底牌参与的直接顺子或同花听牌。</p>
+            {decodeRange(node, direction, presentation)}
+            <p>{copy.strengthDescription}</p>
           </div>
           <details class="decision-profile-samples">
-            <summary>对局与实战输赢</summary>
+            <summary>{copy.handsAndResults}</summary>
             <div class="profile-review-block">
-              <p>Hero 赢 {results.wins} · 输 {results.losses} · 持平 {results.even} · 未知 {results.unknown}{results.minBb !== null && results.maxBb !== null ? ` · 已知净输赢 ${signed(results.netBb)} · 单手 ${signed(results.minBb)} 至 ${signed(results.maxBb)}` : ''}</p>
+              <p>{copy.results(results)}{results.minBb !== null && results.maxBb !== null ? ' · ' + copy.knownResult(signed(results.netBb), signed(results.minBb), signed(results.maxBb)) : ''}</p>
               {node.matchups.length ? (
-                <label class="profile-review-direction">比较单挑对手<select value={opponent} mix={on('change', (event) => {
+                <label class="profile-review-direction">{copy.compareOpponent}<select value={opponent} mix={on('change', (event) => {
                   opponent = event.currentTarget.value
                   void handle.update()
                 })}>
-                  <option value="">选择对手查看分支计数</option>
-                  {node.matchups.map(({ player, hands }) => <option key={player} value={player}>{player} · {hands} 手</option>)}
+                  <option value="">{copy.chooseOpponent}</option>
+                  {node.matchups.map(({ player, hands }) => <option key={player} value={player}>{player} · {handCount(hands)}</option>)}
                 </select></label>
               ) : null}
-              {matchup ? <div><p>{node.branches.map(({ action }) => `${ACTIONS[action]} ${frequency(matchup.counts[PROFILE_ACTIONS.indexOf(action)], matchup.hands)}`).join(' · ')}</p><p>{matchup.netBb !== null ? `${matchup.settled} 手已知净输赢 ${signed(matchup.netBb)}` : '输赢未知'}</p></div> : null}
-              {node.opponentCount > node.matchups.length ? <p>共 {node.opponentCount} 名对手，按机会数列出前 {node.matchups.length} 名。</p> : null}
-              <p>净输赢可帮助挑选例牌。复查最大底池、牌面变化以及对手后来是否调整。</p>
+              {matchup ? (
+                <div>
+                  <p>{node.branches.map(({ action }) => `${labels.actions[action]} ${frequency(matchup.counts[PROFILE_ACTIONS.indexOf(action)], matchup.hands)}`).join(' · ')}</p>
+                  <p>{matchup.netBb !== null ? copy.settledHands(handCount(matchup.settled), signed(matchup.netBb)) : copy.unknownResult}</p>
+                </div>
+              ) : null}
+              {node.opponentCount > node.matchups.length ? <p>{copy.opponentList(node.opponentCount, node.matchups.length)}</p> : null}
+              <p>{copy.resultsDescription}</p>
             </div>
           </details>
           <div class="profile-review-block">
-            <label class="profile-review-direction">对照回放<select value={exampleBranch ?? ''} mix={on('change', (event) => {
+            <label class="profile-review-direction">{copy.evidenceReplay}<select value={exampleBranch ?? ''} mix={on('change', (event) => {
               exampleBranch = event.currentTarget.value as ProfileAction || null
               void handle.update()
             })}>
-              <option value="">代表手与同节点反例</option>
-              {node.branches.filter(({ examples }) => examples.length).map(({ action }) => <option key={action} value={action}>查看{ACTIONS[action]}分支</option>)}
+              <option value="">{copy.comparisons}</option>
+              {node.branches.filter(({ examples }) => examples.length).map(({ action }) => <option key={action} value={action}>{copy.seeBranch(labels.actions[action])}</option>)}
             </select></label>
-            {exampleBranch === null && node.comparison.length < 2 ? <p>这个节点暂未记录另一条实战分支。</p> : null}
+            {exampleBranch === null && node.comparison.length < 2 ? <p>{copy.noAlternate}</p> : null}
             <div class="decision-profile-evidence-grid">
               {examples.map(({ label, decision }) => <ReviewExample key={`${exampleBranch ?? 'comparison'}-${decision.handId}`} decision={decision} hand={review.hands[decision.handId]} label={label} node={node} onReplay={onReplay} />)}
             </div>
           </div>
           <div class="profile-review-notes">
-            <div><h4>对手可以怎样调整？</h4><p>{adjustments(node)}</p></div>
-            <div><h4>什么证据会削弱判断？</h4><p>{focus ? `重点找持${STRENGTHS[focus.strength]}却走其他分支的手。` : '重点看同节点走另一分支的手。'}若差异只出现在某个对手、某档尺度或某类牌面，或新一批同节点牌谱的频率向其他组靠拢，应降低对原判断的信心。</p></div>
+            <div><h4>{copy.opponentAdjustments}</h4><p>{adjustments(node, copy)}</p></div>
+            <div><h4>{copy.challengeHeading}</h4><p>{focus ? copy.challengeFocus(copy.strengths[focus.strength]) : copy.challengeNoFocus}{' '}{copy.challengeDescription}</p></div>
           </div>
         </article>
-        <p>筛查要求每组至少 12 手、频差至少 25 个百分点、Wilson 区间不重叠。{review.omittedNodes ? ` 本页优先展示常见节点，另有 ${review.omittedNodes} 组未列出。` : ''}{review.handsWithoutVerifiedNodes ? ` ${review.handsWithoutVerifiedNodes} 手有公共牌但无可确认的 Hero 翻后节点。` : ''}</p>
+        <p>{copy.screening}{review.omittedNodes ? ' ' + copy.omittedNodes(review.omittedNodes) : ''}{review.handsWithoutVerifiedNodes ? ' ' + copy.unverifiedHands(review.handsWithoutVerifiedNodes) : ''}</p>
       </section>
     )
   }
