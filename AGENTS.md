@@ -1,11 +1,12 @@
 # RiverBench Agent Guide
 
-This application follows the Remix 3 starter layout (`remix new`) unified on the **Bun** runtime with zero build steps.
+This application follows the Remix 3 starter layout (`remix new`) on the **Bun** runtime. The browser solver is compiled to WASM.
 
 ## Commands
 
 ```sh
 bun install
+bun run build
 bun run dev
 bun run start
 bun test
@@ -15,8 +16,9 @@ bun run routes
 bun run assets
 ```
 
-- `bun run dev` runs `server.ts` with `--watch` and enables `remix/assets` live file watching and external source maps.
-- `bun run start` runs in production mode (`NODE_ENV=production`) with asset minification and content-based immutable fingerprinting — no separate build step is needed.
+- `bun run build` compiles the browser solver with Emscripten, CMake, and Ninja.
+- `bun run dev` builds the solver, runs `server.ts` with `--watch`, and enables `remix/assets` live file watching and external source maps.
+- Run `bun run build` before `bun run start`. Production mode (`NODE_ENV=production`) serves the built WASM with asset minification and content-based immutable fingerprinting.
 - `bun test` runs the full unit, router, SSR, CSS, progressive-enhancement, cache, and loopback HTTP test suite.
 - `bun run typecheck` runs `tsc --noEmit` across `app/`, `scripts/`, `server.ts`, and `test/`.
 - `bun run doctor` / `bun run routes` / `bun run assets` run Remix CLI diagnostics configured by `remix.json`.

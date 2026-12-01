@@ -1,5 +1,6 @@
 /node_modules/
 *.sqlite*
+*.wasm
 .env
 /tmp/
 /build/

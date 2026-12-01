@@ -6,16 +6,17 @@
 
 ## Quick Start
 
-Requires **Bun >= 1.3.14**.
+Requires **Bun >= 1.3.14**, CMake, Ninja, and the Emscripten SDK. Activate the SDK so `emcmake` is on `PATH`.
 
 ```sh
 bun install
+bun run build
 bun run start
 ```
 
 Open [http://127.0.0.1:3150](http://127.0.0.1:3150).
 
-- Development file watch & source maps: `bun run dev`
+- `bun run dev` builds the solver and starts the development server with file watching and source maps.
 - Diagnostics & verification:
 
 ```sh
