@@ -2,6 +2,7 @@ import { ref } from 'remix/component'
 import type { Handle, RemixNode } from 'remix/component'
 
 import { CardMini, type CardSuit } from './icons.tsx'
+import { getUiLocale } from './locale-scope.tsx'
 
 export interface PokerTableCard {
   code: string
@@ -211,9 +212,11 @@ export function PokerTable(handle: Handle<PokerTableProps>) {
   )
 
   return () => {
+    const zh = getUiLocale(handle) === 'zh'
     const {
       potBb, boardCards, seats, activeSeatPos, transitionKey, height,
-      boardCardStyle = 'mini', showChipStacks = false, emptyBoard = '翻前决策', potSuffix, label = '牌桌', testId,
+      boardCardStyle = 'mini', showChipStacks = false, emptyBoard = zh ? '翻前决策' : 'Preflop decision', potSuffix,
+      label = zh ? '牌桌' : 'Poker table', testId,
     } = handle.props
     const defaultSeatCoords = getTableSeatLayoutCoords(seats.length)
     const seatCoords = seats.map((seat, index) => seat.coords ?? defaultSeatCoords[index] ?? { x: 50, y: 50 })
@@ -345,7 +348,7 @@ export function PokerTable(handle: Handle<PokerTableProps>) {
             <div
               class="rw-table-chips rw-table-chips--collected"
               role="img"
-              aria-label={`已归集底池 ${collectedBb} BB`}
+              aria-label={zh ? `已归集底池 ${collectedBb} BB` : `Collected pot ${collectedBb} BB`}
               data-tst="table-collected-pot"
               data-amount-bb={collectedBb}
             >
@@ -405,7 +408,7 @@ export function PokerTable(handle: Handle<PokerTableProps>) {
               {seat.isDealer ? (
                 <span
                   data-tst="dealer-button"
-                  title="Dealer (BTN)"
+                  title={zh ? '庄家（BTN）' : 'Dealer (BTN)'}
                   class="rw-dealer-puck"
                 >
                   D
@@ -416,14 +419,14 @@ export function PokerTable(handle: Handle<PokerTableProps>) {
                 <strong class="font-bold text-text-primary">{seat.pos}</strong>
                 {seat.isHero ? (
                   <span class="rw-felt-seat-role rounded bg-primary-main/20 px-1 py-px font-bold text-primary-main">
-                    Hero
+                    {zh ? '玩家' : 'Hero'}
                   </span>
                 ) : seat.isVillain ? (
-                  <span class="rw-felt-seat-role font-semibold text-[var(--clr-yellow)]">Villain</span>
+                  <span class="rw-felt-seat-role font-semibold text-[var(--clr-yellow)]">{zh ? '对手' : 'Villain'}</span>
                 ) : null}
               </div>
               <div class="rw-felt-seat-stack relative z-[1] flex items-center gap-1 tabular-nums text-text-secondary">
-                <span>{seat.isFolded ? 'Fold' : `${seat.remainingBb}bb`}</span>
+                <span>{seat.isFolded ? (zh ? '弃牌' : 'Fold') : `${seat.remainingBb}bb`}</span>
                 {!showChipStacks && !seat.isFolded && committedBb > 0 ? (
                   <span class="text-primary-main font-semibold">· {committedBb}</span>
                 ) : null}
@@ -441,7 +444,7 @@ export function PokerTable(handle: Handle<PokerTableProps>) {
               class="rw-table-chips rw-table-chips--seat"
               style={seatChipPosition(seatCoords[index]!, boxW, nominalBoxH, boardCards.length, Boolean(details))}
               role="img"
-              aria-label={`${pos} 本街投入 ${amount} BB`}
+              aria-label={zh ? `${pos} 本街投入 ${amount} BB` : `${pos}, ${amount} BB committed this street`}
               data-tst="table-seat-chips"
               data-chip-seat={pos}
               data-amount-bb={amount}
