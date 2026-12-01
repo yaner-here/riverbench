@@ -129,7 +129,7 @@ export const PracticePage = clientEntry(
         case 'trainer':
           return <PracticeTrainerView initialQuery={clientQuery} onNavigate={navigate} />
         case 'range-builder':
-          return <PracticeRangeBuilderView onNavigate={navigate} />
+          return <PracticeRangeBuilderView />
         case 'sessions':
           return <PracticeSessionsView onNavigate={navigate} />
         case 'session-detail':

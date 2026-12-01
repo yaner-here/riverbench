@@ -1500,9 +1500,9 @@ export async function solveCustomSpotAsync(
 export function gradeRangeBuilderGrid(
   userProbs: Record<string, Record<string, number>>,
   gtoMatrix: Record<string, { probs: Record<string, number>; reach?: number; combos?: number }>,
-  difficulty: 'easy' | 'medium' | 'hard' = 'medium',
+  difficulty: 'easy' | 'medium' | 'hard' | 'exact' = 'medium',
 ): { accuracyPct: number; mistakes: Array<{ hand: string; delta: number }>; gradedCells: number } {
-  const stepTol = difficulty === 'easy' ? 0.35 : difficulty === 'medium' ? 0.18 : 0.06
+  const stepTol = difficulty === 'exact' ? 0 : difficulty === 'easy' ? 0.35 : difficulty === 'medium' ? 0.18 : 0.06
   const mistakes: Array<{ hand: string; delta: number }> = []
   let errSum = 0
   let count = 0
@@ -1526,7 +1526,8 @@ export function gradeRangeBuilderGrid(
     count++
     const penalized = cellErr <= stepTol ? 0 : cellErr
     errSum += penalized
-    if (penalized > 0.25) mistakes.push({ hand: hc, delta: Number((cellErr * 100).toFixed(1)) })
+    const delta = Number((cellErr * 100).toFixed(1))
+    if (difficulty === 'exact' ? delta > 0 : penalized > 0.25) mistakes.push({ hand: hc, delta })
   }
   const accuracyPct = count > 0 ? Math.max(0, Number(((1 - errSum / count) * 100).toFixed(1))) : 100
   mistakes.sort((a, b) => b.delta - a.delta)

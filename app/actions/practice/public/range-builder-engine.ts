@@ -5,10 +5,44 @@ export type RangeBrush = 'Raise' | 'Call' | 'Check' | 'Fold'
 export type RangeDifficulty = 'easy' | 'medium' | 'hard'
 export type RangeGridState = RangeStrategyGrid
 
+export const rangeBrushColors: Record<RangeBrush, string> = {
+  Raise: 'var(--clr-R1)',
+  Call: 'var(--clr-C)',
+  Check: 'var(--clr-blue)',
+  Fold: 'var(--clr-F)',
+}
+
 export interface RangeBuilderHistory {
   past: RangeGridState[]
   present: RangeGridState
   future: RangeGridState[]
+}
+
+const unmarkedRangeColor = 'var(--palette-paper-elevation4)'
+
+export function rangeCellAppearance(cell: Record<string, number> | undefined) {
+  const weights = { raise: 0, call: 0, check: 0 }
+  for (const [action, weight] of Object.entries(cell ?? {})) {
+    const kind = rangeStrategyActionKind(action)
+    if (kind && kind !== 'fold') weights[kind] += weight
+  }
+
+  const stops: string[] = []
+  let markedPct = 0
+  for (const [kind, color] of [
+    ['raise', rangeBrushColors.Raise],
+    ['call', rangeBrushColors.Call],
+    ['check', rangeBrushColors.Check],
+  ] as const) {
+    if (weights[kind] <= 0) continue
+    const nextPct = Math.min(100, markedPct + weights[kind] * 100)
+    stops.push(`${color} ${markedPct.toFixed(4)}% ${nextPct.toFixed(4)}%`)
+    markedPct = nextPct
+  }
+
+  if (!stops.length) return { background: unmarkedRangeColor, markedPct }
+  stops.push(`${unmarkedRangeColor} ${markedPct.toFixed(4)}% 100%`)
+  return { background: `linear-gradient(90deg, ${stops.join(', ')})`, markedPct }
 }
 
 export function cloneGridState(state: RangeGridState): RangeGridState {
@@ -101,19 +135,21 @@ export function mapUserGridToSpotActions(
   const checkCode = spotActions.find((a) => a.kind === 'check')?.code
   const callCode = spotActions.find((a) => a.kind === 'call')?.code
   const raiseCode = spotActions.find((a) => a.kind === 'raise' || a.kind === 'bet' || a.kind === 'allin')?.code
+  const referenceCodes = new Set(spotActions.map(({ code }) => code))
 
   for (const hc of grid) {
     const cell = state[hc] ?? {}
     const probs: Record<string, number> = {}
     let nonFoldSum = 0
+    const unmatchedRaiseWeight = Object.entries(cell).reduce((sum, [code, weight]) =>
+      !referenceCodes.has(code) && rangeStrategyActionKind(code) === 'raise' ? sum + weight : sum, 0)
 
     for (const a of spotActions) {
       if (a.kind === 'fold') continue
       let val = cell[a.code]
+      if (a.code === raiseCode) val = (val ?? 0) + unmatchedRaiseWeight
       if (val === undefined) {
-        if ((a.kind === 'raise' || a.kind === 'bet' || a.kind === 'allin') && a.code === raiseCode) {
-          val = cell.Raise ?? Object.entries(cell).find(([k]) => /^(?:R|B|AI|RAI)/i.test(k))?.[1] ?? 0
-        } else if (a.kind === 'call' && a.code === callCode) {
+        if (a.kind === 'call' && a.code === callCode) {
           val = cell.Call ?? cell.C ?? 0
         } else if (a.kind === 'check' && a.code === checkCode) {
           val = cell.Check ?? cell.X ?? 0

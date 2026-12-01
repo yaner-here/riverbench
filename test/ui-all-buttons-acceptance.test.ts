@@ -1034,10 +1034,35 @@ test.skipIf(!findBrowserExecutable())('Action-line review counts, reveals and op
   }
 }, 45_000)
 
-test.skipIf(!findBrowserExecutable())('Practice saves and edits a strategy, and Study solves with the imported action weights in Chromium', async () => {
+test.skipIf(!findBrowserExecutable())('Practice compares the live draft and previews saved ranges, and Study solves with their weights in Chromium', async () => {
   const storage = createDrizzleStorageContext({ workbenchDbPath: ':memory:', gtoDbPath: ':memory:', seedDefaults: true })
   const app = createAppRouter({ storage })
-  const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: (request) => app.fetch(request) })
+  const referencePreview = computePreflopFallbackSpot({
+    gametype: 'Cash6mGeneral_6mNL50R50', depth: '100', preflopActions: 'F-F-F-R2.5-F', historySpot: 5, solve: false,
+  })
+  const raiseCode = referencePreview.actions.find(({ kind }) => kind === 'raise')!.code
+  const reference = {
+    ...referencePreview,
+    exactPrecomputed: true,
+    matrix: { AKs: { ...referencePreview.matrix.AKs, combos: 4, reach: 1, probs: { [raiseCode]: 0.75, C: 0.25 } } },
+  }
+  const referenceRequests: URLSearchParams[] = []
+  const attemptRequests: string[] = []
+  const server = Bun.serve({
+    hostname: '127.0.0.1', port: 0,
+    fetch(request) {
+      const { pathname, searchParams } = new URL(request.url)
+      if (/^\/poker\/practice\/range-builder\/?$/.test(pathname)) attemptRequests.push(request.method)
+      if (/^\/solutions\/spot-solution\/?$/.test(pathname) && !searchParams.has('board')) {
+        referenceRequests.push(searchParams)
+        if (searchParams.get('gametype') === reference.gametype && searchParams.get('depth') === reference.depth &&
+          searchParams.get('preflop_actions') === reference.preflopActions && searchParams.get('history_spot') === '5') {
+          return Response.json({ found: true, precomputed: true, fallbackToClientSolver: false, spot: reference })
+        }
+      }
+      return app.fetch(request)
+    },
+  })
   let browser: Awaited<ReturnType<typeof launchBrowserAndConnect>> | undefined
   try {
     browser = await launchBrowserAndConnect(findBrowserExecutable()!)
@@ -1059,8 +1084,8 @@ test.skipIf(!findBrowserExecutable())('Practice saves and edits a strategy, and 
         field.dispatchEvent(new Event(${JSON.stringify(event)}, { bubbles: true }));
       })()`)
     }
-    const waitForOption = async (name: string, value: string, field: 'value' | 'textContent' = 'value') => {
-      await waitFor(`Array.from(${control(name)}?.options ?? []).some(option => option.${field} === ${JSON.stringify(value)})`)
+    const waitForOption = async (name: string, value: string) => {
+      await waitFor(`Array.from(${control(name)}?.options ?? []).some(option => option.value === ${JSON.stringify(value)})`)
     }
     const readStrategies = async () => {
       const response = await fetch(new URL('/poker/practice/range-strategies/', server.url))
@@ -1078,16 +1103,43 @@ test.skipIf(!findBrowserExecutable())('Practice saves and edits a strategy, and 
       await setControl('range-strategy-name', title, 'input')
       await waitFor(control('range-strategy-save') + '?.disabled === false')
       await cdp.clickSelector(tst('range-strategy-save'))
-      await waitForOption('range-strategy-select', title, 'textContent')
+      await waitFor(`Array.from(document.querySelectorAll('${tst('range-strategy-load')}')).some(card => card.innerText.includes(${JSON.stringify(title)}))`)
     }
+    const mirroredCell = (card: string, hand: string) => `${card} ${tst('range-strategy-thumbnail')} [data-hand="${hand}"]`
+    const thumbnailPaint = (card: string, hand: string) => cdp.eval<string>(
+      `getComputedStyle(document.querySelector(${JSON.stringify(mirroredCell(card, hand))})).backgroundImage`,
+    )
+    const readScore = () => cdp.eval<string | undefined>(control('range-editor-assessment-score') + '?.textContent.trim()')
 
     const practiceUrl = new URL('/practice/range', server.url).href
     await cdp.navigate(practiceUrl)
     await cdp.clickSelector(tst('range-strategy-new'))
     expect(await cdp.eval(control('range-strategy-library') + '.innerText')).toMatch(/\p{Script=Han}/u)
-    await cdp.clickSelector(tst('hs_5_preflop_BB'))
+    const defensePreset = tst('range-strategy-preset-bb-vs-btn-srp')
+    expect(await cdp.eval(`document.querySelectorAll('${defensePreset} ${tst('range-strategy-thumbnail')} [data-hand]').length`)).toBe(169)
+    expect(await thumbnailPaint(defensePreset, 'AQs')).toContain('75%')
+    await cdp.clickSelector(defensePreset)
+    await cdp.clickSelector(tst('btn-rb-reset'))
     await paint(1, 1, 75)
     await paint(1, 2, 25)
+    expect(referenceRequests).toHaveLength(0)
+    await cdp.clickSelector(tst('range-editor-view-diff'))
+    await waitFor(control('range-editor-assessment-score') + '?.textContent.trim() === "100%"')
+    expect(referenceRequests).toHaveLength(1)
+    expect(await cdp.eval(control('range-editor-reference-context') + '.textContent')).toMatch(/BB.*BTN.*100/)
+    await paint(1, 1, 25)
+    expect(await readScore()).toBe('50%')
+    expect(await cdp.eval(control('range_table_cell_0_1') + '.textContent')).toContain('Δ50%')
+    await cdp.clickSelector(tst('btn-rb-undo'))
+    expect(await readScore()).toBe('100%')
+    await cdp.clickSelector(tst('range-editor-view-gto'))
+    await cdp.clickSelector(tst('range_table_cell_0_1'))
+    await cdp.clickSelector(tst('range-editor-view-diff'))
+    expect(await readScore()).toBe('100%')
+    expect(referenceRequests).toHaveLength(1)
+    expect(attemptRequests).toEqual([])
+    expect(await readStrategies()).toEqual([])
+    await cdp.clickSelector(tst('range-editor-view-user'))
     await save('Weighted BB defense')
     const strategies = await readStrategies()
     expect(strategies).toHaveLength(1)
@@ -1096,9 +1148,12 @@ test.skipIf(!findBrowserExecutable())('Practice saves and edits a strategy, and 
     expect(Object.values(strategy.grid.AKs!).sort()).toEqual([0.25, 0.75])
 
     await cdp.navigate(practiceUrl)
-    await waitForOption('range-strategy-select', strategy.id)
-    await setControl('range-strategy-select', strategy.id, 'change')
-    await cdp.clickSelector(tst('range-strategy-load'))
+    const savedCard = `${tst('range-strategy-load')}[data-strategy-id="${strategy.id}"]`
+    await waitFor(`Boolean(document.querySelector('${savedCard}'))`)
+    expect(await cdp.eval(`document.querySelectorAll('${savedCard} ${tst('range-strategy-thumbnail')} [data-hand]').length`)).toBe(169)
+    expect(await thumbnailPaint(savedCard, 'AKs')).toContain('75%')
+    await cdp.clickSelector(savedCard)
+    expect(await cdp.eval(`document.querySelector('${savedCard}').getAttribute('aria-pressed')`)).toBe('true')
     expect(await cdp.eval(control('range-strategy-name') + '.value')).toBe(strategy.name)
     expect(await cdp.eval(control('range_table_cell_0_1') + '.textContent')).toContain('100%')
 
@@ -1108,6 +1163,7 @@ test.skipIf(!findBrowserExecutable())('Practice saves and edits a strategy, and 
     expect(edited).toHaveLength(1)
     expect(edited[0]).toMatchObject({ id: strategy.id, name: 'Weighted BB defense revised' })
     expect(Object.values(edited[0]!.grid.AKs!).sort()).toEqual([0.25, 0.5])
+    expect(await thumbnailPaint(savedCard, 'AKs')).toContain('50%')
 
     await cdp.clickSelector('button[data-tst^="range-strategy-preset-"]')
     expect(await cdp.eval(control('range_table_cell_0_0') + '.textContent')).toContain('100%')
@@ -1120,11 +1176,16 @@ test.skipIf(!findBrowserExecutable())('Practice saves and edits a strategy, and 
 
     await cdp.setViewport(390, 844)
     await assertNoOverflow(cdp, 'Practice saved strategies @390x844')
+    const clippedHands = await cdp.eval<string[]>(`Array.from(
+      document.querySelectorAll('[data-tst^="range_table_cell_0_"] > span'),
+    ).filter(label => label.scrollWidth > label.clientWidth + 1).map(label => label.textContent)`)
+    expect(clippedHands).toEqual([])
     await cdp.setViewport(1440, 900)
     await cdp.eval("document.cookie = 'rw_locale=en; Path=/'")
     await cdp.navigate(practiceUrl)
-    await waitForOption('range-strategy-select', strategy.id)
+    await waitFor(`Boolean(document.querySelector('${savedCard}'))`)
     expect(await cdp.eval(control('range-strategy-library') + '.innerText')).not.toMatch(/\p{Script=Han}/u)
+    expect(attemptRequests).toEqual([])
 
     const studyUrl = new URL('/study/strategy', server.url)
     studyUrl.search = 'gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=F-F-F-R2.5-F-C&board=AsKd7c'
@@ -1408,7 +1469,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
         expect(subtitles).toHaveLength(4)
         expect(subtitles.every((text) => text.length > 2 && hasChinese.test(text) === (locale === 'zh'))).toBe(true)
         if (locale === 'zh') {
-          expect(subtitles).toEqual(['与 GTO 对手练习', '练习构建起手牌范围', '回顾对局集、手牌和逐步决策', '查看整体练习表现'])
+          expect(subtitles).toEqual(['与 GTO 对手练习', '编辑、保存并评价范围', '回顾对局集、手牌和逐步决策', '查看整体练习表现'])
         }
         expect(await browser.eval(`document.querySelector('${guideLink}').textContent.trim()`)).toBe(guideTitle)
 
@@ -4020,9 +4081,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await cdp.clickSelector('[data-tst="btn-rb-undo"]')
       await cdp.clickSelector('[data-tst="btn-rb-redo"]')
       await cdp.clickSelector('[data-tst="range_table_cell_0_1"]')
-      await cdp.clickSelector('[data-tst="btn-submit-range-builder"]')
-      await sleep(120)
-      await sweepVisibleButtons(cdp, { skipTsts: ['btn-submit-range-builder'] })
+      await sweepVisibleButtons(cdp, { skipTsts: ['range-editor-view-gto', 'range-editor-view-diff'] })
 
       // 8. Practice Drills, Sessions (including clickable Session Detail), Stats, Hands
       for (const route of ['/practice/drills', '/practice/sessions', '/practice/stats', '/practice/hands']) {

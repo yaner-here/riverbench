@@ -66,11 +66,11 @@ export const englishGuides: Record<GuideGroup, Guide> = {
         title: 'Enter frequencies for a whole range',
         subtitle: 'Range Builder',
         steps: [
-          'Select an action and a weight such as 25%, 50%, or 100%. Click or drag across the 169 hand classes to build the range.',
-          'Choose one of three grading tolerances. Undo, redo, or reset as needed. Submitting compares each cell with the GTO reference and records your score.',
-          'Select “Practice this spot” to try the same decision in the trainer.',
+          'Open a saved strategy or a reference template, or start with a blank range. Choose an action and frequency, then click or drag across the grid.',
+          'Open GTO reference to see the reference range for the scenario. Range assessment compares your draft as you edit, undo, or redo changes.',
+          'Name and save a strategy to reopen it later or import its action range in Study custom settings.',
         ],
-        links: [['Open Range Builder', routes.practice.section.href({ section: 'range-builder' })]],
+        links: [['Open Range Builder', routes.practice.section.href({ section: 'range' })]],
       },
       {
         title: 'Review sessions, hands, and decisions',

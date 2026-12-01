@@ -944,6 +944,7 @@ export async function resolveTrainerSpotSolution(params: {
   villainRange?: string
   preferredHeroHands?: readonly string[]
   difficulty?: 'standard' | 'simple'
+  requireConditionalStats?: boolean
 }): Promise<{ spot: SpotSolutionPayload; sourceMode: 'precomputed' | 'browser-cfr' }> {
   if (/^PLO[45]/i.test(params.gametype)) throw new Error('训练器目前支持两张底牌的德州扑克。')
   const boardNorm = (params.board ?? '').replace(/\s+/g, '')
@@ -986,7 +987,10 @@ export async function resolveTrainerSpotSolution(params: {
   const cached = spotCache.get(cacheKey) ?? (baseline && preferredHeroHands.every((hand) => hand.length > 3
     ? lookupHandStrategy(baseline, [hand.slice(0, 2), hand.slice(2)]).source !== 'unavailable'
     : Boolean(getTrainerActionMix(baseline.actions, baseline.matrix[hand]?.probs))) ? baseline : undefined)
-  if (cached) return { spot: cached, sourceMode: cached.solvedInBrowser ? 'browser-cfr' : 'precomputed' }
+  const requireConditionalStats = params.requireConditionalStats ?? true
+  if (cached && (!requireConditionalStats || hasConditionalGtoStats(cached))) {
+    return { spot: cached, sourceMode: cached.solvedInBrowser ? 'browser-cfr' : 'precomputed' }
+  }
 
   // 1. Try precomputed GTO DB via GET /solutions/spot-solution/
   const res = await apiGetSpotSolution({
@@ -1000,7 +1004,7 @@ export async function resolveTrainerSpotSolution(params: {
     historySpot: params.historySpot ?? 0,
   }).catch(() => null)
   if (res?.found && res.spot) {
-    if (!hasConditionalGtoStats(res.spot)) {
+    if (requireConditionalStats && !hasConditionalGtoStats(res.spot)) {
       throw new Error('该节点可在学习页查看策略频率，EV 评分暂不可用。')
     }
     cacheTrainerResult(spotCache, cacheKey, res.spot)

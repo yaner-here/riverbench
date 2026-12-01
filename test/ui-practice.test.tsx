@@ -84,13 +84,15 @@ describe('Practice workspace rendering and session views', () => {
     // 3. Range Builder (/practice/range-builder)
     const rbHtml = await renderHtml(<PracticePage active subpage="range-builder" />)
     expect(rbHtml).toContain('>范围构建</h1>')
-    expect(rbHtml).toContain('简易模式')
-    expect(rbHtml).toContain('中级')
-    expect(rbHtml).toContain('困难')
+    expect(rbHtml).not.toContain('简易模式')
+    expect(rbHtml).not.toContain('data-tst="hs_5_preflop_BB"')
+    expect(rbHtml).not.toContain('data-tst="btn-submit-range-builder"')
     expect(rbHtml).toContain('data-tst="range_table_cell_0_0"')
     expect(rbHtml).toContain('data-tst="range_table_cell_0_168"')
     expect(rbHtml).toContain('data-tst="gwbtn_painter"')
-    expect(rbHtml).toContain('data-tst="shrtbtn_practice_spot"')
+    expect(rbHtml).toContain('data-tst="range-editor-view-diff"')
+    expect(rbHtml).toContain('data-tst="range-strategy-thumbnail"')
+    expect(rbHtml).not.toContain('data-tst="shrtbtn_practice_spot"')
     expect(rbHtml).toContain('data-tst="btn-rb-undo"')
     expect(rbHtml).toContain('data-tst="btn-rb-redo"')
 
@@ -127,6 +129,11 @@ describe('Practice workspace rendering and session views', () => {
     expect(handsHtml).toContain('data-tst="switch-to-sessions"')
     expect(handsHtml).toContain('所属对局集')
     expect(handsHtml).toContain('<th>决策</th>')
+
+    for (const html of [trainerHtml, rbHtml, statsHtml, drillsHtml, sessionsHtml, handsHtml]) {
+      expect(html).not.toContain('← 练习中心')
+    }
+    expect(hubHtml).not.toContain('返回首页')
   })
 
   test('Practice record pages inherit the English locale during server rendering', async () => {

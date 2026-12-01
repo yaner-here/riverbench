@@ -52,6 +52,23 @@ test('painting a third action keeps a normalized range cell', () => {
   expect(sum).toBeCloseTo(1, 3)
 })
 
+test('reference comparison keeps explicit raise sizes and maps unmatched weights once', () => {
+  const actions = [{ code: 'F', kind: 'fold' }, { code: 'R2.5', kind: 'raise' }, { code: 'R4', kind: 'raise' }]
+  const mapped = mapUserGridToSpotActions({ AA: { R4: 1 }, KK: { Raise: 0.3, R4: 0.5 } }, actions)
+  expect(mapped.AA).toEqual({ 'R2.5': 0, R4: 1, F: 0 })
+  expect(mapped.KK).toEqual({ 'R2.5': 0.3, R4: 0.5, F: 0.2 })
+})
+
+test('live assessment counts differences below the practice grading tolerance', () => {
+  const draft = { AA: { F: 0.05, R3: 0.95 } }
+  const reference = { AA: { probs: { F: 0, R3: 1 } } }
+  expect(gradeRangeBuilderGrid(draft, reference, 'exact')).toEqual({
+    accuracyPct: 95,
+    gradedCells: 1,
+    mistakes: [{ hand: 'AA', delta: 5 }],
+  })
+})
+
 test('the grading denominator excludes untouched cells from the 169-hand grid', () => {
   const active = new Set(grid.slice(0, 20))
   const solution = Object.fromEntries(grid.map((hand) => [hand, { probs: { F: 0, R12: Number(active.has(hand)) } }]))

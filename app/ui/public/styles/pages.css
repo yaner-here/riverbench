@@ -1094,6 +1094,107 @@ button.rw-matrix-cell:hover,
   gap: 14px;
 }
 
+.rw-range-library-collections {
+  display: grid;
+  gap: 12px;
+}
+
+@media (min-width: 1024px) {
+  .rw-range-library-collections {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  }
+}
+
+.rw-range-library-cards {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  margin: 4px -3px 0;
+  padding: 3px 3px 6px;
+}
+
+.rw-range-library-card {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  align-items: center;
+  gap: 9px;
+  flex: 0 0 180px;
+  min-width: 0;
+  padding: 7px;
+  border: 1px solid var(--palette-action-selected);
+  border-radius: 8px;
+  background: var(--palette-paper-elevation3);
+  color: var(--palette-text-primary);
+  text-align: start;
+}
+
+.rw-range-library-card:hover:not(:disabled),
+.rw-range-library-card[aria-pressed='true'] {
+  border-color: var(--palette-primary-main);
+  background: var(--palette-paper-elevation4);
+}
+
+.rw-range-library-card:focus-visible {
+  outline: 2px solid var(--palette-primary-main);
+  outline-offset: 1px;
+}
+
+.rw-range-library-card:disabled {
+  opacity: 0.65;
+}
+
+.rw-range-library-thumbnail {
+  display: grid;
+  grid-template-columns: repeat(13, minmax(0, 1fr));
+  grid-template-rows: repeat(13, minmax(0, 1fr));
+  gap: 1px;
+  aspect-ratio: 1;
+  padding: 2px;
+  border-radius: 4px;
+  background: var(--palette-paper-elevation0);
+}
+
+.rw-range-library-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  margin-bottom: 3px;
+  font-size: 12px;
+  line-height: 1.25;
+}
+
+.rw-range-library-empty {
+  display: flex;
+  align-items: center;
+  min-height: 72px;
+}
+
+.rw-range-library-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px 12px;
+  border-top: 1px solid var(--palette-action-selected);
+  padding-top: 10px;
+}
+
+.rw-range-library-save {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+  flex: 0 1 30rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.rw-range-library-save .rw-btn {
+  min-height: 2rem;
+}
+
 .rw-trainer-shell {
   --trainer-dock-width: 54px;
   display: grid;
