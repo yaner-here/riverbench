@@ -148,43 +148,155 @@ function getSeatAngleDeg(xPct: number, yPct: number, boxW: number, boxH: number)
   return Math.round(((Math.atan2(dx, -dy) * 180) / Math.PI + 360) % 360)
 }
 
-function seatChipPosition(
+type Point = { x: number; y: number }
+type ChipAnchor = Point & { offsetX?: number; offsetY?: number }
+type Bounds = Pick<DOMRectReadOnly, 'left' | 'right' | 'top' | 'bottom'>
+const TURN_SEAT_SCALE = 1.06
+
+function seatChipAnchor(
   { x, y }: { x: number; y: number },
   tableWidth: number,
   tableHeight: number,
   boardCardCount: number,
   hasSeatDetails: boolean,
-) {
+): ChipAnchor {
   const dx = x - 50
   const dy = y - 50
   if (Math.abs(dx) >= 30 && Math.abs(dy) < 18) {
-    const inward = dx < 0 ? '+' : '-'
+    const inward = dx < 0 ? 1 : -1
     const horizontalInset = 68
     const centerHalfWidth = Math.max(72, boardCardCount * 20)
     const horizontalRoom = Math.abs(dx) * tableWidth / 100 - centerHalfWidth
     if (horizontalRoom >= horizontalInset + 14) {
-      return { left: `calc(${x}% ${inward} ${horizontalInset}px)`, top: `${y}%` }
+      return { x, y, offsetX: inward * horizontalInset }
     }
     if (Math.abs(dy) < 10) {
       // Stay close to the seat when the board leaves no room in its row.
       return {
-        left: `calc(${x}% ${inward} 28px)`,
-        top: `calc(${y}% ${dy < 0 ? '-' : '+'} ${hasSeatDetails ? 48 : 37}px)`,
+        x, y, offsetX: inward * 28,
+        offsetY: (dy < 0 ? -1 : 1) * (hasSeatDetails ? 56 : 43),
       }
     }
-    return { left: `${50 + dx * 0.59}%`, top: `${dy < 0 ? Math.min(y, 34) : Math.max(y, 66)}%` }
+    return { x: 50 + dx * 0.59, y: dy < 0 ? Math.min(y, 34) : Math.max(y, 66) }
   }
 
   const centeredSeat = Math.abs(dx) < 10
   const compact = tableHeight < 260
-  const inset = centeredSeat ? (compact ? 25 : dy < 0 ? 42 : 48) : hasSeatDetails ? 44 : 30
+  const inset = centeredSeat ? (compact ? 25 : dy < 0 ? 42 : 48) : hasSeatDetails ? 56 : 43
   const sideOffset = compact ? 68 : hasSeatDetails ? 60 : 0
   return {
     // Give centered seats with hole cards enough room beside the board.
-    left: centeredSeat && sideOffset
-      ? `calc(${x}% ${dy < 0 ? '+' : '-'} ${sideOffset}px)`
-      : `${50 + dx * (compact ? 0.95 : 0.87)}%`,
-    top: `calc(${y}% ${dy < 0 ? '+' : '-'} ${inset}px)`,
+    x: centeredSeat && sideOffset ? x : 50 + dx * (compact ? 0.95 : 0.87),
+    y,
+    offsetX: centeredSeat ? (dy < 0 ? 1 : -1) * sideOffset : 0,
+    offsetY: (dy < 0 ? 1 : -1) * inset,
+  }
+}
+
+function centerOf({ left, right, top, bottom }: Bounds): Point {
+  return { x: (left + right) / 2, y: (top + bottom) / 2 }
+}
+
+function distanceSquared(a: Point, b: Point): number {
+  return (a.x - b.x) ** 2 + (a.y - b.y) ** 2
+}
+
+function placeSeatChips(table: HTMLElement, anchors: ReadonlyMap<string, ChipAnchor>) {
+  const tableBox = table.getBoundingClientRect()
+  const left = tableBox.left + table.clientLeft
+  const top = tableBox.top + table.clientTop
+  const width = table.clientWidth
+  const height = table.clientHeight
+  if (!width || !height) return
+
+  const tableCenter = centerOf(tableBox)
+  const seats = new Map<string, Point>()
+  const blockers: Bounds[] = Array.from(
+    table.querySelectorAll('.rw-dealer-puck, .rw-felt-pot-pill, .rw-felt-board, .rw-table-chips--collected'),
+    (element) => element.getBoundingClientRect(),
+  )
+  for (const seat of table.querySelectorAll<HTMLElement>('.rw-felt-seat[data-seat-pos]')) {
+    const rect = seat.getBoundingClientRect()
+    const center = centerOf(rect)
+    seats.set(seat.dataset.seatPos!, center)
+    // Reserve space for the seat's full size through the turn highlight transition.
+    const halfWidth = Math.max(rect.width, seat.offsetWidth * TURN_SEAT_SCALE) / 2
+    const halfHeight = Math.max(rect.height, seat.offsetHeight * TURN_SEAT_SCALE) / 2
+    blockers.push({
+      left: center.x - halfWidth, right: center.x + halfWidth,
+      top: center.y - halfHeight, bottom: center.y + halfHeight,
+    })
+  }
+  const seatCenters = [...seats.values()]
+  const gap = 4
+  const placements = []
+
+  // Read every box before changing any positioning styles.
+  for (const chip of table.querySelectorAll<HTMLElement>('.rw-table-chips--seat[data-chip-seat]')) {
+    const pos = chip.dataset.chipSeat!
+    const anchor = anchors.get(pos)
+    const owner = seats.get(pos)
+    if (!anchor || !owner) continue
+    const chipBox = chip.getBoundingClientRect()
+    const halfWidth = chipBox.width / 2 + gap
+    const halfHeight = chipBox.height / 2 + gap
+    const preferred = {
+      x: left + width * anchor.x / 100 + (anchor.offsetX ?? 0),
+      y: top + height * anchor.y / 100 + (anchor.offsetY ?? 0),
+    }
+    const minX = left + halfWidth
+    const maxX = left + width - halfWidth
+    const minY = top + halfHeight
+    const maxY = top + height - halfHeight
+    const xs = [preferred.x, owner.x, minX, maxX]
+    const ys = [preferred.y, owner.y, minY, maxY]
+    // The edge of each obstacle is the nearest clear position on that axis.
+    for (const blocker of blockers) {
+      xs.push(blocker.left - halfWidth, blocker.right + halfWidth)
+      ys.push(blocker.top - halfHeight, blocker.bottom + halfHeight)
+    }
+
+    let best: Point | undefined
+    let bestPenalty = Infinity
+    let bestDistance = Infinity
+    candidates: for (const x of xs) {
+      if (x < minX || x > maxX) continue
+      for (const y of ys) {
+        if (y < minY || y > maxY) continue
+        const candidate = { x, y }
+        const distance = distanceSquared(candidate, preferred)
+        if (bestPenalty === 0 && distance >= bestDistance) continue
+        if (blockers.some((box) =>
+          x > box.left - halfWidth && x < box.right + halfWidth &&
+          y > box.top - halfHeight && y < box.bottom + halfHeight)) continue
+
+        const inward = (tableCenter.x - owner.x) * (x - owner.x) + (tableCenter.y - owner.y) * (y - owner.y) > 0
+        const ownerDistance = distanceSquared(candidate, owner)
+        const nearOwner = seatCenters.every((seat) => seat === owner || distanceSquared(candidate, seat) > ownerDistance)
+        // Prefer the part of the felt owned by this seat when it has a clear position.
+        const penalty = (inward ? 0 : 2) + (nearOwner ? 0 : 1)
+        if (penalty > bestPenalty || (penalty === bestPenalty && distance >= bestDistance)) continue
+        best = candidate
+        bestPenalty = penalty
+        bestDistance = distance
+        if (penalty === 0 && distance === 0) break candidates
+      }
+    }
+
+    placements.push({ chip, best })
+    if (best) blockers.push({
+      left: best.x - chipBox.width / 2, right: best.x + chipBox.width / 2,
+      top: best.y - chipBox.height / 2, bottom: best.y + chipBox.height / 2,
+    })
+  }
+  for (const { chip, best } of placements) {
+    if (best) {
+      chip.style.setProperty('--seat-chips-x', `${best.x - left}px`)
+      chip.style.setProperty('--seat-chips-y', `${best.y - top}px`)
+    } else {
+      chip.style.removeProperty('--seat-chips-x')
+      chip.style.removeProperty('--seat-chips-y')
+    }
   }
 }
 
@@ -228,6 +340,17 @@ export function PokerTable(handle: Handle<PokerTableProps>) {
     const totalBb = Number(potBb.toFixed(2))
     const liveBb = seatAmounts.reduce((total, amount) => total + amount, 0)
     const collectedBb = Number(Math.max(0, totalBb - liveBb).toFixed(2))
+    const chipAnchors = new Map<string, ChipAnchor>()
+    if (showChipStacks && liveBb > 0) {
+      seats.forEach(({ pos, details }, index) => {
+        if (seatAmounts[index]! > 0) chipAnchors.set(pos, seatChipAnchor(
+          seatCoords[index]!, boxW, nominalBoxH, boardCards.length, Boolean(details),
+        ))
+      })
+      handle.queueTask((signal) => {
+        if (boxEl && !signal.aborted) placeSeatChips(boxEl, chipAnchors)
+      })
+    }
 
     const currentTurnKey = `${activeSeat?.pos ?? ''}|${transitionKey}`
     const seatChanged = Boolean(prevTurnKey && activeSeat && prevSeatPos !== activeSeat.pos)
@@ -299,6 +422,9 @@ export function PokerTable(handle: Handle<PokerTableProps>) {
             }
           }
           syncSize()
+          void el.ownerDocument.fonts?.ready.then(() => {
+            if (el === boxEl && el.isConnected && !handle.signal.aborted && handle.props.showChipStacks) void handle.update()
+          })
           if (typeof ResizeObserver !== 'undefined') {
             boxObserver?.disconnect()
             boxObserver = new ResizeObserver(syncSize)
@@ -393,7 +519,7 @@ export function PokerTable(handle: Handle<PokerTableProps>) {
               style={{
                 left: `${coords.x}%`,
                 top: `${coords.y}%`,
-                transform: isTurn ? 'translate(-50%, -50%) scale(1.06)' : 'translate(-50%, -50%) scale(1)',
+                transform: `translate(-50%, -50%) scale(${isTurn ? TURN_SEAT_SCALE : 1})`,
                 opacity: seat.isFolded ? 0.45 : 1,
                 zIndex: isTurn ? 5 : seat.isVillain ? 3 : 2,
               }}
@@ -435,14 +561,18 @@ export function PokerTable(handle: Handle<PokerTableProps>) {
             </div>
           )
         })}
-        {showChipStacks ? seats.map(({ pos, details }, index) => {
+        {seats.map(({ pos }, index) => {
           const amount = seatAmounts[index]!
-          if (amount <= 0) return null
+          const anchor = chipAnchors.get(pos)
+          if (!anchor) return null
           return (
             <div
               key={`chips-${pos}`}
               class="rw-table-chips rw-table-chips--seat"
-              style={seatChipPosition(seatCoords[index]!, boxW, nominalBoxH, boardCards.length, Boolean(details))}
+              style={{
+                left: `var(--seat-chips-x, calc(${anchor.x}% + ${anchor.offsetX ?? 0}px))`,
+                top: `var(--seat-chips-y, calc(${anchor.y}% + ${anchor.offsetY ?? 0}px))`,
+              }}
               role="img"
               aria-label={zh ? `${pos} 本街投入 ${amount} BB` : `${pos}, ${amount} BB committed this street`}
               data-tst="table-seat-chips"
@@ -453,7 +583,7 @@ export function PokerTable(handle: Handle<PokerTableProps>) {
               {amount}
             </div>
           )
-        }) : null}
+        })}
       </div>
     )
   }

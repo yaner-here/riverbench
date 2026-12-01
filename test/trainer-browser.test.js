@@ -207,10 +207,16 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     const seats = Object.fromEntries([...table.querySelectorAll('[data-seat-pos]')].map((seat) => [
       seat.dataset.seatPos, seat.getBoundingClientRect(),
     ]))
+    const dealers = [...table.querySelectorAll('[data-tst="dealer-button"]')]
+    const obstacles = {
+      ...Object.fromEntries(Object.entries(seats).map(([seat, box]) => ['seat ' + seat, box])),
+      ...Object.fromEntries(dealers.map((dealer, index) => ['dealer ' + index, dealer.getBoundingClientRect()])),
+      board: board.getBoundingClientRect(),
+      pot: pot.getBoundingClientRect(),
+      collected: collected?.getBoundingClientRect(),
+    }
     const felt = table.getBoundingClientRect()
-    const boardBox = board.getBoundingClientRect()
-    const potBox = pot.getBoundingClientRect()
-    const collectedBox = collected?.getBoundingClientRect()
+    const { board: boardBox, pot: potBox, collected: collectedBox } = obstacles
     const overlaps = (a, b) => a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom
     const center = (box) => [(box.left + box.right) / 2, (box.top + box.bottom) / 2]
     const bounds = (box) => [box.left, box.top, box.right, box.bottom].map(Math.round)
@@ -230,7 +236,9 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
       const inward = (tableX - seatX) * (chipsX - seatX) + (tableY - seatY) * (chipsY - seatY) > 0
       const inside = box.width > 0 && box.height > 0 &&
         box.left >= felt.left && box.right <= felt.right && box.top >= felt.top && box.bottom <= felt.bottom
-      const intersections = Object.fromEntries(Object.entries({ seat: seatBox, board: boardBox, pot: potBox, collected: collectedBox })
+      const otherChips = Object.fromEntries(chips.filter((chip) => chip !== group)
+        .map((chip) => ['chips ' + chip.dataset.chipSeat, chip.getBoundingClientRect()]))
+      const intersections = Object.fromEntries(Object.entries({ ...obstacles, ...otherChips })
         .filter(([, critical]) => critical && overlaps(box, critical))
         .map(([name, critical]) => [name, bounds(critical)]))
       return inward && inside && !closerSeats.length && !Object.keys(intersections).length ? [] :
@@ -515,6 +523,33 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
         const chips = await readTableChips(studyTable)
         expect(chips.chips).toEqual({ BB: 2.9 })
         measurements.push({ width, conflicts: chips.chipConflicts })
+      }
+      expect(measurements).toEqual([{ width: 1348, conflicts: [] }, { width: 390, conflicts: [] }])
+    } finally {
+      await send('Emulation.clearDeviceMetricsOverride')
+    }
+  }, 20_000)
+
+  test('six-seat Study keeps the bottom-seat preflop amounts clear on desktop and mobile', async () => {
+    const studyTable = '[data-tst="study-poker-table"][data-players="6"][data-active-seat="SB"]'
+    const chips = studyTable + ' [data-tst="table-seat-chips"]'
+    const query = 'gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-F-F-R2.5&history_spot=4'
+    const measurements = []
+    try {
+      for (const width of [1348, 390]) {
+        await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 768 })
+        await send('Page.navigate', { url: origin + '/study/strategy?' + query + '&test_width=' + width })
+        await evaluateUntil(
+          `new URLSearchParams(location.search).get('test_width') === '${width}' &&
+          document.querySelectorAll(${JSON.stringify(chips)}).length === 3 &&
+          getComputedStyle(document.querySelector(${JSON.stringify(chips)})).position === 'absolute' &&
+          performance.getEntriesByType('resource').some(entry => new URL(entry.name).pathname === '/solutions/spot-solution/')`,
+          'Study preflop chips at ' + width + 'px',
+        )
+        const state = await readTableChips(studyTable)
+        expect(state).toMatchObject({ pot: 4, collected: 0, chips: { BTN: 2.5, SB: 0.5, BB: 1 } })
+        expect(state.amountLabels.sort()).toEqual(['0.5', '1', '2.5'])
+        measurements.push({ width, conflicts: state.chipConflicts })
       }
       expect(measurements).toEqual([{ width: 1348, conflicts: [] }, { width: 390, conflicts: [] }])
     } finally {
