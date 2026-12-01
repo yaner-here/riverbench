@@ -77,6 +77,19 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
     }
   })
 
+  test('Study renders the same settled and current pot values as the Trainer for the recorded flop', async () => {
+    const query = 'gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=F-F-F-R2.5-F-R7-C&board=AsKd7c&flop_actions=B20'
+    const response = await router.fetch(new Request('http://127.0.0.1/study/strategy?' + query))
+    expect(response.status).toBe(200)
+    const html = await response.text()
+    expect(html.match(/<[^>]*data-tst="table-pot"[^>]*>/)?.[0]).toContain('data-amount-bb="17.4"')
+    expect(html.match(/<[^>]*data-tst="table-collected-pot"[^>]*>/)?.[0]).toContain('data-amount-bb="14.5"')
+    const chips = html.match(/<[^>]*data-tst="table-seat-chips"[^>]*>/g) ?? []
+    expect(chips).toHaveLength(1)
+    expect(chips[0]).toContain('data-chip-seat="BB"')
+    expect(chips[0]).toContain('data-amount-bb="2.9"')
+  })
+
   test('range export preserves different suit weights within the same hand class', () => {
     const result = classicRangeExport([
       { combo: 'AsAh', weight: 0.9 }, { combo: 'AdAc', weight: 0.0001 }, { combo: '8s7h', weight: 1 },

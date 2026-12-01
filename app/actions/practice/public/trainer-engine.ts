@@ -385,6 +385,22 @@ const POSITION_ORDER: Record<SeatPos, number> = {
   BTN: 5,
 }
 
+export function applyTrainerWager(
+  table: Pick<TrainerTableState, 'potBb' | 'heroPos' | 'heroStackBb' | 'villainStackBb' | 'streetCommitted'>,
+  actor: string,
+  addedBb: number,
+  committed?: Record<string, number>,
+) {
+  if (committed) table.streetCommitted = committed
+  if (addedBb <= 0) return
+  if (!committed) {
+    table.streetCommitted[actor] = Number(((table.streetCommitted[actor] ?? 0) + addedBb).toFixed(2))
+  }
+  const stack = actor === table.heroPos ? 'heroStackBb' : 'villainStackBb'
+  table[stack] = Math.max(0, Number((table[stack] - addedBb).toFixed(2)))
+  table.potBb = Number((table.potBb + addedBb).toFixed(2))
+}
+
 export function replayTrainerPreflopAction(
   table: Pick<TrainerTableState, 'street' | 'gametype' | 'depth' | 'preflopActions'>,
   actor: string,

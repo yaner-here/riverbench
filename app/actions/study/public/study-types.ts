@@ -305,9 +305,7 @@ export function buildTableSeatsState(params: {
         : isPostflop
           ? spot.stackBb
           : Math.max(0, Number((depthVal - committedPreflop).toFixed(1)))
-    const streetCommitted = isPostflop
-      ? Number((activeStreetSim?.committed[pos] ?? 0).toFixed(1))
-      : committedPreflop
+    const streetCommitted = prog.street === spot.street ? (prog.currentStreetCommittedBySeat[pos] ?? 0) : 0
 
     return {
       pos,

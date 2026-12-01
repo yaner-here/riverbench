@@ -29,6 +29,7 @@ export interface PokerTableProps {
   transitionKey?: string
   height?: number
   boardCardStyle?: 'mini' | 'tall'
+  showChipStacks?: boolean
   emptyBoard?: RemixNode
   potSuffix?: string
   label?: string
@@ -146,6 +147,46 @@ function getSeatAngleDeg(xPct: number, yPct: number, boxW: number, boxH: number)
   return Math.round(((Math.atan2(dx, -dy) * 180) / Math.PI + 360) % 360)
 }
 
+function seatChipPosition(
+  { x, y }: { x: number; y: number },
+  tableWidth: number,
+  tableHeight: number,
+  boardCardCount: number,
+  hasSeatDetails: boolean,
+) {
+  const dx = x - 50
+  const dy = y - 50
+  if (Math.abs(dx) >= 30 && Math.abs(dy) < 18) {
+    const inward = dx < 0 ? '+' : '-'
+    const horizontalInset = 68
+    const centerHalfWidth = Math.max(72, boardCardCount * 20)
+    const horizontalRoom = Math.abs(dx) * tableWidth / 100 - centerHalfWidth
+    if (horizontalRoom >= horizontalInset + 14) {
+      return { left: `calc(${x}% ${inward} ${horizontalInset}px)`, top: `${y}%` }
+    }
+    if (Math.abs(dy) < 10) {
+      // Stay close to the seat when the board leaves no room in its row.
+      return {
+        left: `calc(${x}% ${inward} 28px)`,
+        top: `calc(${y}% ${dy < 0 ? '-' : '+'} ${hasSeatDetails ? 48 : 37}px)`,
+      }
+    }
+    return { left: `${50 + dx * 0.59}%`, top: `${dy < 0 ? Math.min(y, 34) : Math.max(y, 66)}%` }
+  }
+
+  const centeredSeat = Math.abs(dx) < 10
+  const compact = tableHeight < 260
+  const inset = centeredSeat ? (compact ? 25 : dy < 0 ? 42 : 48) : hasSeatDetails ? 44 : 30
+  const sideOffset = compact ? 68 : hasSeatDetails ? 60 : 0
+  return {
+    // Give centered seats with hole cards enough room beside the board.
+    left: centeredSeat && sideOffset
+      ? `calc(${x}% ${dy < 0 ? '+' : '-'} ${sideOffset}px)`
+      : `${50 + dx * (compact ? 0.95 : 0.87)}%`,
+    top: `calc(${y}% ${dy < 0 ? '+' : '-'} ${inset}px)`,
+  }
+}
+
 export function PokerTable(handle: Handle<PokerTableProps>) {
   let prevTurnKey = ''
   let prevSeatPos = ''
@@ -153,7 +194,7 @@ export function PokerTable(handle: Handle<PokerTableProps>) {
   let railInitialized = false
   let targetRailU = 150
   let targetAngleDeg = 0
-  let boxW = 468
+  let boxW = 0
   let boxH = 292
   let ringW = 326
   let ringH = 194
@@ -172,7 +213,7 @@ export function PokerTable(handle: Handle<PokerTableProps>) {
   return () => {
     const {
       potBb, boardCards, seats, activeSeatPos, transitionKey, height,
-      boardCardStyle = 'mini', emptyBoard = '翻前决策', potSuffix, label = '牌桌', testId,
+      boardCardStyle = 'mini', showChipStacks = false, emptyBoard = '翻前决策', potSuffix, label = '牌桌', testId,
     } = handle.props
     const defaultSeatCoords = getTableSeatLayoutCoords(seats.length)
     const seatCoords = seats.map((seat, index) => seat.coords ?? defaultSeatCoords[index] ?? { x: 50, y: 50 })
@@ -180,6 +221,10 @@ export function PokerTable(handle: Handle<PokerTableProps>) {
     const activeSeat = seats[activeIdx]
     const activeCoords = seatCoords[activeIdx]
     const nominalBoxH = height ?? (seats.length >= 8 ? 316 : 292)
+    const seatAmounts = seats.map(({ committedBb = 0 }) => Number(Math.max(0, committedBb).toFixed(2)))
+    const totalBb = Number(potBb.toFixed(2))
+    const liveBb = seatAmounts.reduce((total, amount) => total + amount, 0)
+    const collectedBb = Number(Math.max(0, totalBb - liveBb).toFixed(2))
 
     const currentTurnKey = `${activeSeat?.pos ?? ''}|${transitionKey}`
     const seatChanged = Boolean(prevTurnKey && activeSeat && prevSeatPos !== activeSeat.pos)
@@ -189,9 +234,10 @@ export function PokerTable(handle: Handle<PokerTableProps>) {
       prevSeatPos = activeSeat.pos
     }
 
+    const activeBoxW = boxW || 468
     if (activeCoords) {
       const targetMod = getTableRailPerimeterU(activeCoords.x, activeCoords.y, ringW, ringH)
-      const nextAngleMod = getSeatAngleDeg(activeCoords.x, activeCoords.y, boxW, boxH || nominalBoxH)
+      const nextAngleMod = getSeatAngleDeg(activeCoords.x, activeCoords.y, activeBoxW, boxH || nominalBoxH)
       if (!railInitialized) {
         targetRailU = targetMod
         targetAngleDeg = nextAngleMod
@@ -215,7 +261,6 @@ export function PokerTable(handle: Handle<PokerTableProps>) {
       }
     }
 
-    const activeBoxW = boxW || 468
     const activeBoxH = boxH || nominalBoxH
     const beaconX = ((activeCoords?.x ?? 50) / 100) * activeBoxW
     const beaconY = ((activeCoords?.y ?? 50) / 100) * activeBoxH
@@ -259,7 +304,7 @@ export function PokerTable(handle: Handle<PokerTableProps>) {
         })}
       >
         <div
-          class="rw-felt-ring"
+          class={showChipStacks ? 'rw-felt-ring rw-felt-ring--chips' : 'rw-felt-ring'}
           style={{ inset: seats.length >= 8 ? '58px 84px' : '54px 76px' }}
         >
           {/* Pure GPU-compositor CSS @keyframes clockwise flowing light ribbon + transform transition */}
@@ -285,17 +330,34 @@ export function PokerTable(handle: Handle<PokerTableProps>) {
             </div>
           </div>
 
-          <div class="rw-felt-pot-pill tabular-nums">
+          <div class="rw-felt-pot-pill tabular-nums" data-tst="table-pot" data-amount-bb={totalBb}>
             <span class="rw-pot-chip" aria-hidden="true" />
-            <span>POT {potBb} BB{potSuffix ? ` · ${potSuffix}` : null}</span>
+            <span>POT {totalBb} BB{potSuffix ? ` · ${potSuffix}` : null}</span>
           </div>
-          <div class="rw-felt-board flex items-center gap-1.5 min-h-[26px]">
+          <div class="rw-felt-board flex items-center gap-1.5 min-h-[26px]" data-tst="table-board">
             {boardCards.length > 0 ? (
               boardCards.map((c) => <CardMini key={c.code} rank={c.rank} suit={c.suit} tall={boardCardStyle === 'tall'} />)
             ) : (
               <span class="font-medium tracking-wide text-text-secondary/85">{emptyBoard}</span>
             )}
           </div>
+          {showChipStacks ? (
+            <div
+              class="rw-table-chips rw-table-chips--collected"
+              role="img"
+              aria-label={`已归集底池 ${collectedBb} BB`}
+              data-tst="table-collected-pot"
+              data-amount-bb={collectedBb}
+            >
+              {collectedBb > 0 ? (
+                <span class="rw-table-chip-pile" aria-hidden="true">
+                  <span class="rw-table-chip-disc" />
+                  <span class="rw-table-chip-disc" />
+                </span>
+              ) : null}
+              {collectedBb} BB
+            </div>
+          ) : null}
         </div>
 
         {/* GPU compositor transform-gliding ambient turn spotlight */}
@@ -314,7 +376,7 @@ export function PokerTable(handle: Handle<PokerTableProps>) {
         {seats.map((seat, idx) => {
           const coords = seatCoords[idx] ?? { x: 50, y: 50 }
           const isTurn = seat.pos === activeSeatPos
-          const committedBb = seat.committedBb ?? 0
+          const committedBb = seatAmounts[idx]!
           return (
             <div
               key={seat.pos}
@@ -362,7 +424,7 @@ export function PokerTable(handle: Handle<PokerTableProps>) {
               </div>
               <div class="rw-felt-seat-stack relative z-[1] flex items-center gap-1 tabular-nums text-text-secondary">
                 <span>{seat.isFolded ? 'Fold' : `${seat.remainingBb}bb`}</span>
-                {!seat.isFolded && committedBb > 0 ? (
+                {!showChipStacks && !seat.isFolded && committedBb > 0 ? (
                   <span class="text-primary-main font-semibold">· {committedBb}</span>
                 ) : null}
               </div>
@@ -370,6 +432,25 @@ export function PokerTable(handle: Handle<PokerTableProps>) {
             </div>
           )
         })}
+        {showChipStacks ? seats.map(({ pos, details }, index) => {
+          const amount = seatAmounts[index]!
+          if (amount <= 0) return null
+          return (
+            <div
+              key={`chips-${pos}`}
+              class="rw-table-chips rw-table-chips--seat"
+              style={seatChipPosition(seatCoords[index]!, boxW, nominalBoxH, boardCards.length, Boolean(details))}
+              role="img"
+              aria-label={`${pos} 本街投入 ${amount} BB`}
+              data-tst="table-seat-chips"
+              data-chip-seat={pos}
+              data-amount-bb={amount}
+            >
+              <span class="rw-table-chip-disc" aria-hidden="true" />
+              {amount}
+            </div>
+          )
+        }) : null}
       </div>
     )
   }

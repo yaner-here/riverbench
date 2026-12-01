@@ -2718,6 +2718,7 @@ export const StudyPage = clientEntry(
               <div class="rw-surface p-3 flex flex-col gap-2.5" data-tst="study-poker-table-panel">
                 <PokerTable
                   testId="study-poker-table"
+                  showChipStacks
                   activeSeatPos={tableSeats.find((seat) => seat.isHero)?.pos}
                   potBb={spot.potBb}
                   boardCards={boardCardsList}

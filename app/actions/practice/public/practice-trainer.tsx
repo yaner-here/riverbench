@@ -34,6 +34,7 @@ import {
   type TrainerUrlInit,
 } from './practice-types.ts'
 import {
+  applyTrainerWager,
   createIdleTable,
   dealHeroHand,
   dealPracticeBoard,
@@ -426,10 +427,19 @@ export function PracticeTrainerView(handle: Handle<{
       const street: TrainerTableState['street'] =
         boardCards.length >= 5 ? 'river' : boardCards.length === 4 ? 'turn' : boardCards.length === 3 ? 'flop' : 'preflop'
       const stackBb = Number(bp.depth) || settings.customStackBb || 100
-      const progression = street === 'preflop' ? undefined : simulateHandProgression({
+      const replay = settings.startSpot === 'custom' && settings.customHistorySpot === null ? undefined : simulateHandProgression({
         ...bp, board: boardStr, fallbackPotBb: bp.potBb, fallbackStackBb: stackBb,
       })
+      const progression = replay && replay.street === street &&
+        !replay.preflop.disallowedOpeningLimp &&
+        ![replay.preflop, replay.flop, replay.turn, replay.river].some(({ invalidAction }) => invalidAction) &&
+        (street === 'preflop' || replay.preflop.readyForFlop) ? replay : undefined
+      const stacks = progression?.[street].remainingBySeat
+      const potBb = progression?.currentPotBb ?? bp.potBb
       const facingBetBb = progression?.actorPos === bp.actorPos ? progression.facingBetBb : bp.facingBetBb
+      const effectiveStackBb = stacks && street !== 'preflop'
+        ? Math.max(1, Math.min(stacks[bp.actorPos] ?? stackBb, (stacks[bp.villainPos] ?? stackBb) + facingBetBb))
+        : stackBb
 
       const overrides = customRangeOverrides()
       const resolved = await resolveTrainerSpotSolution({
@@ -441,13 +451,13 @@ export function PracticeTrainerView(handle: Handle<{
         riverActions: bp.riverActions,
         board: boardStr,
         historySpot: bp.historySpot,
-        potBb: bp.potBb,
-        stackBb,
+        potBb,
+        stackBb: effectiveStackBb,
         actorPos: bp.actorPos,
         villainPos: bp.villainPos,
         heroRelPos: bp.heroRelPos,
         potType: bp.potType,
-        isFacingBet: facingBetBb > 0 || bp.isFacingBet,
+        isFacingBet: facingBetBb > 0 || (!progression && bp.isFacingBet),
         facingBetBb,
         committedBb: progression?.currentStreetCommittedBySeat[bp.actorPos],
         ...overrides,
@@ -463,14 +473,10 @@ export function PracticeTrainerView(handle: Handle<{
       const villainHole = fixed.villain ?? dealVillainHand(boardCards, heroHole, inputRanges.villainRange)
       const callAction = resolved.spot.actions.find((a) => a.kind === 'call')
       const resolvedFacingBetBb = callAction
-        ? Number(callAction.sizeBb ?? facingBetBb)
+        ? progression?.actorPos === heroPos ? progression.facingBetBb : Number(callAction.sizeBb ?? facingBetBb)
         : 0
       const streetCommitted: Record<string, number> = { ...progression?.currentStreetCommittedBySeat }
-      if (progression && resolvedFacingBetBb > 0) {
-        streetCommitted[villainPos] = Math.max(
-          streetCommitted[villainPos] ?? 0, (streetCommitted[heroPos] ?? 0) + resolvedFacingBetBb,
-        )
-      }
+      if (!progression && resolvedFacingBetBb > 0) streetCommitted[villainPos] = resolvedFacingBetBb
 
       totalHandsDealt++
       tableStarts.set(tIdx, { blueprint: bp, board: boardCards, hero: heroHole, villain: villainHole })
@@ -490,10 +496,10 @@ export function PracticeTrainerView(handle: Handle<{
         heroHole,
         villainHole,
         villainRevealed: false,
-        potBb: resolved.spot.potBb || bp.potBb,
+        potBb: progression?.currentPotBb ?? (resolved.spot.potBb || bp.potBb),
         facingBetBb: resolvedFacingBetBb,
-        heroStackBb: resolved.spot.stackBb || stackBb,
-        villainStackBb: resolved.spot.stackBb || stackBb,
+        heroStackBb: stacks?.[heroPos] ?? (resolved.spot.stackBb || stackBb),
+        villainStackBb: stacks?.[villainPos] ?? (resolved.spot.stackBb || stackBb),
         streetCommitted,
         preflopActions: bp.preflopActions,
         flopActions: street === 'preflop' ? '' : bp.flopActions,
@@ -625,18 +631,12 @@ export function PracticeTrainerView(handle: Handle<{
   const advanceStreetOrComplete = async (tbl: TrainerTableState, chosenAction: GtoSpotAction, dealSeq: number) => {
     if (handle.signal.aborted || !trainerLive || tableDealSeq.get(tbl.tableIndex) !== dealSeq) return
 
-    // End immediately if folded or single-spot mode
+    // Folding leaves any chips already wagered this street on the table.
     if (chosenAction.kind === 'fold') {
       tbl.phase = 'hand_complete'
       tbl.settlementNote = `Hero 弃牌 (${chosenAction.label}) — 本手结束`
       return
     }
-    if (settings.gameMode === 'spot') {
-      tbl.phase = 'hand_complete'
-      tbl.settlementNote = `单点训练完成：${tbl.lastDecision?.gradeLabel ?? '已评分'}`
-      return
-    }
-
     const isCall = chosenAction.kind === 'call'
     const isAgg = chosenAction.kind === 'bet' || chosenAction.kind === 'raise' || chosenAction.kind === 'allin'
     const overrides = customRangeOverrides()
@@ -644,16 +644,18 @@ export function PracticeTrainerView(handle: Handle<{
     const heroPreflop = replayTrainerPreflopAction(tbl, tbl.heroPos, chosenAction.code)
     const heroPostflop = tbl.street === 'preflop' ? undefined
       : replayTrainerPostflopAction(tbl, tbl.heroPos, tbl.heroStackBb, chosenAction)
-    if (heroPostflop) tbl.streetCommitted = heroPostflop.committed
     const heroReplay = heroPreflop ?? heroPostflop
+    const heroPaid = tbl.streetCommitted[tbl.heroPos] ?? 0
     const heroPutIn = heroReplay?.addedBb ?? (isCall
-      ? Number(chosenAction.sizeBb ?? prevFacing)
+      ? Math.min(tbl.heroStackBb, Number(chosenAction.sizeBb ?? prevFacing))
       : isAgg
-        ? Math.min(tbl.heroStackBb, Number(chosenAction.sizeBb ?? 0))
+        ? Math.max(0, Math.min(tbl.heroStackBb, (chosenAction.sizeBb ?? (chosenAction.kind === 'allin' ? heroPaid + tbl.heroStackBb : 0)) - heroPaid))
         : 0)
-    if (heroPutIn > 0) {
-      tbl.potBb = Number((tbl.potBb + heroPutIn).toFixed(1))
-      tbl.heroStackBb = Math.max(0, Number((tbl.heroStackBb - heroPutIn).toFixed(1)))
+    applyTrainerWager(tbl, tbl.heroPos, heroPutIn, heroReplay?.committed)
+    if (settings.gameMode === 'spot') {
+      tbl.phase = 'hand_complete'
+      tbl.settlementNote = `单点训练完成：${tbl.lastDecision?.gradeLabel ?? '已评分'}`
+      return
     }
 
     const appendActs = (prev: string, extra: string[]) =>
@@ -687,9 +689,9 @@ export function PracticeTrainerView(handle: Handle<{
 
     // Otherwise Villain genuinely acts on the current street using GTO solver frequencies!
     if (!streetClosed && tbl.villainStackBb > 0.05) {
-      const vilFacingBb = heroReplay
-        ? Math.max(0, heroReplay.highestBet - (heroReplay.committed[tbl.villainPos] ?? 0))
-        : isAgg ? Math.max(0, Number((heroPutIn - prevFacing).toFixed(1))) : 0
+      if (heroPutIn > 0) void handle.update()
+      const villainPaid = tbl.streetCommitted[tbl.villainPos] ?? 0
+      const vilFacingBb = Math.max(0, Number((Math.max(0, ...Object.values(tbl.streetCommitted)) - villainPaid).toFixed(2)))
       const vilRelPos: 'IP' | 'OOP' = tbl.heroRelPos === 'OOP' ? 'IP' : 'OOP'
       const vilResolved = await resolveTrainerSpotSolution({
         gametype: tbl.gametype,
@@ -710,7 +712,7 @@ export function PracticeTrainerView(handle: Handle<{
         potType: tbl.potType,
         isFacingBet: vilFacingBb > 0,
         facingBetBb: vilFacingBb,
-        committedBb: heroPostflop?.committed[tbl.villainPos],
+        committedBb: villainPaid,
         heroRange: overrides.villainRange,
         villainRange: overrides.heroRange,
         difficulty: settings.difficulty,
@@ -722,7 +724,6 @@ export function PracticeTrainerView(handle: Handle<{
         const villainPreflop = replayTrainerPreflopAction(tbl, tbl.villainPos, vAct.code)
         const villainPostflop = tbl.street === 'preflop' ? undefined
           : replayTrainerPostflopAction(tbl, tbl.villainPos, tbl.villainStackBb, vAct)
-        if (villainPostflop) tbl.streetCommitted = villainPostflop.committed
         const villainReplay = villainPreflop ?? villainPostflop
         if (vAct.kind === 'fold') {
           tbl.trail.push({
@@ -741,10 +742,7 @@ export function PracticeTrainerView(handle: Handle<{
 
         if (vAct.kind === 'check' || vAct.kind === 'call') {
           const vCallAmt = villainReplay?.addedBb ?? (vAct.kind === 'call' ? Math.min(tbl.villainStackBb, vilFacingBb) : 0)
-          if (vCallAmt > 0) {
-            tbl.potBb = Number((tbl.potBb + vCallAmt).toFixed(1))
-            tbl.villainStackBb = Math.max(0, Number((tbl.villainStackBb - vCallAmt).toFixed(1)))
-          }
+          applyTrainerWager(tbl, tbl.villainPos, vCallAmt, villainReplay?.committed)
           tbl.trail.push({
             street: tbl.street,
             actor: tbl.villainPos,
@@ -756,14 +754,11 @@ export function PracticeTrainerView(handle: Handle<{
           applyStreetAddition(vAct.kind === 'call' ? 'C' : 'X')
         } else {
           // Villain bets (stabbing after Hero OOP check) or raises Hero's bet -> Hero gets to respond on the SAME street!
-          const vRawTarget = Math.min(tbl.villainStackBb + prevFacing, Math.max(vilFacingBb * 2, Number(vAct.sizeBb ?? tbl.potBb * 0.5)))
+          const vRawTarget = vAct.sizeBb ?? (vAct.kind === 'allin' ? villainPaid + tbl.villainStackBb : tbl.potBb * 0.5)
           const vPutIn = villainReplay?.addedBb ??
-            Math.min(tbl.villainStackBb, Math.max(0.5, Number((vRawTarget - prevFacing).toFixed(1))))
-          const heroToCall = villainReplay
-            ? Math.max(0, villainReplay.highestBet - (villainReplay.committed[tbl.heroPos] ?? 0))
-            : Math.max(0, Number((vPutIn - vilFacingBb).toFixed(1)))
-          tbl.potBb = Number((tbl.potBb + vPutIn).toFixed(1))
-          tbl.villainStackBb = Math.max(0, Number((tbl.villainStackBb - vPutIn).toFixed(1)))
+            Math.min(tbl.villainStackBb, Math.max(0, Number((vRawTarget - villainPaid).toFixed(2))))
+          applyTrainerWager(tbl, tbl.villainPos, vPutIn, villainReplay?.committed)
+          const heroToCall = Math.max(0, Number(((tbl.streetCommitted[tbl.villainPos] ?? 0) - (tbl.streetCommitted[tbl.heroPos] ?? 0)).toFixed(2)))
           tbl.trail.push({
             street: tbl.street,
             actor: tbl.villainPos,
@@ -777,6 +772,7 @@ export function PracticeTrainerView(handle: Handle<{
           if (heroToCall > 0 && tbl.heroStackBb > 0.05) {
             tbl.facingBetBb = heroToCall
             tbl.rngRoll = rollRngDice()
+            void handle.update()
             const heroResp = await resolveTrainerSpotSolution({
               gametype: tbl.gametype,
               depth: tbl.depth,
@@ -796,7 +792,7 @@ export function PracticeTrainerView(handle: Handle<{
               potType: tbl.potType,
               isFacingBet: true,
               facingBetBb: heroToCall,
-              committedBb: villainPostflop?.committed[tbl.heroPos],
+              committedBb: tbl.streetCommitted[tbl.heroPos],
               ...overrides,
               preferredHeroHands: tbl.street === 'preflop' ? preferredPreflopHands(tbl.heroHole) : undefined,
               difficulty: settings.difficulty,
@@ -822,6 +818,7 @@ export function PracticeTrainerView(handle: Handle<{
     const targetStreet = nextStreet[tbl.street]
     const allInRunout = tbl.heroStackBb <= 0.05 || tbl.villainStackBb <= 0.05
     if (!targetStreet || allInRunout || (settings.gameMode === 'street' && tbl.street !== 'preflop')) {
+      if (allInRunout || settings.gameMode === 'full_hand') tbl.streetCommitted = {}
       if (allInRunout && tbl.boardCards.length < 5) {
         const usedAllIn = new Set([...tbl.boardCards, ...tbl.heroHole, ...tbl.villainHole])
         while (tbl.boardCards.length < 5) {
@@ -905,9 +902,7 @@ export function PracticeTrainerView(handle: Handle<{
       if (vLead && (vLead.kind === 'bet' || vLead.kind === 'allin')) {
         const lead = replayTrainerPostflopAction(tbl, tbl.villainPos, tbl.villainStackBb, vLead)
         const leadAmt = lead.addedBb
-        tbl.streetCommitted = lead.committed
-        tbl.potBb = Number((tbl.potBb + leadAmt).toFixed(1))
-        tbl.villainStackBb = Math.max(0, Number((tbl.villainStackBb - leadAmt).toFixed(1)))
+        applyTrainerWager(tbl, tbl.villainPos, leadAmt, lead.committed)
         nextFacingBetBb = leadAmt
         tbl.trail.push({
           street: tbl.street,

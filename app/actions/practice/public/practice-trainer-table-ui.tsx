@@ -211,18 +211,20 @@ export function TrainerTables(handle: Handle<TrainerTablesProps>) {
                 testId={`trainer-poker-table-${tIdx}`}
                 label={`训练牌桌 ${tIdx + 1}`}
                 height={tables.length > 1 ? 230 : 310}
+                showChipStacks={trainerLive}
                 potBb={potBb}
                 potSuffix={hand ? SIMULATION_STREETS[hand.street] : tbl.street.toUpperCase()}
                 activeSeatPos={hand
                   ? actor != null && isFocused ? hand.seats[actor].pos : undefined
                   : trainerLive && isFocused && tbl.phase === 'awaiting_action' ? tbl.heroPos : undefined}
                 boardCards={(hand?.board ?? (trainerLive ? tbl.boardCards : PREVIEW_BOARD)).map((code) => ({ code, ...parseCardCode(code) }))}
-                boardCardStyle={hand ? 'mini' : 'tall'}
+                boardCardStyle={hand || tables.length > 1 ? 'mini' : 'tall'}
                 emptyBoard={hand ? '翻前' : '翻前行动节点'}
                 seats={hand ? simulationSeats(hand) : [
                   {
                     pos: tbl.heroPos,
                     remainingBb: tbl.heroStackBb,
+                    committedBb: trainerLive ? tbl.streetCommitted[tbl.heroPos] : undefined,
                     isHero: true,
                     details: trainerLive ? (
                       <span class="relative z-[1] mt-1 inline-flex gap-1" data-tst={`hero-cards-${tIdx}`}>
@@ -234,6 +236,7 @@ export function TrainerTables(handle: Handle<TrainerTablesProps>) {
                   {
                     pos: tbl.villainPos,
                     remainingBb: tbl.villainStackBb,
+                    committedBb: trainerLive ? tbl.streetCommitted[tbl.villainPos] : undefined,
                     isVillain: true,
                     details: trainerLive ? (
                       <span class="relative z-[1] mt-1 inline-flex gap-0.5">

@@ -25,6 +25,7 @@ function setupBrowser() {
   window.trainerWrites = []
   window.trainerWriteMode = 'normal'
   window.fetch = async (input, options) => {
+    if (location.pathname !== '/practice/trainer') return fetchReal(input, options)
     const url = new URL(typeof input === 'string' ? input : input.url ?? input, location.href)
     if (url.pathname.includes('/practice-hands/totals')) window.trainerReady = true
     if (/\/practice-hands\/?$/.test(url.pathname) && options?.method === 'POST') {
@@ -40,14 +41,19 @@ function setupBrowser() {
     window.trainerRequests.push(query)
     if (new URLSearchParams(location.search).has('test_cfr')) return Response.json({ found: false })
     const board = query.board ?? ''
-    const actions = [
+    const facingChipsTestBet = new URLSearchParams(location.search).has('test_chips') && board.length === 6
+    const actions = facingChipsTestBet ? [
+      { code: 'C', kind: 'call', label: 'Call', sizeBb: 2.9, totalFreq: 1, combosCount: 1 },
+      { code: 'F', kind: 'fold', label: 'Fold', totalFreq: 0, combosCount: 1 },
+    ] : [
       { code: 'X', kind: 'check', label: 'Check', totalFreq: 1, combosCount: 1 },
       { code: 'B33', kind: 'bet', label: 'Bet 3', sizeBb: 3, totalFreq: 0, combosCount: 1 },
     ]
     const aces = ['Ah', 'Ad', 'As', 'Ac'].filter((card) => !board.includes(card))
     const hole = aces.length >= 2 ? aces : ['Kh', 'Kd', 'Ks', 'Kc'].filter((card) => !board.includes(card))
+    const probs = Object.fromEntries(actions.map(({ code, totalFreq }) => [code, totalFreq]))
     const combo = {
-      combo: hole.slice(0, 2).join(''), hand: hole[0][0].repeat(2), probs: { X: 1, B33: 0 }, actionEvs: { X: 1, B33: 0 },
+      combo: hole.slice(0, 2).join(''), hand: hole[0][0].repeat(2), probs, actionEvs: probs,
       ev: 1, eq: 0.5, eqr: 1, weight: 1,
     }
     return Response.json({ found: true, spot: {
@@ -185,6 +191,59 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     field.dispatchEvent(new Event(${JSON.stringify(event)}, { bubbles: true }))
   })()`)
 
+  const readTableChips = (tableSelector = trainerPokerTable) => evaluate(`(() => {
+    const table = document.querySelector(${JSON.stringify(tableSelector)})
+    const pot = table.querySelector('[data-tst="table-pot"]')
+    const collected = table.querySelector('[data-tst="table-collected-pot"]')
+    const board = table.querySelector('[data-tst="table-board"]')
+    const chips = [...table.querySelectorAll('[data-tst="table-seat-chips"]')]
+    const seats = Object.fromEntries([...table.querySelectorAll('[data-seat-pos]')].map((seat) => [
+      seat.dataset.seatPos, seat.getBoundingClientRect(),
+    ]))
+    const felt = table.getBoundingClientRect()
+    const boardBox = board.getBoundingClientRect()
+    const potBox = pot.getBoundingClientRect()
+    const collectedBox = collected?.getBoundingClientRect()
+    const overlaps = (a, b) => a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom
+    const center = (box) => [(box.left + box.right) / 2, (box.top + box.bottom) / 2]
+    const bounds = (box) => [box.left, box.top, box.right, box.bottom].map(Math.round)
+    const chipConflicts = chips.flatMap((group) => {
+      const box = group.getBoundingClientRect()
+      const owner = group.dataset.chipSeat
+      const seatBox = seats[owner]
+      const [tableX, tableY] = center(felt)
+      const [seatX, seatY] = center(seatBox)
+      const [chipsX, chipsY] = center(box)
+      const ownerDistance = Math.hypot(chipsX - seatX, chipsY - seatY)
+      const closerSeats = Object.entries(seats).flatMap(([name, neighbor]) => {
+        if (name === owner) return []
+        const [x, y] = center(neighbor)
+        return Math.hypot(chipsX - x, chipsY - y) <= ownerDistance ? [name] : []
+      })
+      const inward = (tableX - seatX) * (chipsX - seatX) + (tableY - seatY) * (chipsY - seatY) > 0
+      const inside = box.width > 0 && box.height > 0 &&
+        box.left >= felt.left && box.right <= felt.right && box.top >= felt.top && box.bottom <= felt.bottom
+      const intersections = Object.fromEntries(Object.entries({ seat: seatBox, board: boardBox, pot: potBox, collected: collectedBox })
+        .filter(([, critical]) => critical && overlaps(box, critical))
+        .map(([name, critical]) => [name, bounds(critical)]))
+      return inward && inside && !closerSeats.length && !Object.keys(intersections).length ? [] :
+        [{ seat: owner, bounds: bounds(box), inside, inward, closerSeats, intersections }]
+    })
+    return {
+      pot: Number(pot.dataset.amountBb),
+      potLabel: pot.innerText.trim(),
+      collected: Number(collected?.dataset.amountBb ?? 0),
+      chips: Object.fromEntries(chips.map((group) => [group.dataset.chipSeat, Number(group.dataset.amountBb)])),
+      amountLabels: chips.map((group) => group.innerText.trim()),
+      layout: {
+        centered: Math.abs((potBox.left + potBox.right) - (felt.left + felt.right)) <= 2,
+        potAboveBoard: potBox.bottom <= boardBox.top,
+        collectedBelowBoard: !collectedBox || collectedBox.top >= boardBox.bottom,
+      },
+      chipConflicts,
+    }
+  })()`)
+
   test('the drills dock releases table space and preserves the preset search when reopened', async () => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
     try {
@@ -226,6 +285,7 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     expect(await evaluate(`document.querySelector('${trainerPokerTable}').dataset.players`)).toBe('3')
     expect(await evaluate(exists('[data-tst="simulation-revealed-cards"]'))).toBe(false)
     expect(await evaluate(exists('[data-tst="trainer-drills-sidebar"]'))).toBe(true)
+    expect(await readTableChips()).toMatchObject({ pot: 1.5, collected: 0, chips: { SB: 0.5, BB: 1 } })
     const wager = '[data-tst="trainer-wager-submit"]'
     await setField('#trainer-wager-0', '1')
     await click(wager)
@@ -235,6 +295,9 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     await evaluateUntil(`document.querySelector('${simulationHistory} [data-action="raise"]:not([data-seat="0"])') &&
       document.querySelector('[data-tst="trainer-action-C"]')`, 'hero response to simulated re-raise')
     expect(await evaluate(`Array.from(document.querySelectorAll('${simulationHistory} [data-action="raise"]'), e => e.dataset.street)`)).toEqual(['preflop', 'preflop', 'preflop'])
+    const raised = await readTableChips()
+    expect(raised).toMatchObject({ pot: 27.5, collected: 0 })
+    expect(raised.chips).toEqual({ BTN: 3, SB: 7.2, BB: 17.3 })
     await evaluate('Math.random = () => 0')
     await click('[data-tst="trainer-action-F"]')
     await evaluateUntil(exists(simulationResult), 'hand settlement')
@@ -257,6 +320,9 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
       })()`)
       expect(layout.seats).toBe(6)
       expect(layout.content).toBeLessThanOrEqual(layout.width)
+      const mobile = await readTableChips()
+      expect(mobile.chipConflicts).toEqual([])
+      expect(Object.keys(mobile.chips).length).toBeGreaterThan(0)
     } finally {
       await send('Emulation.clearDeviceMetricsOverride')
     }
@@ -335,6 +401,7 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
       history_spot: '4', heroPos: 'SB', villainPos: 'BTN', hand_tmp: '7d2c',
     })
     await evaluateUntil(exists('[data-tst="trainer-action-C"]'), 'preflop call action')
+    expect(await readTableChips()).toMatchObject({ pot: 4, collected: 1, chips: { SB: 0.5, BTN: 2.5 } })
     const actions = await evaluate('Array.from(document.querySelectorAll("[data-tst^=trainer-action-]"), e => e.querySelector("span").textContent)')
     expect(actions).toContain('Fold')
     expect(actions).toContain('Call')
@@ -359,6 +426,77 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     expect(await evaluate('window.trainerWrites.length')).toBe(0)
   }, 20_000)
 
+  test('trainer shows total, collected pot and seat chips, then collects the flop wagers on the turn', async () => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
+    try {
+      const flopLink = {
+        test_chips: '1', fh_start_spot: 'custom_spot', fh_trainer_mode: 'stop_end_of_hand',
+        gametype: 'Cash6mGeneral_6mNL50R50', depth: '100', heroPos: 'BTN', villainPos: 'BB',
+        board: 'AsKd7c', preflop_actions: 'F-F-F-R2.5-F-R7-C', flop_actions: 'B20', history_spot: '1', hand_tmp: 'AhAd',
+      }
+      await open(flopLink)
+      const call = '[data-tst="trainer-action-C"]'
+      await evaluateUntil(exists(call), 'call facing the flop lead')
+      const flop = await readTableChips()
+      expect(flop).toMatchObject({
+        pot: 17.4, collected: 14.5, chips: { BB: 2.9 },
+        layout: { centered: true, potAboveBoard: true, collectedBelowBoard: true },
+      })
+      expect(Object.keys(flop.chips)).toEqual(['BB'])
+      expect(flop.potLabel).toMatch(/^POT\s+17\.4\s+BB/)
+      expect(flop.amountLabels).toEqual([expect.stringMatching(/^2\.9(?:\s*BB)?$/i)])
+
+      await click(call)
+      await ready()
+      const turn = await readTableChips()
+      expect(turn.potLabel).toContain('TURN')
+      expect(turn).toMatchObject({ pot: 20.3, collected: 20.3 })
+      expect(turn.chips).toEqual({})
+
+      await open({ ...flopLink, fh_trainer_mode: 'single_spot' })
+      await evaluateUntil(exists(call), 'single-spot flop call')
+      await click(call)
+      await evaluateUntil(exists('[data-tst="table-pot"][data-amount-bb="20.3"]'), 'single-spot call chips applied')
+      const fixedStreet = await readTableChips()
+      expect(fixedStreet).toMatchObject({ pot: 20.3, collected: 14.5 })
+      expect(fixedStreet.chips).toEqual({ BB: 2.9, BTN: 2.9 })
+
+      await open({ ...flopLink, fh_trainer_tables: '2' })
+      await evaluateUntil(exists(table(1) + ' ' + call), 'live wager on the second compact table')
+      const compact = await readTableChips('[data-tst="trainer-poker-table-1"]')
+      expect(compact.chips).toEqual({ BB: 2.9 })
+      expect({ flop: flop.chipConflicts, called: fixedStreet.chipConflicts, compact: compact.chipConflicts })
+        .toEqual({ flop: [], called: [], compact: [] })
+    } finally {
+      await send('Emulation.clearDeviceMetricsOverride')
+    }
+  }, 20_000)
+
+  test('six-seat Study keeps the flop chips closer to their owner on desktop and mobile', async () => {
+    const studyTable = '[data-tst="study-poker-table"][data-players="6"]'
+    const marker = studyTable + ' [data-tst="table-seat-chips"][data-chip-seat="BB"]'
+    const query = 'gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=F-F-F-R2.5-F-R7-C&board=AsKd7c&flop_actions=B20'
+    const measurements = []
+    try {
+      for (const width of [1348, 390]) {
+        await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 768 })
+        await send('Page.navigate', { url: origin + '/study/strategy?' + query + '&test_width=' + width })
+        await evaluateUntil(
+          `new URLSearchParams(location.search).get('test_width') === '${width}' &&
+          ${exists(marker)} && getComputedStyle(document.querySelector(${JSON.stringify(marker)})).position === 'absolute' &&
+          performance.getEntriesByType('resource').some(entry => new URL(entry.name).pathname === '/solutions/spot-solution/')`,
+          'Study flop chips at ' + width + 'px',
+        )
+        const chips = await readTableChips(studyTable)
+        expect(chips.chips).toEqual({ BB: 2.9 })
+        measurements.push({ width, conflicts: chips.chipConflicts })
+      }
+      expect(measurements).toEqual([{ width: 1348, conflicts: [] }, { width: 390, conflicts: [] }])
+    } finally {
+      await send('Emulation.clearDeviceMetricsOverride')
+    }
+  }, 20_000)
+
   test('the 77 drill grades the linked turn within the BB range and displays the coverage of each hand class', async () => {
     await open({
       test_cfr: '1', board: 'JsTh4h6c', depth: '100', heroPos: 'BB', villainPos: 'BTN',
@@ -366,6 +504,9 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
       hand_tmp: '7h7d', fh_groups_selection: 'manual', fh_groups: '77', fh_trainer_mode: 'single_spot',
     })
     await ready()
+    const turn = await readTableChips()
+    expect(turn).toMatchObject({ pot: 9.1, collected: 9.1 })
+    expect(turn.chips).toEqual({})
     await click(table(0) + ' ' + action)
     const matrix = '[data-tst="trainer-strategy-matrix"]'
     await evaluateUntil(exists(matrix), 'linked turn matrix')

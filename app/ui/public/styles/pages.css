@@ -661,6 +661,78 @@ button.rw-matrix-cell:hover,
   gap: 8px;
 }
 
+.rw-felt-ring--chips {
+  gap: 3px;
+}
+
+.rw-table-chips {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+  white-space: nowrap;
+  color: #e7f0ed;
+}
+
+.rw-table-chips--collected {
+  position: relative;
+  z-index: 1;
+  font-weight: 600;
+}
+
+.rw-table-chips--seat {
+  position: absolute;
+  z-index: 2;
+  translate: -50% -50%;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.rw-table-chip-pile {
+  position: relative;
+  width: 21px;
+  height: 13px;
+}
+
+.rw-table-chip-disc {
+  --chip-face: #70cce8;
+  --chip-edge: #26728e;
+  position: relative;
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+
+.rw-table-chip-disc::before {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 8px;
+  content: '';
+  border: 1px dashed rgb(255 255 255 / 55%);
+  border-radius: 50%;
+  background: var(--chip-face);
+  box-shadow: 0 2px 0 var(--chip-edge), 0 3px 0 #102429, 0 4px 0 var(--chip-edge), 0 5px 2px #0a1114;
+}
+
+.rw-table-chip-pile > .rw-table-chip-disc {
+  position: absolute;
+  inset: 0 auto auto 0;
+}
+
+.rw-table-chip-pile > .rw-table-chip-disc:first-child {
+  --chip-face: #e6ac69;
+  --chip-edge: #975b34;
+}
+
+.rw-table-chip-pile > .rw-table-chip-disc:last-child {
+  inset: 1px 0 auto auto;
+}
+
 .rw-felt-pot-pill {
   position: relative;
   z-index: 1;
