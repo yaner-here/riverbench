@@ -229,6 +229,7 @@ struct Info {
     Weights regret{};
     Policy average{};
     unsigned updates = 0;
+    unsigned pending_index = 0;
 };
 
 struct Node {
@@ -255,9 +256,10 @@ struct Evaluation {
 
 class Game {
 public:
-    Game(const Problem& problem, const SolveOptions& options)
+    Game(const Problem& problem, const SolveOptions& options, bool batch_preflop_cfr_plus)
         : problem(problem), options(options), n(problem.seats.size()),
-          start(unsigned(street(problem.state.board.size()))), dealer(problem) {
+          start(unsigned(street(problem.state.board.size()))),
+          batch_preflop_cfr_plus(batch_preflop_cfr_plus), dealer(problem) {
         for (unsigned i = start + 1; i <= 3; ++i) {
             if (problem.sizing[i].bets.empty() || problem.sizing[i].max_raises == 0) break;
             final_street = i;
@@ -290,7 +292,10 @@ public:
     std::deque<Node> nodes;
     unsigned final_street = 0;
 
-    void reset_policy() { infos.clear(); }
+    void reset_policy() {
+        infos.clear();
+        pending_regrets.clear();
+    }
 
     void sample_train(unsigned seat, Random& random, Random& averaging, double weight) {
         const auto deal = dealer.draw(random, final_street);
@@ -328,9 +333,11 @@ private:
     const Problem& problem;
     const SolveOptions& options;
     unsigned n, start;
+    const bool batch_preflop_cfr_plus;
     Dealer dealer;
     std::vector<Terminal> terminals;
     std::unordered_map<std::uint64_t, Info> infos;
+    std::deque<Weights> pending_regrets;
     std::unordered_map<int, Policy> locked;
 
     const Policy* root_lock(std::size_t id, int hand) const {
@@ -487,6 +494,34 @@ private:
         }
     }
 
+    void update_regrets(Info& info, const Node& node, const Policy& values, double expected) {
+        const auto visits = ++info.updates;
+        const auto count = node.children.size();
+        if (!batch_preflop_cfr_plus || node.street != 0 || visits <= 2) {
+            for (unsigned a = 0; a < count; ++a)
+                info.regret[a] = updated_sampled_regret(options.algorithm, info.regret[a], values[a] - expected, visits);
+            return;
+        }
+
+        // Keep the current policy fixed while signed deltas in a batch offset
+        // each other. Frequent early updates help sparsely visited decisions.
+        if (info.pending_index == 0) {
+            pending_regrets.emplace_back();
+            info.pending_index = static_cast<unsigned>(pending_regrets.size());
+        }
+        auto& pending = pending_regrets[info.pending_index - 1];
+        for (unsigned a = 0; a < count; ++a) pending[a] += float(values[a] - expected);
+
+        constexpr unsigned batch_size = 64;
+        const bool early_batch = visits < batch_size && (visits & (visits - 1)) == 0;
+        if (early_batch || visits % batch_size == 0) {
+            for (unsigned a = 0; a < count; ++a) {
+                info.regret[a] = updated_sampled_regret(options.algorithm, info.regret[a], pending[a], visits);
+                pending[a] = 0;
+            }
+        }
+    }
+
     double train(std::size_t id, unsigned seat, const Deal& deal, Random& random) {
         if (options.budget.max_work && ++work > *options.budget.max_work)
             fail(ErrorCode::budget_exceeded, "sampled Study training exceeds the work budget");
@@ -507,9 +542,7 @@ private:
             values[a] = train(child(id, a), seat, deal, random);
             expected += current[a] * values[a];
         }
-        const auto visits = ++info.updates;
-        for (unsigned a = 0; a < count; ++a)
-            info.regret[a] = updated_sampled_regret(options.algorithm, info.regret[a], values[a] - expected, visits);
+        update_regrets(info, node, values, expected);
         return expected;
     }
 };
@@ -520,8 +553,6 @@ SampledPreflopResult sample_study(const Problem& problem, const SolveOptions& op
     require(problem.state.actor && problem.runout_deck.empty(),
             "sampled Study requires a decision and a standard deck");
     require(options.budget.iterations > 0 && options.budget.iterations <= 1200, "invalid Study round budget");
-    Game game(problem, options);
-    const auto& root = game.nodes.front();
     const auto variant = problem.variant;
     const std::uint64_t batch = variant == Variant::nlhe ? 4096 : 512;
     const auto training = options.budget.iterations * batch;
@@ -529,6 +560,10 @@ SampledPreflopResult sample_study(const Problem& problem, const SolveOptions& op
     std::vector<unsigned> players;
     for (unsigned s = 0; s < problem.seats.size(); ++s)
         if (!problem.seats[s].folded && problem.seats[s].behind > 0) players.push_back(s);
+    const bool batch_preflop_cfr_plus = variant == Variant::nlhe && problem.state.board.empty() &&
+        options.algorithm == Algorithm::cfr_plus && players.size() >= 3;
+    Game game(problem, options, batch_preflop_cfr_plus);
+    const auto& root = game.nodes.front();
     std::array<std::map<int, Evaluation>, 2> runs;
     static constexpr std::array<unsigned, 2> seeds{{41, 97}};
     for (unsigned run = 0; run < runs.size(); ++run) {

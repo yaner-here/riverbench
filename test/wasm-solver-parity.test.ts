@@ -165,6 +165,40 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
     expect(weakHand.action_evs.every((ev) => ev !== null && Number.isFinite(ev))).toBe(true)
   }, 30_000)
 
+  test('sampled CFR+ reduces the held-out loss of inferior shoves in an NL25 squeeze', () => {
+    const plan = prepareFullTreePlan({
+      gametype: 'Cash6mGeneral_6mNL25R25', depth: '30', preflopActions: 'C-C-C-R2.5', historySpot: 4,
+    }, 'cfr_plus', 16)
+    const result = solveFullTree(plan, getGtoWasmSync())
+    expect(plan.actorPos).toBe('SB')
+    expect(result).toMatchObject({
+      algorithm: 'mccfr', iterations: 16, nashConv: null, stopReason: 'iteration_limit',
+      pot: 700, call: 200, allInTo: 3000,
+      sampledStudy: { updateRule: 'cfr_plus', evaluationDealsPerSeed: 32_768 },
+    })
+    expect(result.rows).toHaveLength(169)
+    const classes = new Set<string>()
+    let reach = 0
+    let shoveLossBb = 0
+    let profitableShoveMass = 0
+    for (const row of result.rows) {
+      expect(row.actions).toEqual(['fold', 'call', 'raise:800', 'raise:3000'])
+      expect(row.action_evs.every((ev) => ev !== null && Number.isFinite(ev))).toBe(true)
+      expect(row.probabilities.reduce((total, probability) => total + probability, 0)).toBeCloseTo(1, 9)
+      const [a, b] = row.information_set.split(',').map((id) => nativeCardToJs(Number(id)))
+      classes.add(handClass(a!, b!))
+      reach += row.reach
+      const shoveMass = row.reach * row.probabilities[3]!
+      const foldAdvantage = row.action_evs[0]! - row.action_evs[3]!
+      shoveLossBb += shoveMass * Math.max(0, foldAdvantage) / result.chipsPerBb
+      if (foldAdvantage < 0) profitableShoveMass += shoveMass
+    }
+    expect(classes.size).toBe(169)
+    expect(reach).toBeCloseTo(1, 9)
+    expect(profitableShoveMass).toBeGreaterThan(0)
+    expect(shoveLossBb).toBeLessThan(0.82)
+  }, 15_000)
+
   for (const [preflopActions, actor] of [
     ['F-C-R2.5-C-C-F', 'HJ'],
     ['F-F-R2.5-R7.5-F-F', 'CO'],
