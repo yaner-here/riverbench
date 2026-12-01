@@ -236,7 +236,8 @@ export function StudyStrategyMatrix(handle: Handle<StudyStrategyMatrixProps>) {
               aria-label={colorOnly ? `${label} ${metric}` : undefined}
               title={note}
               style={{
-                background: bg,
+                // Prevent the first gradient color from repeating under the far border.
+                background: `${bg} no-repeat`,
                 opacity: matches ? (hasStrategy ? 1 : 0.4) : 0.22,
               }}
             >

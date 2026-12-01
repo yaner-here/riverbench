@@ -573,6 +573,29 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
       await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
       await send('Page.navigate', { url: `${origin}/study/strategy?${query}` })
       await evaluateUntil(`${comboCount} === ${spot.combos.length}`, 'Study strategy and hand combos')
+      const readBackground = () => evaluate(`(() => {
+        const style = getComputedStyle(document.querySelector('.rw-study-matrix-body [data-hand="A2o"]'))
+        return { image: style.backgroundImage, repeat: style.backgroundRepeat }
+      })()`)
+      const strategyBackground = await readBackground()
+      expect(strategyBackground.image).toMatch(/^linear-gradient\(/)
+      expect(strategyBackground.repeat).toBe('no-repeat')
+      const checkChangedGradient = async () => {
+        await afterFrame()
+        const background = await readBackground()
+        expect(background).toMatchObject({ image: expect.stringMatching(/^linear-gradient\(/), repeat: 'no-repeat' })
+        expect(background.image).not.toBe(strategyBackground.image)
+      }
+      const highlightBet = () => evaluate(`document.querySelector('[data-tst="matrix-action-frequency-B33"]').closest('button').click()`)
+      await highlightBet()
+      await checkChangedGradient()
+      await highlightBet()
+      await click('[data-tst="matrix-display-ranges"]')
+      await checkChangedGradient()
+      await click('[data-tst="matrix-display-strategy"]')
+      await afterFrame()
+      expect(await readBackground()).toEqual(strategyBackground)
+
       const [high, trips, overpair, start, flushDraw, spades, allSuits] = await Promise.all([
         filterButton(1, '高牌'), filterButton(1, '三条'), filterButton(1, '超对'), filterButton(1, '起手牌'),
         filterButton(2, '同花'), filterButton(3, '♠ 黑桃'), filterButton(3, '全部'),

@@ -172,7 +172,7 @@ export function RangeBuilderGrid(handle: Handle<RangeBuilderGridProps>) {
                 aria-pressed={activeHand === hand}
                 class={readOnly ? 'rw-matrix-cell' : 'rw-matrix-cell cursor-crosshair'}
                 style={{
-                  background,
+                  background: `${background} no-repeat`,
                   outline: diffOutline,
                   zIndex: activeHand === hand ? 3 : undefined,
                 }}
