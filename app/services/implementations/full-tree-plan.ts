@@ -108,12 +108,13 @@ export function prepareFullTreePlan(
   }
   const continuation: StreetTreeSpec = { maxRaises: 1, bets: [{ kind: 'pot', fraction: .66 }], raises: [] }
   const defaultIterations = calibratedOpening ? 64 : !holdEm ? 32 : street === 1 && (current?.seats.length ?? 0) >= 3 ? 16 : 48
+  const maxNodes = !street && holdEm && profile.seats.length === 9 ? 500_000 : 175_000
   const sizing = (index: number) => index === street ? streetMenu
     : street > 0 && index > street && shortTable ? continuation : CHECKDOWN
   const model = emitProfileGtoModel({
     profileId: profile.id, depthBb, chipsPerBb: CHIPS_PER_BB, seats, algorithm, threads: 1,
     iterations: iterations ?? defaultIterations,
-    maxNodes: 175_000, maxDepth: 128, maxWork: 0, maxJointHands: 25_000,
+    maxNodes, maxDepth: 128, maxWork: 0, maxJointHands: 25_000,
     preflopSizes: !street && position.preflop.raisesCount === 0 ? studyPreflopSizes(profile, actor) : [],
     streetOverrides: { 0: preflopMenu, 1: sizing(1), 2: sizing(2), 3: sizing(3) },
   })

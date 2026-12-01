@@ -595,7 +595,11 @@ int gto_solve_full_tree(const char* model_data, std::uint32_t model_len, const c
         auto sampling = StudySampling::none;
         const auto snapshot = apply_trace(p, trace, o, model.prize_pool, sampling);
         o.mode = Mode::full_tree;
-        o.budget.max_nodes = std::min(*o.budget.max_nodes, std::size_t(175'000));
+        // The full set of preflop raises makes nine-seat Study trees larger.
+        const bool nine_seat_study_preflop = sampling == StudySampling::general &&
+            p.variant == Variant::nlhe && p.state.board.empty() && p.seats.size() == 9;
+        const std::size_t node_limit = nine_seat_study_preflop ? 500'000 : 175'000;
+        o.budget.max_nodes = std::min(*o.budget.max_nodes, node_limit);
         o.budget.max_depth = std::min(*o.budget.max_depth, std::size_t(128));
         o.budget.max_joint_hands = std::min(*o.budget.max_joint_hands, std::size_t(25'000));
         o.initial_street_only = true;
