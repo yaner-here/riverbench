@@ -77,9 +77,11 @@ test('Study solve details show compact sampled training metadata and no unsuppor
   expect(details).toContain('训练轮数/训练轮数上限48 / 48 轮')
   expect(details).toContain('求解耗时5.990 s')
   expect(details).toContain('求解算法采样 MCCFR（Vanilla CFR）')
-  expect(details).toContain('NashConv/NashConv早停阈值未计算 / 未启用 · 采样求解不可用')
+  expect(details).toContain('NashConv/NashConv早停阈值未计算 / 未启用 · 采样早停不可用')
   expect(details).toContain('各座输入底牌')
   expect(details).toContain('手型覆盖169/169')
+  expect(details).toContain('两次训练频率差至少 20 个百分点的手牌1,025')
+  expect(details).toContain('后续街策略分组按起手牌类别和成牌类别共享策略。')
   expect(html).not.toContain('<dt>训练样本</dt>')
   expect(details).not.toMatch(/遗憾更新|范围更新|独立评估样本|两次整体频率差|混频差|下注模型|精度说明|\bms\b/)
 
@@ -89,10 +91,12 @@ test('Study solve details show compact sampled training metadata and no unsuppor
     },
   } }
   const badge = await renderToString(<StudyNashConvStatus spot={estimated} pending={false} />)
-  expect(badge).toContain('data-state="estimated"')
-  expect(badge.replace(/<[^>]*>/g, '')).toContain('NashConv 未测到正增益（−0.12 奖金池百分点）')
-  const estimatedDetails = detailsText(await renderToString(<StudySolveStatus spot={estimated} />))
-  expect(estimatedDetails).toContain('未测到正增益（−0.12 奖金池百分点） / 采样早停不可用')
+  expect(badge).toContain('data-state="sampled"')
+  expect(badge.replace(/<[^>]*>/g, '')).toContain('NashConv 采样求解不可用')
+  const estimatedHtml = await renderToString(<StudySolveStatus spot={estimated} />)
+  const estimatedDetails = detailsText(estimatedHtml)
+  expect(estimatedDetails).toContain('采样应对收益-0.12 奖金池百分点')
+  expect(estimatedHtml).toContain('数值可为负，不能据此判断是否收敛')
   expect(estimatedDetails).toContain('标准误 0.03 奖金池百分点')
   const zeroEstimate = { ...estimated, fullTreeEvidence: { ...estimated.fullTreeEvidence,
     sampledStudy: { ...estimated.fullTreeEvidence.sampledStudy,
@@ -100,7 +104,7 @@ test('Study solve details show compact sampled training metadata and no unsuppor
     },
   } }
   const zeroBadge = await renderToString(<StudyNashConvStatus spot={zeroEstimate} pending={false} />)
-  expect(zeroBadge.replace(/<[^>]*>/g, '')).toContain('NashConv 估算 ≈0 奖金池百分点')
+  expect(zeroBadge.replace(/<[^>]*>/g, '')).toContain('NashConv 采样求解不可用')
 })
 
 test('Study compares the single-street result before rounding NashConv for display', async () => {

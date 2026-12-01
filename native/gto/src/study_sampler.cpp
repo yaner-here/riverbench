@@ -288,6 +288,10 @@ public:
             final_street = i;
         }
         final_street = std::max(final_street, start);
+        batch_postflop_cfr_plus = start > 0 && problem.variant == Variant::nlhe &&
+            options.algorithm == Algorithm::cfr_plus &&
+            std::count_if(problem.seats.begin(), problem.seats.end(),
+                [](const auto& seat) { return !seat.folded && seat.behind > 0; }) == 2;
         add_node(table(problem), {}, 0);
         const auto& root = nodes.front();
         for (const auto& lock : problem.locks) {
@@ -396,6 +400,7 @@ private:
     const Problem& problem;
     const SolveOptions& options;
     unsigned n, start;
+    bool batch_postflop_cfr_plus = false;
     const bool batch_preflop_cfr_plus;
     Dealer dealer;
     std::vector<Terminal> terminals;
@@ -650,7 +655,8 @@ private:
     void update_regrets(Info& info, const Node& node, const Policy& values, double expected) {
         const auto visits = ++info.updates;
         const auto count = node.children.size();
-        if (!batch_preflop_cfr_plus || node.street != 0 || visits <= 2) {
+        const bool batch_preflop = batch_preflop_cfr_plus && node.street == 0;
+        if ((!batch_preflop && !batch_postflop_cfr_plus) || visits <= 2) {
             for (unsigned a = 0; a < count; ++a)
                 info.regret[a] = updated_sampled_regret(options.algorithm, info.regret[a], values[a] - expected, visits);
             return;
@@ -665,7 +671,7 @@ private:
         auto& pending = pending_regrets[info.pending_index - 1];
         for (unsigned a = 0; a < count; ++a) pending[a] += float(values[a] - expected);
 
-        constexpr unsigned batch_size = 64;
+        const unsigned batch_size = batch_postflop_cfr_plus ? 32 : 64;
         const bool early_batch = visits < batch_size && (visits & (visits - 1)) == 0;
         if (early_batch || visits % batch_size == 0) {
             for (unsigned a = 0; a < count; ++a) {

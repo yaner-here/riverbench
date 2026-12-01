@@ -524,9 +524,9 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
       .find(url => url.pathname === '/solutions/spot-solution/' && url.searchParams.has('full_tree_algorithm'))`
     const dialog = '[data-tst="study-solver-settings-dialog"][open]'
     const panel = '#study-solver-panel-preflop:not([hidden])'
-    for (const [locale, previousTarget, estimatedResult] of [
-      ['zh', 0.002, /NashConv\s+(估算 ≈[\d.e+-]+ BB|未测到正增益（−[\d.e+-]+ BB）)/],
-      ['en', null, /NashConv\s+(estimate ≈[\d.e+-]+ BB|No gain detected \(−[\d.e+-]+ BB\))/],
+    for (const [locale, previousTarget, expectedResult] of [
+      ['zh', 0.002, /NashConv\s+采样求解不可用/],
+      ['en', null, /NashConv\s+Unavailable for sampled solves/],
     ]) {
       const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
         localStorage.setItem('${settingsKey}', JSON.stringify({
@@ -541,9 +541,9 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
           `new URLSearchParams(location.search).get('test_nashconv') === '${locale}' && Boolean(${planRequest})`,
           'sampled Study request in ' + locale,
         )
-        const badge = '[data-tst="study-nash-conv"][data-state="estimated"]'
-        await evaluateUntil(exists(badge), 'sampled NashConv estimate in ' + locale)
-        expect(await evaluate(`document.querySelector('${badge}').innerText`)).toMatch(estimatedResult)
+        const badge = '[data-tst="study-nash-conv"][data-state="sampled"]'
+        await evaluateUntil(exists(badge), 'sampled NashConv availability in ' + locale)
+        expect(await evaluate(`document.querySelector('${badge}').innerText`)).toMatch(expectedResult)
         expect(await evaluate(`document.querySelector('[data-tst="study-full-tree-evidence"]').hidden`)).toBe(true)
         await click('[data-tst="study-solver-settings-open"]')
         await evaluateUntil(exists(dialog + ' ' + panel), 'Study preflop solver settings')

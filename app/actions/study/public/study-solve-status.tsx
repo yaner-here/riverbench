@@ -19,16 +19,6 @@ function formatNashConv(value: number | null | undefined, unit: string) {
   return value == null || !Number.isFinite(value) ? undefined : `${Number(value.toPrecision(4))} ${unit}`
 }
 
-function describeNashConvEstimate(gain: number | undefined, unit: string, copy: ReturnType<typeof studyCopy>) {
-  const value = formatNashConv(gain, unit)
-  if (gain === undefined || value === undefined) return
-  if (gain < 0) {
-    const label = copy.nashConvNoGain(value.replace(/^-/, '−'))
-    return { summary: label, details: label }
-  }
-  return { summary: `${copy.nashConvEstimate} ≈${value}`, details: copy.nashConvApproximate(value) }
-}
-
 function offlineNashConv(spot: SpotSolutionModel | undefined, { sampling }: ReturnType<typeof studyCopy>) {
   const evidence = spot?.sampleEvidence
   if (evidence?.sampledNashConv !== undefined) {
@@ -41,17 +31,16 @@ export function StudyNashConvStatus(handle: Handle<{ spot?: SpotSolutionModel; p
   return () => {
     const copy = studyCopy(getUiLocale(handle))
     const { spot, pending } = handle.props
-    const { nashConv, nashConvUnit, estimate } = studyNashConv(spot, copy.prizePoolPoints)
+    const { nashConv, nashConvUnit } = studyNashConv(spot, copy.prizePoolPoints)
     const value = formatNashConv(nashConv, nashConvUnit)
-    const estimated = describeNashConvEstimate(estimate?.gain, nashConvUnit, copy)
     const offline = offlineNashConv(spot, copy)
     const sampled = spot?.fullTreeEvidence?.algorithm === 'mccfr' || spot?.solverBackend === 'wasm_sampled_mccfr' || spot?.livePreflopEvidence
     const cached = spot?.gtoLibrarySource || spot?.exactPrecomputed
-    const state = pending ? 'pending' : value !== undefined ? 'measured' : estimated !== undefined ? 'estimated'
+    const state = pending ? 'pending' : value !== undefined ? 'measured'
       : offline !== undefined ? 'offline-estimated' : sampled ? 'sampled' : cached ? 'cache' : 'uncomputed'
     const text = {
       pending: copy.nashConvPending, measured: value, sampled: copy.sampledNashConvUnavailable,
-      estimated: estimated?.summary, 'offline-estimated': `${copy.nashConvOfflineEstimate} ${offline}`,
+      'offline-estimated': `${copy.nashConvOfflineEstimate} ${offline}`,
       cache: copy.nashConvCacheUnavailable, uncomputed: copy.notCalculated,
     }[state]
     return (
@@ -107,7 +96,7 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
     const coverage = evidence?.actorClassCoverage
     const { nashConv, nashConvTarget, nashConvUnit, estimate } = studyNashConv(spot, copy.prizePoolPoints)
     const exact = formatNashConv(nashConv, nashConvUnit)
-    const estimated = exact === undefined ? describeNashConvEstimate(estimate?.gain, nashConvUnit, copy) : undefined
+    const responseGain = formatNashConv(estimate?.gain, nashConvUnit)
     const standardError = formatNashConv(estimate?.standardError, nashConvUnit)
     const missedTarget = nashConv != null && nashConvTarget !== undefined && nashConv > nashConvTarget
     const approximation = sampled
@@ -169,15 +158,23 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
             <dt>{copy.solverAlgorithm}</dt>
             <dd>{algorithm}{sampled ? copy.updateRule(STUDY_UPDATE_RULE_LABELS[sampled.updateRule]) : null}</dd>
             <dt>{copy.nashConvAndLimit}</dt>
-            {estimated !== undefined ? (
-              <dd data-tst="study-nash-conv-estimate" aria-describedby={`${cardId}-nash-conv-help`}>
-                {estimated.details} / {copy.nashConvSampledEarlyStopUnavailable}
+            <dd>
+              {exact ?? copy.notCalculated} / {formatNashConv(nashConvTarget, nashConvUnit) ?? copy.inactive}
+              {sampled ? ` · ${copy.nashConvSampledEarlyStopUnavailable}` : null}
+            </dd>
+            {responseGain === undefined ? null : <>
+              <dt>{copy.sampledResponseGain}</dt>
+              <dd data-tst="study-response-gain" aria-describedby={`${cardId}-response-gain-help`}>
+                {responseGain}
                 {standardError === undefined ? null : <span class="block text-text-secondary">{copy.nashConvStandardError} {standardError}</span>}
               </dd>
-            ) : <dd>
-              {exact ?? copy.notCalculated} / {formatNashConv(nashConvTarget, nashConvUnit) ?? copy.inactive}
-              {sampled && nashConvTarget === undefined ? ` · ${copy.sampledNashConvUnavailable}` : null}
-            </dd>}
+            </>}
+            {evidence?.sampledStudy && spot.street !== 'preflop' && !spot.ploBuckets ? <>
+              <dt>{copy.sampledUnstableHands}</dt><dd>{evidence.sampledStudy.unstableClasses.toLocaleString(locale)}</dd>
+            </> : null}
+            {evidence?.sampledStudy && spot.street !== 'preflop' && spot.street !== 'river' && !spot.ploBuckets ? <>
+              <dt>{copy.sampledFuturePolicy}</dt><dd>{copy.sampledFuturePolicyDetails}</dd>
+            </> : null}
             {evidence ? <>
               <dt>{copy.treeNodes}</dt><dd>{evidence.nodes.toLocaleString(locale)}</dd>
               {sampled ? <>
@@ -198,7 +195,7 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
               </>}
             </> : <StudyBrowserSolveEvidence spot={spot} />}
           </dl>
-          {estimated === undefined ? null : <p id={`${cardId}-nash-conv-help`} class="mt-2 text-text-secondary">{copy.nashConvEstimateHelp}</p>}
+          {responseGain === undefined ? null : <p id={`${cardId}-response-gain-help`} class="mt-2 text-text-secondary">{copy.sampledResponseGainHelp}</p>}
         </div>
       </div>
     )
