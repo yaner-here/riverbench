@@ -78,6 +78,13 @@ function validateByteBudget(maxBytes: number) {
   }
 }
 
+function solveTableHasDependents(db: Database): boolean {
+  return Boolean(db.query(
+    "SELECT 1 FROM sqlite_schema WHERE (type='trigger' AND tbl_name='solves' COLLATE NOCASE) " +
+      "OR (type='table' AND EXISTS (SELECT 1 FROM pragma_foreign_key_list(sqlite_schema.name) WHERE [table]='solves' COLLATE NOCASE)) LIMIT 1",
+  ).get())
+}
+
 /**
  * Manually trim existing rows, even if the service is configured not to write
  * any new ones. Dry run is read-only; apply computes the plan and deletes under
@@ -101,15 +108,7 @@ export function trimSolveCache(
       if (!schema?.sql || /^CREATE VIRTUAL TABLE/i.test(schema.sql)) {
         throw Error('Expected an ordinary solves table.')
       }
-      if (
-        apply &&
-        db
-          .query(
-            "SELECT 1 FROM sqlite_schema WHERE (type='trigger' AND tbl_name='solves' COLLATE NOCASE) " +
-              "OR (type='table' AND EXISTS (SELECT 1 FROM pragma_foreign_key_list(sqlite_schema.name) WHERE [table]='solves' COLLATE NOCASE)) LIMIT 1",
-          )
-          .get()
-      ) {
+      if (apply && solveTableHasDependents(db)) {
         throw Error('Refusing to trim a solves table with triggers or inbound foreign keys.')
       }
       const result = db
@@ -151,20 +150,55 @@ export interface SolveCache {
   close(): void
 }
 
+function initializeSolveCacheTable(db: Database, createLru: boolean): void {
+  const columnsSql = '(id INTEGER PRIMARY KEY AUTOINCREMENT, k TEXT NOT NULL UNIQUE, result BLOB NOT NULL, at INTEGER NOT NULL)'
+  db.transaction(() => {
+    const columns = db.query<{ name: string; type: string; pk: number }, []>('PRAGMA main.table_info(solves)').all()
+    const primaryKey = columns.find(({ pk }) => pk === 1)
+    let needsLru = createLru
+    if (columns.length === 0) {
+      db.exec('CREATE TABLE solves ' + columnsSql)
+    } else if (columns.length === 3 && primaryKey?.name === 'k' && primaryKey.type.toUpperCase() === 'TEXT') {
+      if (solveTableHasDependents(db)) {
+        throw Error('Refusing to migrate a solves table with triggers or inbound foreign keys.')
+      }
+      const indexes = db.query<{ name: string }, []>(
+        "SELECT name FROM sqlite_schema WHERE type='index' AND tbl_name='solves' AND sql IS NOT NULL",
+      ).all()
+      if (indexes.some(({ name }) => name !== 'solves_lru')) {
+        throw Error('Refusing to migrate a solves table with custom indexes.')
+      }
+      needsLru ||= indexes.length > 0
+      db.exec('CREATE TABLE __new_solves ' + columnsSql)
+      db.exec(`
+        INSERT INTO __new_solves (k, result, at) SELECT k, result, at FROM solves ORDER BY at, k;
+        DROP TABLE solves;
+        ALTER TABLE __new_solves RENAME TO solves;
+      `)
+    } else if (primaryKey?.name !== 'id' || primaryKey.type !== 'INTEGER') {
+      throw Error('Expected a solver cache table with a supported primary key.')
+    }
+    if (needsLru) db.exec('CREATE INDEX IF NOT EXISTS solves_lru ON solves(at,k);')
+  }).immediate()
+}
+
 export function createSolveCache(
   path: string,
   { maxBytes = parseCacheBudget(process.env.GTO_CACHE_MAX_BYTES) }: { maxBytes?: number } = {},
 ): SolveCache {
   if (maxBytes !== undefined) validateByteBudget(maxBytes)
   const db = new Database(path)
-  db.exec('CREATE TABLE IF NOT EXISTS solves (k TEXT PRIMARY KEY, result BLOB NOT NULL, at INTEGER NOT NULL);')
-  if (maxBytes !== undefined && maxBytes > 0) {
-    db.exec('CREATE INDEX IF NOT EXISTS solves_lru ON solves(at,k);')
+  try {
+    db.exec('PRAGMA busy_timeout = 10000;')
+    initializeSolveCacheTable(db, maxBytes !== undefined && maxBytes > 0)
+  } catch (error) {
+    db.close()
+    throw error
   }
   const total = db.query<{ bytes: number }, []>('SELECT COALESCE(SUM(' + bytes + '),0) AS bytes FROM solves')
   const get = db.query<{ result: Uint8Array }, [string]>('SELECT result FROM solves WHERE k=?1')
   const put = db.query<unknown, [string, Uint8Array, number]>(
-    'INSERT OR REPLACE INTO solves (k,result,at) VALUES (?1,?2,?3);',
+    'INSERT INTO solves (k,result,at) VALUES (?1,?2,?3) ON CONFLICT(k) DO UPDATE SET result=excluded.result, at=excluded.at;',
   )
   const trimRows = db.query(
     'DELETE FROM solves WHERE k IN (SELECT k FROM solves ORDER BY at DESC,k DESC LIMIT -1 OFFSET 128);',

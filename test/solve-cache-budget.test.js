@@ -75,6 +75,43 @@ test('cached blob bytes and deterministic tied LRU survive restarts; touch outra
     }
   }))
 
+test('the legacy solve cache migrates to incrementing IDs while keeping keys and payloads', () =>
+  localDb((path, createSolveCache) => {
+    seed(path, ['seed-entry'])
+    const readRows = () => {
+      const db = new Database(path, { readonly: true })
+      try {
+        expect(db.query(`SELECT sql FROM sqlite_master WHERE name = 'solves'`).get()?.sql).toMatch(/\bAUTOINCREMENT\b/i)
+        expect(db.query('PRAGMA foreign_key_check').all()).toEqual([])
+        return db.query('SELECT id, k, result FROM solves ORDER BY id').all()
+      } finally {
+        db.close()
+      }
+    }
+    const cache = createSolveCache(path, { maxBytes: 2 * len })
+    expect(cache('fixture', 'seed-entry', fail)).toEqual({ result: value, cacheHit: true })
+    cache.close()
+    const first = readRows()
+    expect(first).toHaveLength(1)
+    expect(Number.isSafeInteger(first[0].id)).toBe(true)
+    expect(first[0].k).toBe(key('seed-entry'))
+    expect(Buffer.from(first[0].result)).toEqual(Buffer.from(payload))
+
+    const reopened = createSolveCache(path, { maxBytes: 2 * len })
+    expect(reopened('fixture', 'seed-entry', fail).cacheHit).toBe(true)
+    reopened.close()
+    expect(readRows()).toEqual(first)
+
+    expect(trimSolveCache(path, 0, { apply: true }).removeRows).toBe(1)
+    const afterTrim = createSolveCache(path, { maxBytes: 2 * len })
+    expect(afterTrim('fixture', 'seed-entry', () => value).cacheHit).toBe(false)
+    afterTrim.close()
+    const recreated = readRows()
+    expect(recreated).toHaveLength(1)
+    expect(recreated[0].k).toBe(key('seed-entry'))
+    expect(recreated[0].id).toBeGreaterThan(first[0].id)
+  }))
+
 test('oversized solve remains available without evicting; cap counts compressed payload', () =>
   localDb((path, createSolveCache) => {
     const compressible = 'x'.repeat(1600)
@@ -195,6 +232,7 @@ test('manual dry run is read-only; apply preserves the newest prefix, training, 
     for (const cfg of [middle, highest]) expect(cache('fixture', cfg, fail).cacheHit).toBe(true)
     expect(() => cache('fixture', lowest, fail)).toThrow('cache miss')
     cache.close()
+    const migratedBytes = statSync(path).size
     expect(trimSolveCache(path, 2 * len, { apply: true }).removeRows).toBe(0)
     expect(trimSolveCache(path, 0, { apply: true })).toMatchObject({
       removeRows: 2,
@@ -202,7 +240,7 @@ test('manual dry run is read-only; apply preserves the newest prefix, training, 
       retainedBytes: 0,
     })
     expect(readSolveCacheStats(path).rows).toBe(0)
-    expect(statSync(path).size).toBe(baseline.length)
+    expect(statSync(path).size).toBe(migratedBytes)
     const closed = new Database(path, { readonly: true })
     try {
       expect(closed.query('SELECT x FROM training').get()).toEqual({ x: 'fixture' })
