@@ -31,6 +31,28 @@ oracle::Json solve(const std::string& data, const std::string& trace) {
         throw std::runtime_error(gto_last_error());
     return oracle::Reader(gto_output_data()).parse();
 }
+
+void check_sampled_preflop_responses() {
+    const std::string opening =
+        "river-gto-v2 mode cash 100 100 variant nlhe utility chip_ev "
+        "limits 1 1 32 0 8 25000 algorithm cfr_plus state 0 1 1 100 100 100 0 0 1 0 "
+        "straddle -1 0 rake 0 board 0 deck 0 seats 2 "
+        "seat 9950 50 50 0 0 -1 1 hand 1 Ah Ad seat 9900 100 100 0 0 -1 1 hand 1 Ks Kh "
+        "street_tree 0 max_raises 3 bets 0 oop_bets 0 ip_bets 0 raises 1 2 to 738 allin oop_raises 0 ip_raises 0 "
+        "street_tree 1 max_raises 0 bets 0 oop_bets 0 ip_bets 0 raises 0 oop_raises 0 ip_raises 0 "
+        "street_tree 2 max_raises 0 bets 0 oop_bets 0 ip_bets 0 raises 0 oop_raises 0 ip_raises 0 "
+        "street_tree 3 max_raises 0 bets 0 oop_bets 0 ip_bets 0 raises 0 oop_raises 0 ip_raises 0 "
+        "locks 0 preflop_sizes 2 preflop_size - 1 to 250 preflop_size 0=raise:250/1=raise:738 0";
+    const auto out = solve(opening, "0 0 1 50 100 0 0 0 0 sampled_study");
+    expect(out.at("algorithm").text() == "mccfr", "expected sampled Study preflop solver");
+    const auto& actions = out.at("rows").array().at(0).at("actions").array();
+    expect(actions.size() == 2 && actions[0].text() == "fold" && actions[1].text() == "raise:250",
+           "preflop opening override did not select 2.5 BB");
+    // Root, a fold leaf, and its raise child. That child has two fold/call leaves and
+    // two 3-bet children, each with two fold/call leaves. The exact-history override
+    // disables the otherwise legal 4-bet after 7.38 BB, so neither 3-bet can be reraised.
+    expect(out.at("nodes").integer() == 11, "sampled preflop tree lost the 3-bet menu or the 4-bet override");
+}
 }
 
 int main() {
@@ -111,7 +133,9 @@ int main() {
         expect(gto_solve_full_tree(budget_model.data(), budget_model.size(), target_trace.data(), target_trace.size()) != 0 &&
                std::string(gto_last_error()).find("64-bit") != std::string::npos,
                "browser must reject work above UINT64_MAX");
-        std::cout << "PASS full-tree ABI fixed-board flip, standard deck, chip units, short-blind price, 64-bit work limits\n";
+        check_sampled_preflop_responses();
+        std::cout << "PASS full-tree ABI fixed-board flip, standard deck, chip units, short-blind price, "
+                     "64-bit work limits, sampled preflop response menus\n";
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
         return 1;

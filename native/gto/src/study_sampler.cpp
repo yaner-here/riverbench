@@ -381,7 +381,7 @@ private:
         nodes[id].menu = legal;
         nodes[id].children.assign(legal.size(), unvisited);
         nodes[id].unexpanded = std::move(board);
-        nodes[id].preflop_path = std::move(path);
+        if (stage == 0) nodes[id].preflop_path = std::move(path);
         return id;
     }
 
@@ -393,13 +393,16 @@ private:
         const auto action = node.menu[action_index];
         act(problem, next, action);
         History path;
-        if (node.street == 0 && next.s.raises_this_street == 0 && !problem.preflop_overrides.empty()) {
+        // Keep the raise in the key so its children cannot match the opening override.
+        if (node.street == 0 && !problem.preflop_overrides.empty()) {
             path = node.preflop_path;
             path.emplace_back(PlayedAction{node.actor, action});
         }
         index = add_node(std::move(next), std::move(path), node.depth + 1);
-        if (std::none_of(node.children.begin(), node.children.end(), [](auto i) { return i == unvisited; }))
+        if (std::none_of(node.children.begin(), node.children.end(), [](auto i) { return i == unvisited; })) {
             node.unexpanded.reset();
+            node.preflop_path = History{};
+        }
         return index;
     }
 
