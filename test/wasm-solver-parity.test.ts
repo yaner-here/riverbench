@@ -141,7 +141,8 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
       ['F-F-F-R2.5-C-C', ['BB', 'BTN']],
       ['F-C-C-R2.5-C-F-C-C', ['HJ', 'CO', 'BTN']],
     ] as const) {
-      const plan = prepareFullTreePlan({ ...query, preflopActions }, 'cfr_plus', 5, null)
+      const uniform = Object.fromEntries(['SB', ...opponents].map(seat => [seat, '*']))
+      const plan = prepareFullTreePlan({ ...query, preflopActions }, 'cfr_plus', 5, null, uniform)
       expect(plan.actorPos).toBe('SB')
       for (const opponent of opponents) expect(plan.combinationsBySeat[opponent]).toBe(1176)
       const result = solveFullTree(plan, wasm)
@@ -167,7 +168,7 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
   test('full-tree WASM prices the risk of a preflop squeeze and resqueeze in a five-way pot', () => {
     const plan = prepareFullTreePlan({
       gametype: 'Cash6mGeneral_6mNL25R25', depth: '30', preflopActions: 'F-C-R2.5-C-C-C', historySpot: 6,
-    }, 'dcfr')
+    }, 'dcfr', undefined, null, { HJ: '*' })
     const result = solveFullTree(plan, getGtoWasmSync())
     const weakHand = result.rows.find(({ information_set, reach }) => {
       const [a, b] = information_set.split('|')[0]!.split(',').map((id) => nativeCardToJs(Number(id)))
@@ -222,7 +223,7 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
     test(`full-tree WASM solves every legal preflop hand class for ${actor} after ${preflopActions}`, () => {
       const plan = prepareFullTreePlan({
         gametype: 'Cash6mGeneral_6mNL25R25', depth: '30', preflopActions, historySpot: 6,
-      }, 'dcfr', 4)
+      }, 'dcfr', 4, null, { [actor]: '*' })
       const legalClasses = new Set(parseRange('*').map(({ a, b }) => handClass(a, b)))
       expect(plan.actorPos).toBe(actor)
       expect(plan.actorRangeClasses).toBe(169)
@@ -251,7 +252,7 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
         preflopActions: 'F-C-C-R2.5-C-F-C-C', board,
         flopActions: board.length >= 8 ? 'X-X-X-X' : '',
         turnActions: board.length === 10 ? 'X-X-X-X' : '',
-      }, 'dcfr', 4)
+      }, 'dcfr', 4, null, { SB: '*' })
       const legalClasses = new Set(parseRange('*', cards(board)).map(({ a, b }) => handClass(a, b)))
       expect(plan.actorPos).toBe('SB')
       expect(legalClasses.size).toBe(expectedClasses)

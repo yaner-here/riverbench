@@ -1,4 +1,4 @@
-import { chanceOfAction, postflopObservation, strengthPercentiles, type Observation } from '../../data/public/study-range-conditioning.ts'
+import { chanceOfAction, holdemPercentiles, postflopObservation, strengthPercentiles, type Observation } from '../../data/public/study-range-conditioning.ts'
 import type { StudySeatRanges } from '../../data/public/full-tree.ts'
 import { cards, cardText, deck, parseRange, score } from '../../data/public/poker.js'
 import type { HandProgressionState } from '../../data/public/hand-progression.ts'
@@ -70,9 +70,9 @@ export function manualStudyHands(
   const blocked = cards(originalBoard) as number[]
   const holeCount = profile.variant === 'plo5' ? 5 : profile.variant === 'plo4' ? 4 : 2
   const result = new Map<string, Hand[]>()
-  const toCanonical = (card: number) => cardText(canonicalSuitToOriginal
+  const toCanonical = (card: number) => canonicalSuitToOriginal
     ? (card & ~3) + canonicalSuitToOriginal.indexOf(card % 4)
-    : card)
+    : card
   for (const [pos, inputRange] of Object.entries(input)) {
     const range = inputRange.trim()
     if (!range) continue
@@ -96,7 +96,12 @@ export function manualStudyHands(
         throw new StudySeatRangeError('没有权重大于零且未被公共牌阻挡的组合。',
           'No combinations have positive weight and avoid the board cards.')
       }
-      result.set(pos, holdings.map((holding) => ({ cards: holding.cards.map(toCanonical), weight: holding.weight })))
+      const canonical = holdings.map(holding => ({
+        cards: holding.cards.map(toCanonical).sort((a, b) => a - b), weight: holding.weight,
+      }))
+      // Sampling indices must refer to the same holding after a global suit swap.
+      if (holeCount === 2) canonical.sort((a, b) => a.cards[0]! - b.cards[0]! || a.cards[1]! - b.cards[1]!)
+      result.set(pos, canonical.map(holding => ({ cards: holding.cards.map(cardText), weight: holding.weight })))
     } catch (error) {
       const zh = error instanceof Error ? error.message : '范围格式无效。'
       const en = error instanceof StudySeatRangeError ? error.en : holeCount === 2
@@ -146,7 +151,7 @@ function sampledOmahaHoles(holeCount: number, seed: number) {
  * separately from the native continuation solve and its sampling evidence.
  */
 export function studyRanges(profile: ProfileSpec, state: HandProgressionState, publicBoard: readonly string[],
-  overrides: ReadonlyMap<string, Hand[]> = new Map(),
+  overrides: ReadonlyMap<string, Hand[]> = new Map(), manual = new Set(overrides.keys()),
 ) {
   const board = cards(publicBoard.join('')) as number[]
   const forcedCardsBySeat = [...overrides].map(([pos, hands]) => [pos, hands[0]?.cards.filter((card) =>
@@ -190,7 +195,9 @@ export function studyRanges(profile: ProfileSpec, state: HandProgressionState, p
       const key = known.join(',')
       const cached = cache.get(key)
       if (cached) return cached
-      const values = strengthPercentiles(candidates, known, madeStrength)
+      const ranks = holdem && holdemPercentiles(known)
+      const values = ranks ? new Map(candidates.map(hand => [hand, ranks.get(hand[0]! * 52 + hand[1]!) ?? 0]))
+        : strengthPercentiles(candidates, known, madeStrength)
       cache.set(key, values)
       return values
     })
@@ -207,6 +214,6 @@ export function studyRanges(profile: ProfileSpec, state: HandProgressionState, p
   })
   return {
     hands,
-    conditionedActions: [...observations].reduce((sum, [pos, actions]) => sum + (overrides.has(pos) ? 0 : actions.length), 0),
+    conditionedActions: [...observations].reduce((sum, [pos, actions]) => sum + (manual.has(pos) ? 0 : actions.length), 0),
   }
 }

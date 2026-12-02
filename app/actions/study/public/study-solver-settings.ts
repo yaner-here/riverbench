@@ -86,9 +86,9 @@ type StudyLiveMethod =
 
 export function studyLiveMethod(
   { algorithm }: StudySolverSettings[StudyStreet],
-  { canSample, canSolveHeadsUp }: { canSample: boolean; canSolveHeadsUp: boolean },
+  { canSample, canSolveHeadsUp, requiresTableUtility }: { canSample: boolean; canSolveHeadsUp: boolean; requiresTableUtility?: boolean },
 ): StudyLiveMethod {
-  const sampled = fullTreeAlgorithm(algorithm)
+  const sampled = fullTreeAlgorithm(algorithm) ?? (requiresTableUtility ? algorithm === 'dcfr' ? 'dcfr' : 'cfr_plus' : undefined)
   if (sampled) return canSample ? { kind: 'sampled', algorithm: sampled } : { kind: 'unavailable', reason: 'missingLine' }
   return canSolveHeadsUp ? { kind: 'heads-up' } : { kind: 'unavailable', reason: 'headsUpSolverOnly' }
 }

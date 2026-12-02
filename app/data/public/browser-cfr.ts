@@ -1,5 +1,5 @@
 import type { ComboItem, GtoBlockerImpact, GtoBreakdownBucket, MatrixCell, SpotAction } from './gto-library-types.ts'
-import { DEFAULT_HOLDEM_BET_PCTS } from './hand-progression.ts'
+import { DEFAULT_HOLDEM_BET_PCTS, type headsUpBettingNode } from './hand-progression.ts'
 import { cardText, cards, grid, handClass, parseRange } from './poker.js'
 import { classifyPostflopCombo } from './postflop-hand-category.ts'
 import {
@@ -60,6 +60,7 @@ export interface BrowserSolveRequest {
   numOpponents?: number
   displayPotBb?: number
   displayStackBb?: number
+  bettingNode?: ReturnType<typeof headsUpBettingNode>
   facingBetBb?: number
   canRaise?: boolean
   customActions?: SpotAction[]
@@ -471,34 +472,38 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
           ? 'turn'
           : 'river'
 
-  const pot = Math.max(0.5, Number(req.pot) || 6)
-  const stack = Math.max(1, Number(req.stack) || 97)
   const actor = req.actor ?? 'OOP'
+  const node = req.bettingNode
+  const hero = node?.seats[actor === 'OOP' ? 0 : 1]
+  const stack = hero ? (hero.behind + hero.street) / 1000 : Math.max(1, Number(req.stack) || 97)
   const numOpponents = Math.max(1, Math.min(8, Math.trunc(req.numOpponents ?? 1)))
   if (numOpponents !== 1) throw new Error('双人求解需要两个仍在池中的座位。')
-  const facing = Math.max(0, Number(req.facingBetBb ?? 0))
+  const facing = node && hero ? Math.min(hero.behind, node.price - hero.street) / 1000 : Math.max(0, Number(req.facingBetBb ?? 0))
+  const price = node ? node.price / 1000 : facing
+  const pot = node ? (node.deadPot + node.seats.reduce((sum, s) => sum + s.committed, 0)) / 1000 - facing : Math.max(0.5, Number(req.pot) || 6)
   const sizeUnit = req.sizeUnit ?? 'pot_pct'
 
   const defaultBets = potLimit ? [50, 100] : DEFAULT_HOLDEM_BET_PCTS
   const rawBetSizes = (req.betSizes?.length ? req.betSizes : defaultBets).slice(0, 4)
   const rawRaiseSizes = (req.raiseSizes?.length ? req.raiseSizes : rawBetSizes).slice(0, 2)
-  const minRaiseBb = facing * 2
+  const minRaiseBb = node ? price + node.increment / 1000 : facing * 2
   const maxBetTarget = potLimit ? Math.min(stack, pot) : stack
-  const maxRaiseTarget = potLimit ? Math.min(stack, pot + 3 * facing) : stack
+  const maxRaiseTarget = potLimit ? Math.min(stack, price + pot + 2 * facing) : stack
   const callOrFoldOnly = facing > 0 && req.canRaise === false
   const useCompactExact = req.precisionMode === 'exact' && numOpponents === 1 &&
     (boardCards.length === 4 || boardCards.length === 5 || (boardCards.length === 3 && req.compactAlgorithm !== undefined))
-  const exactMinTarget = facing > 0 ? facing + Math.max(1, facing) : 1
+  const exactMinTarget = facing === 0 ? 1 : node ? minRaiseBb : facing + Math.max(1, facing)
 
   const actions: SpotAction[] =
     facing > 0
       ? [
           { code: 'F', label: 'Fold', sizeBb: null, kind: 'fold', totalFreq: 0, combosCount: 0 },
           { code: 'C', label: 'Call', sizeBb: null, kind: 'call', totalFreq: 0, combosCount: 0 },
-          ...(!callOrFoldOnly && maxRaiseTarget > facing + 0.05
-            ? rawRaiseSizes.map((s) => {
-                const rawBb = sizeUnit === 'bb' ? s : Number(((pot + facing * 2) * (s / 100)).toFixed(1))
-                const bb = Number(Math.min(maxRaiseTarget, Math.max(minRaiseBb, rawBb)).toFixed(1))
+          ...(!callOrFoldOnly && maxRaiseTarget > price
+            ? (node ? [0, ...rawRaiseSizes] : rawRaiseSizes).map((s) => {
+                const fraction = (pot + facing * 2) * (s / 100)
+                const rawBb = sizeUnit === 'bb' ? s : node ? price + fraction : Number(fraction.toFixed(1))
+                const bb = Number(Math.min(maxRaiseTarget, Math.max(minRaiseBb, rawBb)).toFixed(node ? 2 : 1))
                 const isAllin = bb >= stack
                 return {
                   code: isAllin ? 'RAI' : `R${bb}`,
@@ -515,7 +520,7 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
           { code: 'X', label: 'Check', sizeBb: null, kind: 'check', totalFreq: 0, combosCount: 0 },
           ...rawBetSizes.map((s) => {
             const rawBb = sizeUnit === 'bb' ? s : Number((pot * (s / 100)).toFixed(1))
-            const bb = Number(Math.min(maxBetTarget, Math.max(0.5, rawBb)).toFixed(1))
+            const bb = Number(Math.min(maxBetTarget, Math.max(node ? 1 : 0.5, rawBb)).toFixed(node ? 2 : 1))
             const isAllin = bb >= stack
             return {
               code: isAllin ? 'RAI' : `B${Math.round(s)}`,
@@ -536,11 +541,11 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
   for (const a of sourceActions) {
     const clampedSize =
       a.sizeBb != null
-        ? Number(Math.min(facing > 0 ? maxRaiseTarget : maxBetTarget, a.sizeBb).toFixed(1))
+        ? Number(Math.min(facing > 0 ? maxRaiseTarget : maxBetTarget, a.sizeBb).toFixed(node ? 2 : 1))
         : null
     const isAllinAction = a.kind === 'allin' || (clampedSize != null && clampedSize >= stack)
     const isAggressive = a.kind === 'bet' || a.kind === 'raise' || a.kind === 'allin'
-    if (useCompactExact && isAggressive && clampedSize != null && clampedSize < exactMinTarget && !isAllinAction) continue
+    if ((node || useCompactExact) && isAggressive && clampedSize != null && clampedSize < exactMinTarget && clampedSize !== stack) continue
     if (isAllinAction && hasAllin) continue
     if (clampedSize != null && !isAllinAction && seenSizes.has(clampedSize)) continue
     if (!seenCodes.has(a.code)) {
@@ -802,6 +807,15 @@ function buildCompactModelFromContext(ctx: PreparedWasmContext): {
     seatLastActed[0] = 0
   }
 
+  const node = ctx.req.bettingNode
+  node?.seats.forEach((seat, index) => {
+    seatStacks[index] = seat.behind
+    seatCommitted[index] = seat.committed
+    seatStreet[index] = seat.street
+    seatLastActed[index] = seat.lastActed
+  })
+  const price = node?.price ?? fChips
+  const aggressionCount = node?.raises ?? (fChips > 0 ? 1 : 0)
   const nativeIdentity = (holes: readonly number[]) =>
     holes
       .map(jsCardToNative)
@@ -834,7 +848,7 @@ function buildCompactModelFromContext(ctx: PreparedWasmContext): {
     } else if (st === streetIdx) {
       if (fChips > 0) {
         streetLines.push(
-          `street_tree ${st} max_raises 2 ${formatOptSizes('bets', [fChips])} oop_bets 0 ip_bets 0 ${formatOptSizes('raises', aggTargetsChips)} oop_raises 0 ip_raises 0`,
+          `street_tree ${st} max_raises ${aggressionCount + 1} ${formatOptSizes('bets', [price])} oop_bets 0 ip_bets 0 ${formatOptSizes('raises', aggTargetsChips)} oop_raises 0 ip_raises 0`,
         )
       } else {
         streetLines.push(
@@ -877,7 +891,7 @@ function buildCompactModelFromContext(ctx: PreparedWasmContext): {
     'utility chip_ev',
     `limits ${iters} 1 250000 0 512 200000`,
     `algorithm ${ctx.useCompactExact ? ctx.req.compactAlgorithm ?? 'dcfr' : 'cfr_plus'}`,
-    `state ${heroSeat} 0 0 ${S} ${fChips} ${Math.max(S, fChips)} 0 1 1 ${fChips > 0 ? 1 : 0}`,
+    `state ${heroSeat} 0 0 ${S} ${price} ${node?.increment ?? Math.max(S, fChips)} ${node?.deadPot ?? 0} 1 1 ${aggressionCount}`,
     'straddle -1 0',
     rake ? `rake 1 ${rake.fraction} ${Math.round(rake.capBb * S)} ${rake.noFlopNoDrop ? 1 : 0}` : 'rake 0',
     `board ${ctx.boardCards.length}${boardTokens ? ` ${boardTokens}` : ''}`,
@@ -887,7 +901,7 @@ function buildCompactModelFromContext(ctx: PreparedWasmContext): {
 
   for (let s = 0; s < 2; s++) {
     const r = seatRanges[s]!
-    lines.push(`seat ${seatStacks[s]} ${seatCommitted[s]} ${seatStreet[s]} 0 0 ${seatLastActed[s]} ${r.length}`)
+    lines.push(`seat ${seatStacks[s]} ${seatCommitted[s]} ${seatStreet[s]} ${node?.seats[s]?.dead ?? 0} 0 ${seatLastActed[s]} ${r.length}`)
     for (const item of r) {
       lines.push(`hand ${item.w * item.scale} ${item.holes.map(cardText).join(' ')}`)
     }
@@ -908,7 +922,7 @@ function buildCompactModelFromContext(ctx: PreparedWasmContext): {
     rootHistory,
     scale: S,
     heroSeat,
-    heroPriorChips: halfPotChips,
+    heroPriorChips: seatCommitted[heroSeat]!,
     nativeIdToHeroIdx,
     nativeIdToVilIdx,
   }
@@ -936,7 +950,7 @@ function assembleFromCompactOutput(
       if (actStr === 'call') return { code: 'C', label: 'Call', sizeBb: null, kind: 'call', totalFreq: 0, combosCount: 0 }
       if (actStr === 'check') return { code: 'X', label: 'Check', sizeBb: null, kind: 'check', totalFreq: 0, combosCount: 0 }
       const targetChips = Number(actStr.split(':')[1] ?? 0)
-      const bb = Number((targetChips / scale).toFixed(1))
+      const bb = Number((targetChips / scale).toFixed(2))
       const isAllin = bb >= ctx.stack - 0.05
       const isRaise = ctx.facing > 0
       const pct = Math.round((bb / Math.max(0.5, ctx.pot)) * 100)

@@ -1,7 +1,7 @@
 import { conditionStudyHoldemRange } from '../../../data/public/study-range-conditioning.ts'
 import { on, type Handle } from 'remix/component'
-import { cash6Max100BbChart } from '../../../data/public/cash-6max-100bb-reference.ts'
-import { analyzePreflopActions, derivePreflopRangeForSeat, type HandProgressionState, type PreflopActionAnalysis } from '../../../data/public/hand-progression.ts'
+import { defaultStudyHoldemRange, type StudyRangeContext } from '../../../data/public/study-holdem-ranges.ts'
+import { type HandProgressionState } from '../../../data/public/hand-progression.ts'
 import type { StudySeatRanges } from '../../../data/public/full-tree.ts'
 import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
 import { studyCopy } from './study-copy.ts'
@@ -11,51 +11,6 @@ import { StudyRangeThumbnail, studyRangeBoardSizes, type ResolveStudyRangeWeight
 
 export type StudyRangesByStreet = Record<StudyStreet, Record<string, string>>
 export type RangeSelection = { street: StudyStreet; seat: string }
-type StudyRangeContext = { gametype: string; depth: string | number }
-
-const earlyOpeningRange = '77+,ATs+,A5s,A4s,KTs+,QTs+,JTs,T9s,98s,AJo+,KQo'
-const openingRanges: Readonly<Record<string, string>> = {
-  MP: '66+,A9s+,A5s,A4s,KTs+,QTs+,JTs,T9s,98s,87s,ATo+,KQo',
-  LJ: '55+,A8s+,A5s,A4s,K9s+,Q9s+,J9s+,T9s,98s,87s,76s,ATo+,KJo+,QJo',
-  HJ: '44+,A7s+,A5s,A4s,K9s+,Q9s+,J9s+,T8s+,98s,87s,76s,65s,A9o+,KJo+,QJo',
-  CO: '22+,A2s+,K7s+,Q8s+,J8s+,T8s+,97s,98s,87s,76s,65s,54s,A8o+,KTo+,QTo+,JTo',
-  BTN: '22+,A2s+,K2s+,Q5s+,J7s+,T7s+,97s,98s,86s,87s,75s,76s,65s,54s,A2o+,K9o+,Q9o+,J9o+,T9o',
-  SB: '22+,A2s+,K4s+,Q7s+,J8s+,T8s+,97s,98s,87s,76s,65s,54s,A5o+,K9o+,QTo+,JTo',
-}
-
-function referenceStudyRange(preflop: PreflopActionAnalysis, seat: string, { gametype, depth }: StudyRangeContext): string | undefined {
-  if (preflop.seats.length !== 6 || Number(depth) !== 100 || !/^Cash6m/i.test(gametype) || /ante|straddle/i.test(gametype) ||
-    preflop.raisesCount > 1) return
-  const opener = preflop.steps.find(({ kind }) => kind === 'raise' || kind === 'allin')
-  if (opener?.kind === 'allin' || preflop.steps.some(({ kind, index }) => kind === 'call' && (!opener || index < opener.index))) return
-  if (seat === 'BB') {
-    const defense = cash6Max100BbChart(opener?.pos ?? 'BTN')?.bbDefense
-    return preflop.steps.some(({ pos, kind }) => pos === 'BB' && kind === 'call') ? defense?.callRange : defense?.range
-  }
-  if (!opener || opener.pos === seat) return cash6Max100BbChart(seat)?.open.range
-}
-
-function defaultStudyHoldemRange(preflop: PreflopActionAnalysis, seat: string, context: StudyRangeContext): string {
-  const reference = referenceStudyRange(preflop, seat, context)
-  if (reference) return reference
-  // A pending defender has not taken the call yet. Use their range at
-  // the last action they actually took, including traps in a limping range.
-  const raise = preflop.steps.findLast(step => step.kind === 'raise' || step.kind === 'allin')
-  if (raise && !preflop.closed && !preflop.steps.slice(raise.index).some(step => step.pos === seat)) {
-    const last = preflop.steps.findLast(step => step.pos === seat)
-    if (!last) return '*'
-    const prefix = analyzePreflopActions(preflop.tokens.slice(0, last.index + 1).join('-'),
-      preflop.seats.length, Number(context.depth), context.gametype)
-    return prefix.raisesCount === 0 ? `JJ+:0.1,AKs:0.1,AKo:0.1,${derivePreflopRangeForSeat(prefix, seat)}`
-      : derivePreflopRangeForSeat(prefix, seat)
-  }
-  if (preflop.steps.some((step) => step.pos === seat)) return derivePreflopRangeForSeat(preflop, seat)
-  if (preflop.raisesCount > 0 || preflop.steps.some(({ kind }) => kind === 'call') || seat === 'BB') {
-    return `JJ+,AJs+,AQo+,${derivePreflopRangeForSeat(preflop, seat)}`
-  }
-  return openingRanges[seat] ?? earlyOpeningRange
-}
-
 export function studyHoldemRange(
   state: HandProgressionState, ranges: StudyRangesByStreet, street: StudyStreet, seat: string, context: StudyRangeContext,
 ): string {

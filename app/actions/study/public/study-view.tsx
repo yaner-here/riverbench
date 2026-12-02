@@ -45,7 +45,7 @@ import {
   parseBoardCards,
   pickRandomFlopBoard,
   pickRandomNextBoardCard,
-  simulateHandProgression,
+  headsUpBettingNode, simulateHandProgression,
   streetStatusFromProgression,
   type HandProgressionState,
 } from '../../../data/public/hand-progression.ts'
@@ -128,6 +128,7 @@ function holdemStudyMethod(
 ) {
   const replayable = progression.preflop.readyForFlop
   return studyLiveMethod(settings, {
+    requiresTableUtility: /pko/i.test(progression.gametype),
     canSample: street === 'preflop' || replayable,
     canSolveHeadsUp: street !== 'preflop' && (progression.currentActivePositions.length === 2 || (!custom && !replayable)),
   })
@@ -509,7 +510,7 @@ export const StudyPage = clientEntry(
         const solved = await solveStudyFullTree(preview, algorithm, budget, signal, onProgress, locks, seatRanges,
           ({ model, trace, ...workerInput }, wasm) => {
             runs.push({ phase: 'solve', seatRanges, workerInput, wasm })
-          })
+          }, Object.fromEntries(Object.entries(customSeatRanges[preview.street]).filter(([pos]) => pos in seatRanges)))
         signal.throwIfAborted()
         appliedSeatRanges.set(solved, seatRanges)
         if (locks?.length) fullTreeLockSource = solved
@@ -542,7 +543,7 @@ export const StudyPage = clientEntry(
       if (street === 'preflop') return loadSpotSolution()
       const rangeSettings = solverSettings[street]
       const method = postflopBrowserMethod(rangeSettings.algorithm)
-      if (!method) {
+      if (!method || /pko/i.test(gametype)) {
         if (req.board === board) return loadSpotSolution()
         statusMessage = studyCopy(locale()).solveStatus.missingLine
         void handle.update()
@@ -590,6 +591,8 @@ export const StudyPage = clientEntry(
         displayPotBb: meta?.displayPotBb,
         displayStackBb: meta?.displayStackBb,
         facingBetBb,
+        bettingNode: matchesNodeActor && progression.actorPos === actorSeat && progression.villainPos === villainSeat &&
+          facingBetBb === postflop.facingBetBb ? headsUpBettingNode(progression) : undefined,
         canRaise: matchesNodeActor && facingBetBb > 0 && facingBetBb === postflop.facingBetBb
           ? postflop.canRaise
           : undefined,
@@ -1303,7 +1306,7 @@ export const StudyPage = clientEntry(
         preflopActions,
         board: nextCards.length >= 3 ? nextBoard : '',
       })
-      const flopSeats = baseProg.flopStartSeats
+      const flopSeats = baseProg.flop
 
       if (nextCards.length === 0) {
         preflopActions = ''
@@ -1339,7 +1342,7 @@ export const StudyPage = clientEntry(
           if (prevCards.length !== 4 || prevBoard !== nextBoard) {
             turnActions = ''
           } else {
-            turnActions = analyzeStreetActions(turnActions, afterFlopProg.flop.activePositions).normalized
+            turnActions = analyzeStreetActions(turnActions, afterFlopProg.turn).normalized
           }
         }
         riverActions = ''
@@ -1364,7 +1367,7 @@ export const StudyPage = clientEntry(
             flopActions,
             board: nextBoard,
           })
-          turnActions = ensureClosedNonFoldStreet('', afterFlopProg.flop.activePositions, 'B75')
+          turnActions = ensureClosedNonFoldStreet('', afterFlopProg.turn, 'B75')
           riverActions = ''
         } else {
           flopActions = ensureClosedNonFoldStreet(flopActions, flopSeats, 'B33')
@@ -1376,7 +1379,7 @@ export const StudyPage = clientEntry(
             flopActions,
             board: nextBoard,
           })
-          const turnSeats = afterFlopProg.flop.activePositions
+          const turnSeats = afterFlopProg.turn
           const prevTurnCard = prevCards[3]?.code ?? ''
           const nextTurnCard = nextCards[3]?.code ?? ''
           if (prevTurnCard !== nextTurnCard) {
@@ -1396,7 +1399,7 @@ export const StudyPage = clientEntry(
           if (prevCards.length !== 5 || prevBoard !== nextBoard) {
             riverActions = ''
           } else {
-            riverActions = analyzeStreetActions(riverActions, afterTurnProg.turn.activePositions).normalized
+            riverActions = analyzeStreetActions(riverActions, afterTurnProg.river).normalized
           }
         }
         const riverProg = simulateHandProgression({
@@ -1488,12 +1491,12 @@ export const StudyPage = clientEntry(
         board: currentBoardStr,
       })
       if (currentCards.length === 3) {
-        flopActions = ensureClosedNonFoldStreet(flopActions, beforeProg.flopStartSeats)
+        flopActions = ensureClosedNonFoldStreet(flopActions, beforeProg.flop)
         turnActions = ''
         riverActions = ''
-        historySpot = analyzeStreetActions(flopActions, beforeProg.flopStartSeats).tokens.length
+        historySpot = analyzeStreetActions(flopActions, beforeProg.flop).tokens.length
       } else {
-        flopActions = ensureClosedNonFoldStreet(flopActions, beforeProg.flopStartSeats, 'B33')
+        flopActions = ensureClosedNonFoldStreet(flopActions, beforeProg.flop, 'B33')
         const midProg = simulateHandProgression({
           gametype,
           depth: depthNum,
@@ -1502,11 +1505,11 @@ export const StudyPage = clientEntry(
           flopActions,
           board: nextBoard,
         })
-        turnActions = ensureClosedNonFoldStreet(turnActions, midProg.flop.activePositions)
+        turnActions = ensureClosedNonFoldStreet(turnActions, midProg.turn)
         riverActions = ''
         historySpot =
           midProg.flop.tokens.length +
-          analyzeStreetActions(turnActions, midProg.flop.activePositions).tokens.length
+          analyzeStreetActions(turnActions, midProg.turn).tokens.length
       }
       board = nextBoard
       const nextProg = simulateHandProgression({
@@ -2217,7 +2220,7 @@ export const StudyPage = clientEntry(
       const onSelectFlopAction = (opt: RailStepOption, step: RailStep) => {
         const nextAnalysis = analyzeStreetActions(
           opt.picked ? step.flopActions : opt.nextActions,
-          handProg.flop.seats,
+          handProg.flop,
         )
         flopActions = nextAnalysis.normalized
         turnActions = ''
@@ -2230,7 +2233,7 @@ export const StudyPage = clientEntry(
       const onSelectTurnAction = (opt: RailStepOption, step: RailStep) => {
         const nextAnalysis = analyzeStreetActions(
           opt.picked ? step.turnActions : opt.nextActions,
-          handProg.turn.seats,
+          handProg.turn,
         )
         turnActions = nextAnalysis.normalized
         riverActions = ''
@@ -2243,7 +2246,7 @@ export const StudyPage = clientEntry(
       const onSelectRiverAction = (opt: RailStepOption, step: RailStep) => {
         const nextAnalysis = analyzeStreetActions(
           opt.picked ? step.riverActions : opt.nextActions,
-          handProg.river.seats,
+          handProg.river,
         )
         riverActions = nextAnalysis.normalized
         const baseOffset = handProg.flop.tokens.length + handProg.turn.tokens.length

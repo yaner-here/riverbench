@@ -87,6 +87,9 @@ export interface PostflopStreetSimulation {
   startPotBb: number
   potBb: number
   highestBet: number
+  potLimit: boolean
+  lastFullRaise: number
+  lastActed: Record<string, number | undefined>
   hasAggression: boolean
   lastAggressorPos: string | null
   actorPos: string | null
@@ -99,6 +102,7 @@ export interface PostflopStreetSimulation {
 }
 
 export interface HandProgressionState {
+  gametype: string
   board: string
   preflop: PreflopActionAnalysis
   isMultiwayPreflop: boolean
@@ -237,7 +241,7 @@ export function simulatePostflopStreet(
   let lastAggressorPos: string | null = null
 
   if (n <= 1) {
-    const remainingBySeat = Object.fromEntries(seats.map((p) => [p, Number(startStack(p).toFixed(1))]))
+    const remainingBySeat = Object.fromEntries(seats.map((p) => [p, Number(startStack(p).toFixed(2))]))
     return {
       seats,
       tokens: [],
@@ -250,11 +254,13 @@ export function simulatePostflopStreet(
       startPotBb,
       potBb: Number(potBb.toFixed(2)),
       highestBet: 0,
+      lastActed, lastFullRaise, potLimit,
       hasAggression: false,
       lastAggressorPos: null,
       actorPos: null,
       activePositions: [...seats],
       closed: true,
+      invalidAction: actionsStr.split('-').find(token => token.trim()),
       reason: 'fold',
       facingBetBb: 0,
       canRaise: false,
@@ -287,9 +293,9 @@ export function simulatePostflopStreet(
     const tok = upper === 'X' || upper === 'F' || upper === 'C' || upper === 'RAI' || upper === 'AI' ? upper : raw
     const kind = classifyPostflopActionKind(tok)
     const prefix = tokens.join('-')
-    const potBeforeBb = Number(potBb.toFixed(1))
+    const potBeforeBb = Number(potBb.toFixed(2))
     const committedBefore = committed[pos] ?? 0
-    const stackBeforeBb = Math.max(0, Number((seatCap - committedBefore).toFixed(1)))
+    const stackBeforeBb = Math.max(0, Number((seatCap - committedBefore).toFixed(2)))
     const toCallBeforeBb = Math.max(0, Number((Math.min(seatCap, highestBet) - committedBefore).toFixed(2)))
     const aggressive = kind === 'bet' || kind === 'raise' || kind === 'allin'
     const minimum = Math.max(1, lastFullRaise)
@@ -299,10 +305,10 @@ export function simulatePostflopStreet(
     const opponentCanAct = seats.some((other) => other !== pos && !folded.has(other) &&
       startStack(other) > (committed[other] ?? 0) + CHIP_EPSILON_BB)
     const valid = aggressive
-      ? /^(?:B\d+(?:\.\d+)?|R\d+(?:\.\d{1,2})?|RAI|AI)$/i.test(tok) && opponentCanAct &&
+      ? (kind !== 'bet' || (highestBet === 0 && Number(tok.slice(1)) > 0)) && /^(?:B\d+(?:\.\d+)?|R\d+(?:\.\d{1,2})?|RAI|AI)$/i.test(tok) && opponentCanAct &&
         canIncreasePrice(lastActed[pos], highestBet, minimum) &&
         canRaiseTo(target, seatCap, highestBet, minimum, maxTarget)
-      : upper === 'X' ? toCallBeforeBb <= CHIP_EPSILON_BB : toCallBeforeBb > CHIP_EPSILON_BB
+      : upper === 'X' ? toCallBeforeBb <= CHIP_EPSILON_BB : (upper === 'C' || upper === 'F') && toCallBeforeBb > CHIP_EPSILON_BB
     if (!valid) {
       invalidAction = tok
       break
@@ -346,7 +352,7 @@ export function simulatePostflopStreet(
 
     if (kind !== 'fold') lastActed[pos] = highestBet
     const committedAfterBb = committed[pos] ?? 0
-    const stackAfterBb = Math.max(0, Number((seatCap - committedAfterBb).toFixed(1)))
+    const stackAfterBb = Math.max(0, Number((seatCap - committedAfterBb).toFixed(2)))
     tokens.push(tok)
     steps.push({
       index: steps.length,
@@ -355,7 +361,7 @@ export function simulatePostflopStreet(
       code: tok,
       kind,
       potBeforeBb,
-      potAfterBb: Number(potBb.toFixed(1)),
+      potAfterBb: Number(potBb.toFixed(2)),
       stackBeforeBb,
       stackAfterBb,
       toCallBeforeBb,
@@ -378,6 +384,7 @@ export function simulatePostflopStreet(
     }
   }
 
+  invalidAction ??= rawTokens[tokens.length]
   const activePositions = seats.filter((s) => !folded.has(s))
   const actorPos = closed ? null : seats[pending[0] ?? 0] ?? null
   const actorCommitted = actorPos ? (committed[actorPos] ?? 0) : 0
@@ -403,6 +410,7 @@ export function simulatePostflopStreet(
     startPotBb,
     potBb: Number(potBb.toFixed(2)),
     highestBet: Number(highestBet.toFixed(2)),
+    lastActed, lastFullRaise, potLimit,
     hasAggression,
     lastAggressorPos,
     actorPos,
@@ -415,15 +423,21 @@ export function simulatePostflopStreet(
   }
 }
 
+function replayStreet(actions: string, source: readonly string[] | PostflopStreetSimulation) {
+  if (!('startPotBb' in source)) return simulatePostflopStreet(actions, source)
+  const stacks = Object.fromEntries(source.seats.map(pos => [pos, source.remainingBySeat[pos]! + source.committed[pos]!]))
+  return simulatePostflopStreet(actions, source.seats, source.startPotBb, stacks, source.potLimit)
+}
+
 export function analyzeStreetActions(
   actionsStr: string,
-  playersOrSeats?: number | readonly string[],
+  playersOrSeats?: number | readonly string[] | PostflopStreetSimulation,
 ): StreetActionAnalysis {
   const seats =
     typeof playersOrSeats === 'number'
       ? Array.from({ length: Math.max(2, Math.trunc(playersOrSeats)) }, (_, i) => `P${i}`)
       : playersOrSeats
-  const sim = simulatePostflopStreet(actionsStr, seats)
+  const sim = replayStreet(actionsStr, seats ?? ['OOP', 'IP'])
   return {
     tokens: sim.tokens,
     normalized: sim.normalized,
@@ -435,22 +449,22 @@ export function analyzeStreetActions(
 
 export function ensureClosedNonFoldStreet(
   rawActs: string,
-  streetSeats: readonly string[],
+  streetSeats: readonly string[] | PostflopStreetSimulation,
   defaultBetCode?: string,
 ): string {
-  const seats = streetSeats.length >= 2 ? orderPostflopPositions(streetSeats) : ['OOP', 'IP']
-  const sim = simulatePostflopStreet(rawActs, seats)
+  const sim = replayStreet(rawActs, streetSeats)
+  const seats = sim.seats
   if (sim.closed && sim.reason !== 'fold') return sim.normalized
   if (sim.tokens.length === 0 || sim.reason === 'fold') {
-    if (!defaultBetCode) return Array.from({ length: seats.length }, () => 'X').join('-')
-    if (seats.length === 2) return `X-${defaultBetCode}-C`
-    return [defaultBetCode, ...Array.from({ length: seats.length - 1 }, () => 'C')].join('-')
+    const fallback = !defaultBetCode ? seats.map(() => 'X')
+      : seats.length === 2 ? ['X', defaultBetCode, 'C'] : [defaultBetCode, ...seats.slice(1).map(() => 'C')]
+    return replayStreet(fallback.join('-'), streetSeats).normalized
   }
   const tokens = [...sim.tokens]
   const fillCode = sim.hasAggression ? 'C' : 'X'
   for (let guard = 0; guard < seats.length + 2; guard++) {
     tokens.push(fillCode)
-    const nextSim = simulatePostflopStreet(tokens.join('-'), seats)
+    const nextSim = replayStreet(tokens.join('-'), streetSeats)
     if (nextSim.closed) return nextSim.normalized
   }
   return Array.from({ length: seats.length }, () => 'X').join('-')
@@ -577,7 +591,7 @@ export function analyzePreflopActions(
     const tok = upper === 'X' || upper === 'F' || upper === 'C' || upper === 'RAI' || upper === 'AI' ? upper : raw
     const kind = classifyCodeKind(tok)
     const prefix = tokens.join('-')
-    const stackBeforeBb = Math.max(0, Number((capForSeat(seatIdx) - (committed[pos] ?? 0)).toFixed(1)))
+    const stackBeforeBb = Math.max(0, Number((capForSeat(seatIdx) - (committed[pos] ?? 0)).toFixed(2)))
 
     const seatCap = capForSeat(seatIdx)
     const already = committed[pos] ?? 0
@@ -666,6 +680,7 @@ export function analyzePreflopActions(
     }
   }
 
+  if (!disallowedOpeningLimp) invalidAction ??= rawTokens[tokens.length]
   const activePositions = seats.filter((s) => !folded.has(s))
   const actorPos = closed ? null : seats[pending[0] ?? 0] ?? null
   const villainPos =
@@ -769,6 +784,13 @@ export function simulateHandProgression(params: {
       ? simulatePostflopStreet(params.riverActions ?? '', turn.activePositions, turn.potBb, turn.remainingBySeat, potLimit)
       : simulatePostflopStreet('', turn.activePositions, turn.potBb, turn.remainingBySeat, potLimit)
 
+  for (const [round, action, dealt] of [
+    [flop, params.flopActions, boardCount >= 3],
+    [turn, params.turnActions, boardCount >= 4 && flop.closed && flop.reason !== 'fold'],
+    [river, params.riverActions, boardCount >= 5 && turn.closed && turn.reason !== 'fold' && flop.reason !== 'fold'],
+  ] as const) {
+    if (!dealt && action?.trim()) round.invalidAction ??= action.split('-')[0]
+  }
   const street: HandProgressionState['street'] =
     boardCount < 3
       ? 'preflop'
@@ -794,7 +816,7 @@ export function simulateHandProgression(params: {
     const actorIdx = actor ? preflop.seats.indexOf(actor) : -1
     const actorRemaining = actor ? (preflop.remainingBySeat[actor] ?? depthVal) : depthVal
     return {
-      board: params.board ?? '',
+      gametype: params.gametype, board: params.board ?? '',
       preflop,
       isMultiwayPreflop,
       flopStartSeats,
@@ -808,7 +830,7 @@ export function simulateHandProgression(params: {
       currentActivePositions: preflop.activePositions,
       allFoldedPositions,
       remainingBySeat: Object.fromEntries(
-        preflop.seats.map((s) => [s, Number((preflop.remainingBySeat[s] ?? depthVal).toFixed(1))]),
+        preflop.seats.map((s) => [s, Number((preflop.remainingBySeat[s] ?? depthVal).toFixed(2))]),
       ),
       currentStreetCommittedBySeat: preflop.committed,
       actorPos: actor,
@@ -818,8 +840,8 @@ export function simulateHandProgression(params: {
           ? Math.max(0, Number((preflop.highestBet - (preflop.committed[actor] ?? 0)).toFixed(2)))
           : 0,
       actorStreetStartStackBb: actorIdx >= 0 ? depthVal : depthVal,
-      actorStackBeforeBb: Number(actorRemaining.toFixed(1)),
-      currentEffectiveStackBb: Number(actorRemaining.toFixed(1)),
+      actorStackBeforeBb: Number(actorRemaining.toFixed(2)),
+      currentEffectiveStackBb: Number(actorRemaining.toFixed(2)),
       potType: basePotType,
     }
   }
@@ -830,17 +852,17 @@ export function simulateHandProgression(params: {
   const remainingBySeat: Record<string, number> = {}
   for (const s of preflop.seats) {
     if (activeSim.remainingBySeat[s] !== undefined) {
-      remainingBySeat[s] = Number(activeSim.remainingBySeat[s]!.toFixed(1))
+      remainingBySeat[s] = Number(activeSim.remainingBySeat[s]!.toFixed(2))
     } else if (turn.remainingBySeat[s] !== undefined && boardCount >= 4) {
-      remainingBySeat[s] = Number(turn.remainingBySeat[s]!.toFixed(1))
+      remainingBySeat[s] = Number(turn.remainingBySeat[s]!.toFixed(2))
     } else if (flop.remainingBySeat[s] !== undefined) {
-      remainingBySeat[s] = Number(flop.remainingBySeat[s]!.toFixed(1))
+      remainingBySeat[s] = Number(flop.remainingBySeat[s]!.toFixed(2))
     } else {
-      remainingBySeat[s] = Number((preflop.remainingBySeat[s] ?? depthVal).toFixed(1))
+      remainingBySeat[s] = Number((preflop.remainingBySeat[s] ?? depthVal).toFixed(2))
     }
   }
   for (const [k, v] of Object.entries(activeSim.remainingBySeat)) {
-    if (remainingBySeat[k] === undefined) remainingBySeat[k] = Number(v.toFixed(1))
+    if (remainingBySeat[k] === undefined) remainingBySeat[k] = Number(v.toFixed(2))
   }
 
   const activeList = activeSim.activePositions
@@ -875,7 +897,7 @@ export function simulateHandProgression(params: {
     activeList.length >= 3 ? `${activeList.length}人底池 · ${basePotType}` : basePotType
 
   return {
-    board: params.board ?? '',
+    gametype: params.gametype, board: params.board ?? '',
     preflop,
     isMultiwayPreflop,
     flopStartSeats,
@@ -893,9 +915,9 @@ export function simulateHandProgression(params: {
     actorPos,
     villainPos: primaryVillain,
     facingBetBb: activeSim.facingBetBb,
-    actorStreetStartStackBb: Number(Math.max(0.5, effectiveStreetStart).toFixed(1)),
-    actorStackBeforeBb: Number(Math.max(0, actorNowRemaining).toFixed(1)),
-    currentEffectiveStackBb: Number(Math.max(0, actorNowRemaining).toFixed(1)),
+    actorStreetStartStackBb: Number(Math.max(0, effectiveStreetStart).toFixed(2)),
+    actorStackBeforeBb: Number(Math.max(0, actorNowRemaining).toFixed(2)),
+    currentEffectiveStackBb: Number(Math.max(0, actorNowRemaining).toFixed(2)),
     potType,
   }
 }
@@ -1013,4 +1035,27 @@ function classifyCodeKind(code: string): SpotAction['kind'] {
   if (code === 'X') return 'check'
   if (code.startsWith('RAI') || code === 'AI') return 'allin'
   return 'raise'
+}
+
+// Native compact games use milli-BB. Reconstruct the two remaining seats and
+// keep the contributions of players who folded in the external dead pot.
+export function headsUpBettingNode(state: HandProgressionState) {
+  if (state.street === 'preflop' || !state.preflop.readyForFlop || state.currentActivePositions.length !== 2 || !state.actorPos) return
+  const round = state[state.street]
+  const chips = (bb: number) => Math.round(1000 * bb)
+  const ante = chips(state.preflop.potBb) - Object.values(state.preflop.committed).reduce((sum, bb) => sum + chips(bb), 0)
+  const seats = state.currentActivePositions.map(pos => {
+    const dead = pos === 'BB' ? ante : 0
+    const street = chips(round.committed[pos]!)
+    let committed = dead + chips(state.preflop.committed[pos]!)
+    for (const name of ['flop', 'turn', 'river'] as const) {
+      committed += chips(state[name].committed[pos] ?? 0)
+      if (name === state.street) break
+    }
+    const last = round.lastActed[pos]
+    return { behind: chips(round.remainingBySeat[pos]!), committed, street, dead, lastActed: last === undefined ? -1 : chips(last) }
+  })
+  return { seats, price: chips(round.highestBet), increment: chips(round.lastFullRaise),
+    raises: round.steps.filter(step => ['bet', 'raise', 'allin'].includes(step.kind)).length,
+    deadPot: chips(round.potBb) - seats.reduce((sum, seat) => sum + seat.committed, 0) }
 }

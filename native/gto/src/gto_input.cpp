@@ -75,6 +75,7 @@ History parse_history(std::string s){
     }return h;
 }
 Size size_(const std::string& s){
+    if(s=="minraise")return MinRaise{};
     if(s=="allin")return AllIn{};
     if(s.back()=='%')return PotFraction{real(s.substr(0,s.size()-1))/100};
     return ToChips{number(s)};

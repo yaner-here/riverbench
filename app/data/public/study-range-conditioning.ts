@@ -39,13 +39,43 @@ export function strengthPercentiles(hands: number[][], known: number[], rank: (h
 
 const boardPercentiles = new Map<string, Map<number, number>>()
 
-function holdemPercentiles(board: number[]) {
+export function holdemPercentiles(board: number[]) {
   const key = board.join(',')
   let values = boardPercentiles.get(key)
   if (!values) {
     const holes = parseRange('*', board).map(({ a, b }) => [a, b])
-    const percentiles = strengthPercentiles(holes, board, (hand, known) => score([...hand, ...known]))
-    values = new Map([...percentiles].map(([hand, value]) => [hand[0]! * 52 + hand[1]!, value]))
+    const percentiles = new Map<number[], number>()
+    const accumulate = (known: number[]) => {
+      const sorted = holes.filter(hand => !hand.some(card => known.includes(card)))
+        .map(hand => ({ hand, value: score([...known, ...hand]) })).sort((a, b) => a.value - b.value)
+      const weaker = new Uint16Array(52)
+      for (let i = 0; i < sorted.length;) {
+        let end = i
+        const tied = new Uint16Array(52)
+        while (end < sorted.length && sorted[end]!.value === sorted[i]!.value) {
+          for (const card of sorted[end++]!.hand) tied[card]!++
+        }
+        for (let j = i; j < end; j++) {
+          const hand = sorted[j]!.hand
+          const a = hand[0]!, b = hand[1]!
+          // Remove opponents sharing either hole card. Our own tied holding
+          // appears in both card counts, hence the inclusion-exclusion +1.
+          const wins = i - weaker[a]! - weaker[b]!
+          const ties = end - i - tied[a]! - tied[b]! + 1
+          percentiles.set(hand, (percentiles.get(hand) ?? 0) + 2 * wins + ties)
+        }
+        for (let j = i; j < end; j++) for (const card of sorted[j]!.hand) weaker[card]!++
+        i = end
+      }
+    }
+    if (board.length === 5) accumulate(board)
+    else {
+      for (let card = 0; card < 52; card++) if (!board.includes(card)) accumulate([...board, card])
+    }
+    const knownCount = Math.min(board.length + 1, 5)
+    const runouts = board.length === 5 ? 1 : 50 - board.length
+    const denominator = runouts * (50 - knownCount) * (49 - knownCount)
+    values = new Map([...percentiles].map(([hand, sum]) => [hand[0]! * 52 + hand[1]!, sum / denominator]))
     if (boardPercentiles.size >= 12) boardPercentiles.delete(boardPercentiles.keys().next().value!)
     boardPercentiles.set(key, values)
   }

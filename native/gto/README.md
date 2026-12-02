@@ -118,7 +118,7 @@ NL25 六人桌 30 BB 的 UTG 首入节点采用外部采样 MCCFR，并按所选
 | state | `actor postflop_first current_bet last_full_raise raises_this_street minimum_bet external_dead_pot allow_limp allow_cold_call`。`allow_limp` 为 0 时禁止首入跟注，为 1 时允许所有位置首入跟注，为 2 时仅允许 SB 补齐盲注 |
 | board / deck | 张数及两字符牌码。board 允许 0/3/4/5 张；deck 给出允许后续发出的牌，可包含已出现的公共牌。空牌堆使用标准牌堆 |
 | seats / seat / hand | `seats N` 后，各座位依次给 `seat behind committed street_committed dead_committed folded last_acted_price range_count`，随后列 `hand weight CARD...`。last_acted_price 为 -1 表示本街尚未行动 |
-| raises / bets / sizes | `raises street cap` 规定本街最多几次主动下注或加注。`bets street ...` 指无人下注时的尺寸、`sizes street ...` 指面对下注时的加注尺寸。街号为 0..3，可用到价整数、底池百分比、allin |
+| raises / bets / sizes | `raises street cap` 规定本街最多几次主动下注或加注。`bets street ...` 指无人下注时的尺寸、`sizes street ...` 指面对下注时的加注尺寸。街号为 0..3，可用到价整数、底池百分比、minraise（当前最小合法加注到价）、allin |
 | 位置与历史 | `oop_bets/ip_bets/oop_raises/ip_raises street ...` 覆盖默认菜单。`preflop_override HISTORY ...` 指定翻前历史的额外尺寸约定 |
 | posts / play / deal | 回放以已记入座位投入的强制盲注开始，`posts button sb_seat bb_seat sb bb`；之后各行如 `play 2 raise_to 6`、`play 0 fold`、`deal 2c 3d 7h` |
 | lock | `lock seat history hand action=prob ...`，根历史写 `-`，全部手牌用 `*`，具体组合可写 `AsAh`。例见 hidden-hand-best-response.gto |

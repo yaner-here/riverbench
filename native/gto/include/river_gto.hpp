@@ -52,8 +52,9 @@ struct PublicState {
 
 struct ToChips { Chips to; };
 struct PotFraction { double fraction; };
+struct MinRaise {};
 struct AllIn {};
-using Size = std::variant<ToChips, PotFraction, AllIn>;
+using Size = std::variant<ToChips, PotFraction, MinRaise, AllIn>;
 
 struct StreetSizing {
     std::vector<Size> bets, raises;

@@ -1,3 +1,5 @@
+import { defaultStudyHoldemRange } from '../../data/public/study-holdem-ranges.ts'
+import { conditionStudyHoldemRange } from '../../data/public/study-range-conditioning.ts'
 import { cards, handClass, parseRange } from '../../data/public/poker.js'
 import { getProfileSpec, createInitialForcedSeats, emitProfileGtoModel, type ProfileSpec, type SizeSpec, type StreetTreeSpec } from '../../data/gto/profile-specs.ts'
 import { DEFAULT_HOLDEM_BET_PCTS, parseBoardCards, postflopCommitmentTarget, simulateHandProgression, SUITS } from '../../data/public/hand-progression.ts'
@@ -51,7 +53,7 @@ export function prepareFullTreePlan(
   const board = parsedBoard.map(({ rank, suit }) => rank + CANONICAL_SUITS[suitOrder.indexOf(suit)]!)
   const suitMap = SUITS.map((suit) => SUITS.indexOf(suitOrder[CANONICAL_SUITS.indexOf(suit)]!))
   const canonicalSuitToOriginal = parsedBoard.length && suitMap.some((suit, index) => suit !== index) ? suitMap : undefined
-  const position = simulateHandProgression({ ...query, depth: depthBb, board: board.join(''), playersCount: profile.seats.length })
+  const position = simulateHandProgression({ ...query, depth: depthBb, board: rawBoard, playersCount: profile.seats.length })
   const invalid = [position.preflop, position.flop, position.turn, position.river].find((round) => round.invalidAction)?.invalidAction
   if (invalid) throw new Error(`当前行动路径含非法动作 ${invalid}。`)
   if (position.preflop.disallowedOpeningLimp) {
@@ -79,10 +81,18 @@ export function prepareFullTreePlan(
   }
 
   const nl25Limp = profile.id === NL25_LIMP_PROFILE
-  const overrides = manualStudyHands(profile, position, seatRanges, rawBoard, canonicalSuitToOriginal)
-  const calibratedOpening = !overrides.size && nl25Limp && depthBb === 30 && !steps.length
+  const manual = new Set(Object.keys(seatRanges).filter(pos => seatRanges[pos]?.trim()))
+  const effective = { ...seatRanges }
+  if (profile.variant === 'nlhe') {
+    for (const pos of position.currentActivePositions) {
+      if (!manual.has(pos)) effective[pos] = conditionStudyHoldemRange(
+        defaultStudyHoldemRange(position.preflop, pos, query), position, position.street, pos)
+    }
+  }
+  const overrides = manualStudyHands(profile, position, effective, rawBoard, canonicalSuitToOriginal)
+  const calibratedOpening = !manual.size && nl25Limp && depthBb === 30 && !steps.length
   const forced = createInitialForcedSeats(profile, depthBb, CHIPS_PER_BB)
-  const ranges = studyRanges(profile, position, board, overrides)
+  const ranges = studyRanges(profile, position, board, overrides, manual)
   const seats = forced.seats.map((seat, i) => ({ ...seat, hands: ranges.hands[i]! }))
   const sixMaxHoldem = profile.variant === 'nlhe' && profile.seats.length === 6
   const preflopMenu: StreetTreeSpec = {
@@ -106,7 +116,7 @@ export function prepareFullTreePlan(
   const streetMenu: StreetTreeSpec = {
     maxRaises: 2,
     bets: [...openingSizes, ...(holdEm && street === 3 ? [ALL_IN] : [])],
-    raises: [{ kind: 'pot', fraction: .75 }, ...(holdEm && (street === 3 || shortTable) ? [ALL_IN] : [])],
+    raises: [...(holdEm ? [{ kind: 'minraise' } as const] : []), { kind: 'pot', fraction: .75 }, ...(holdEm && (street === 3 || shortTable) ? [ALL_IN] : [])],
   }
   const continuation: StreetTreeSpec = { maxRaises: 1, bets: [{ kind: 'pot', fraction: .66 }], raises: [] }
   const facingPreflopRaise = !street && sixMaxHoldem && position.preflop.raisesCount > 0 && position.currentActivePositions.length > 2

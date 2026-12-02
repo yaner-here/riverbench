@@ -24,7 +24,7 @@ function makeSpot(overrides: Partial<SpotSolutionModel>): SpotSolutionModel {
 }
 
 describe('Study Action Rail & Street Closure Progression', () => {
-  test('exact reported bug URL normalizes flopActions to X-X, clamps historySpot, and emits NO active loop node on Flop', () => {
+  test('exact reported bug URL retains invalid trailing checks, clamps historySpot, and emits NO active loop node on Flop', () => {
     const parsed = parseStudySearchParams(
       '?strategy_view=strategy&gametype=Cash6mGeneral_6mNL25R25&depth=30&board=Ts7h3s&preflop_actions=F-F-R2.5-F-F-R7-C&flop_actions=X-X-X-X-X-X-X-X-X-X-X-X-X&history_spot=13',
       'strategy',
@@ -34,7 +34,7 @@ describe('Study Action Rail & Street Closure Progression', () => {
     expect(parsed.depth).toBe('30')
     expect(parsed.board).toBe('Ts7h3s')
     expect(parsed.preflopActions).toBe('F-F-R2.5-F-F-R7-C')
-    expect(parsed.flopActions).toBe('X-X')
+    expect(parsed.flopActions).toBe(Array(13).fill('X').join('-'))
     expect(parsed.historySpot).toBe(2)
 
     const status = getCurrentStreetStatus({
@@ -76,7 +76,7 @@ describe('Study Action Rail & Street Closure Progression', () => {
     expect(railFromRaw.flopSteps.map((s) => s.options[0]?.code)).toEqual(['X', 'X'])
   })
 
-  test('open Flop lines keep active node while X-B33-C, B75-R225-C, and F close cleanly', () => {
+  test('open Flop lines keep active node while X-B33-C, B75-R12.25-C, and F close cleanly', () => {
     const openRail = buildActionRailNodes(
       makeSpot({
         street: 'flop',
@@ -109,7 +109,7 @@ describe('Study Action Rail & Street Closure Progression', () => {
       makeSpot({
         street: 'flop',
         board: 'Ts7h3s',
-        flopActions: 'B75-R225-C',
+        flopActions: 'B75-R12.25-C',
         historySpot: 3,
       }),
     )
@@ -187,7 +187,7 @@ describe('Study Action Rail & Street Closure Progression', () => {
       '?strategy_view=strategy&gametype=Cash6mGeneral_6mNL25R25&depth=30&board=Ts7h3sJc&preflop_actions=F-F-R2.5-F-F-R7-C&flop_actions=X-X&turn_actions=X-X-X-X-X&history_spot=7',
     )
     expect(turnParsed.flopActions).toBe('X-X')
-    expect(turnParsed.turnActions).toBe('X-X')
+    expect(turnParsed.turnActions).toBe('X-X-X-X-X')
     expect(turnParsed.historySpot).toBe(4)
 
     const turnStatus = getCurrentStreetStatus({
@@ -233,7 +233,7 @@ describe('Study Action Rail & Street Closure Progression', () => {
     const riverParsed = parseStudySearchParams(
       '?strategy_view=strategy&gametype=Cash6mGeneral_6mNL25R25&depth=30&board=Ts7h3sJc5d&preflop_actions=F-F-R2.5-F-F-R7-C&flop_actions=X-X&turn_actions=X-B75-C&river_actions=X-X-X-X&history_spot=9',
     )
-    expect(riverParsed.riverActions).toBe('X-X')
+    expect(riverParsed.riverActions).toBe('X-X-X-X')
     expect(riverParsed.historySpot).toBe(7)
 
     const riverStatus = getCurrentStreetStatus({

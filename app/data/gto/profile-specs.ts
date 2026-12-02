@@ -15,6 +15,7 @@ export type SizeSpec =
   | { kind: 'bb'; bb: number }
   | { kind: 'pot'; fraction: number }
   | { kind: 'allin' }
+  | { kind: 'minraise' }
 
 export interface StreetTreeSpec {
   maxRaises: number | null
@@ -742,8 +743,8 @@ export function marginalPrizePerBbForSpec(spec: ProfileSpec, depthBb: number): n
   return totalBb > 0 ? totalPool / totalBb : 1
 }
 
-function resolveSizeChips(size: SizeSpec, chipsPerBb: number): { kind: 'to'; to: number } | { kind: 'pot'; fraction: number } | { kind: 'allin' } {
-  if (size.kind === 'allin') return { kind: 'allin' }
+function resolveSizeChips(size: SizeSpec, chipsPerBb: number): { kind: 'to'; to: number } | { kind: 'pot'; fraction: number } | { kind: 'allin' } | { kind: 'minraise' } {
+  if (size.kind === 'allin' || size.kind === 'minraise') return size
   if (size.kind === 'pot') return { kind: 'pot', fraction: size.fraction }
   if (size.kind === 'to') return { kind: 'to', to: size.chips }
   const chips = Math.round(size.bb * chipsPerBb)
@@ -803,7 +804,7 @@ export function createInitialForcedSeats(spec: ProfileSpec, depthBb: number, chi
   return {
     seats,
     currentBet,
-    lastFullRaise: bbChips,
+    lastFullRaise: currentBet,
     firstToAct: spec.firstPreflopIndex,
   }
 }
@@ -956,7 +957,8 @@ export function buildPublicBettingTree(opts: BuildTreeOptions): PublicTreeNode[]
       for (const sz of sizes) {
         const resolved = resolveSizeChips(sz, chipsPerBb)
         let target = allIn
-        if (resolved.kind === 'to') target = resolved.to
+        if (resolved.kind === 'minraise') target = Math.min(allIn, minimum)
+        else if (resolved.kind === 'to') target = resolved.to
         else if (resolved.kind === 'pot') {
           const raiseBy = floorScaledChips(potAfterCall, resolved.fraction)
           if (raiseBy > maximum - price) continue
@@ -1019,7 +1021,7 @@ export function buildPublicBettingTree(opts: BuildTreeOptions): PublicTreeNode[]
     initialSeats,
     startStreet,
     opts.currentBet ?? (startStreet === 0 ? forced.currentBet : 0),
-    opts.lastFullRaise ?? minBet,
+    opts.lastFullRaise ?? (startStreet === 0 ? forced.lastFullRaise : minBet),
     opts.initialStreetRaises ?? 0,
     opts.firstToAct ?? (startStreet === 0 ? forced.firstToAct : spec.postflopFirstIndex),
   )
@@ -1067,7 +1069,7 @@ function serializeSizeList(list: readonly SizeSpec[] | null | undefined, chipsPe
   const tokens: string[] = ['1', String(list.length)]
   for (const s of list) {
     const r = resolveSizeChips(s, chipsPerBb)
-    if (r.kind === 'allin') tokens.push('allin')
+    if (r.kind === 'allin' || r.kind === 'minraise') tokens.push(r.kind)
     else if (r.kind === 'pot') tokens.push('pot', String(r.fraction))
     else tokens.push('to', String(r.to))
   }
@@ -1084,7 +1086,7 @@ function serializePreflopSizes(rules: readonly PreflopSizeOverride<SizeSpec>[], 
     if (sizes.length > maxPreflopSizes) throw new Error('Invalid preflop override size count')
     const tokens = sizes.map((size) => {
       const resolved = resolveSizeChips(size, chipsPerBb)
-      if (resolved.kind === 'allin') return 'allin'
+      if (resolved.kind === 'allin' || resolved.kind === 'minraise') return resolved.kind
       if (resolved.kind === 'to') {
         if (!Number.isSafeInteger(resolved.to) || resolved.to <= 0 || resolved.to > maxPreflopSizeChips) {
           throw new Error('Invalid preflop override raise-to amount')
@@ -1132,7 +1134,7 @@ export function emitProfileGtoModel(opts: EmitModelOptions): string {
 
   const firstToAct = opts.firstToAct ?? (board.length === 0 ? forced.firstToAct : spec.postflopFirstIndex)
   const currentBet = opts.currentBet ?? (board.length === 0 ? forced.currentBet : 0)
-  const lastFullRaise = opts.lastFullRaise ?? minBet
+  const lastFullRaise = opts.lastFullRaise ?? (board.length === 0 ? forced.lastFullRaise : minBet)
   const deadPot = opts.externalDeadPot ?? 0
   const initRaises = opts.initialStreetRaises ?? 0
 
@@ -1193,7 +1195,7 @@ export function emitProfileGtoModel(opts: EmitModelOptions): string {
       const tokens: string[] = []
       for (const s of merged) {
         const r = resolveSizeChips(s, chipsPerBb)
-        if (r.kind === 'allin') tokens.push('allin')
+        if (r.kind === 'allin' || r.kind === 'minraise') tokens.push(r.kind)
         else if (r.kind === 'pot') tokens.push(`pot ${r.fraction}`)
         else tokens.push(`to ${r.to}`)
       }

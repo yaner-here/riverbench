@@ -172,7 +172,7 @@ std::vector<Action> actions(const Problem& p,const Table& t,const History& h) {
     Chips min_to=price+increment;
     Chips pot_after=pot(t)+call;
     for(auto& z:*menu){
-        Chips to=maximum;
+        Chips to=std::holds_alternative<MinRaise>(z)?std::min(maximum,min_to):maximum;
         if(auto f=std::get_if<ToChips>(&z))to=f->to;
         if(auto f=std::get_if<PotFraction>(&z)){long double extra=static_cast<long double>(pot_after)*f->fraction;
             to=extra>=maximum?maximum:std::min(maximum,price+Chips(std::llround(extra)));}

@@ -168,7 +168,7 @@ export function parseStudySearchParams(search: string, subpage?: string): StudyU
     Number(depth) || 100,
     gametype,
   )
-  const preflopActions = boardCards.length === 0 ? pfAnalysis.normalized : rawPreflopActions
+  const preflopActions = boardCards.length === 0 && !pfAnalysis.invalidAction && !pfAnalysis.disallowedOpeningLimp ? pfAnalysis.normalized : rawPreflopActions
 
   const prog = simulateHandProgression({
     gametype,
@@ -180,12 +180,9 @@ export function parseStudySearchParams(search: string, subpage?: string): StudyU
     board,
   })
 
-  const flopActions = boardCards.length >= 3 ? prog.flop.normalized : ''
-  const turnActions = boardCards.length >= 4 && prog.flop.reason !== 'fold' ? prog.turn.normalized : ''
-  const riverActions =
-    boardCards.length >= 5 && prog.flop.reason !== 'fold' && prog.turn.reason !== 'fold'
-      ? prog.river.normalized
-      : ''
+  const flopActions = prog.flop.invalidAction ? rawFlopActions : prog.flop.normalized
+  const turnActions = prog.turn.invalidAction ? rawTurnActions : prog.turn.normalized
+  const riverActions = prog.river.invalidAction ? rawRiverActions : prog.river.normalized
 
   const rawHistorySpot = Math.max(0, Math.trunc(Number(q.get('history_spot') ?? 0) || 0))
   const normalizedPostflopCount =

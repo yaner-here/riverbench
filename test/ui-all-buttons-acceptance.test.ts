@@ -9,7 +9,7 @@ import { DEFAULT_GAME_MODES } from '../app/actions/study/public/study-gmf.ts'
 import { computePreflopFallbackSpot } from '../app/data/public/preflop-spot.ts'
 import { DEFAULT_SOLVED_NLH_SPOT as DEFAULT_OFFLINE_SPOT } from '../app/actions/study/public/default-solved-spot.ts'
 import { solveCustomSpotInBrowser } from '../app/data/public/browser-cfr.ts'
-import { CASH_6MAX_100BB_CHARTS, CASH_6MAX_100BB_OPENERS } from '../app/data/public/cash-6max-100bb-reference.ts'
+import { CASH_6MAX_100BB_OPENERS } from '../app/data/public/cash-6max-100bb-reference.ts'
 import { cards, cardText, grid as handClasses, handClass, parseRange } from '../app/data/public/poker.js'
 import type { BrowserSolveRequest } from '../app/data/public/solver-client.ts'
 import { nativeCardToJs } from '../app/data/public/wasm-solver.ts'
@@ -1397,8 +1397,7 @@ test.skipIf(!findBrowserExecutable())('Practice compares the live draft and prev
     await openStudyRangeSettings(cdp)
     for (const seat of [...CASH_6MAX_100BB_OPENERS, 'BB'] as const) {
       await cdp.clickSelector(studyRangeTile('preflop', seat))
-      const range = seat === 'BB' ? CASH_6MAX_100BB_CHARTS.BTN.bbDefense.range : CASH_6MAX_100BB_CHARTS[seat].open.range
-      expect(await cdp.eval(`${control('study-street-range-input')}.value`)).toBe(range)
+      expect(await cdp.eval(`${control('study-street-range-input')}.value`)).toBe('*')
     }
     await cdp.eval(`localStorage.removeItem('${solverSettingsKey}')`)
     studyUrl.search = 'gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=F-F-F-R2.5-F-C&board=AsKd7c'
@@ -2572,7 +2571,8 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       window.multiwayPlanRequests = 0;
       window.fetch = (input, options) => {
         const url = new URL(typeof input === 'string' ? input : input.url ?? input, location.href);
-        if (url.pathname === '/solutions/full-tree-plan/' && options?.method === 'POST') {
+        if ((url.pathname === '/solutions/spot-solution/' && url.searchParams.has('full_tree_algorithm')) ||
+            (url.pathname === '/solutions/full-tree-plan/' && options?.method === 'POST')) {
           window.multiwayPlanRequests++;
           if (sessionStorage.getItem('force-study-budget-error') === 'yes') {
             return Promise.resolve(Response.json({ error: '全树求解超出模型预算' }, { status: 422 }));
@@ -2975,7 +2975,8 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       const range = await browser.eval<string>(`document.querySelector('${studyRangeInput}').value`)
       await browser.clickSelector('[data-tst="study-range-settings-close"]')
       const details = await browser.eval<string>(`document.querySelector('[data-tst="study-full-tree-evidence"]').textContent`)
-      expect(details).toContain(`UTG ${parseRange(range).length}`)
+      expect(range).toBe('*')
+      expect(details).toContain('1,326 种组合等权发牌')
       expect(details).toContain('NashConv/NashConv早停阈值未计算 / 未启用')
       expect(await browser.eval(`document.querySelectorAll('button.rw-matrix-cell[data-hand]').length`)).toBe(169)
 
@@ -4264,7 +4265,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     const defaultIpRange = await fieldValue()
     await browser.clickSelector(studyRangeTile('flop', 'BB'))
     const defaultOopRange = await fieldValue()
-    expect(defaultOopRange).toContain('AKs')
+    expect(parseRange(defaultOopRange).map(({ a, b }) => handClass(a, b))).toContain('AKs')
     expect(defaultIpRange).toContain('AKs')
     await browser.eval(`(() => {
       const input = document.querySelector('${sizing}');
@@ -4364,7 +4365,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       };
       const postMessage = Worker.prototype.postMessage;
       Worker.prototype.postMessage = function (message, ...args) {
-        if (message.kind === 'full-tree' && window.studySavedPlans.length) window.studySavedModels.push(message.plan.model);
+        if (message.kind === 'full-tree') window.studySavedModels.push(message.plan.model);
         return postMessage.call(this, message, ...args);
       };
     })()` })
@@ -4387,11 +4388,10 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       const range = 'AA,AKs,72o:0'
       await setStudyStreetRange(browser, 'preflop', 'BTN', range, false)
       const defaultPlans = await browser.eval<Record<string, string>[]>('window.studySavedPlans')
-      expect(defaultPlans).toHaveLength(1)
-      expect(Object.keys(defaultPlans[0]!).sort()).toEqual(['BB', 'BTN'])
+      expect(defaultPlans).toEqual([])
       await browser.clickSelector('[data-tst="study-range-save"]')
       await waitFor('window.studySavedModels.length > 1')
-      expect(await browser.eval('window.studySavedPlans')).toEqual([...defaultPlans, { ...defaultPlans[0], BTN: range }])
+      expect(await browser.eval('window.studySavedPlans')).toEqual([{ BTN: range }])
       expect(await browser.eval('location.pathname')).toBe('/study/strategy')
       const model = await browser.eval<string>('window.studySavedModels.at(-1)')
       const lines = model.split('\n')
@@ -4404,12 +4404,13 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
         return handClass(first, second)
       })
       expect(hands.toSorted()).toEqual([...Array(6).fill('AA'), ...Array(4).fill('AKs')])
-      expect(Number(lines[seats[5]!]!.split(' ').at(-1))).toBeGreaterThan(0)
+      expect(Number(lines[seats[5]!]!.split(' ').at(-1))).toBe(0) // implicit uniform BB
 
       const modelEvidence = `document.querySelector('[data-tst="study-full-tree-evidence"]')?.textContent`
       await waitFor(`${modelEvidence}?.includes('BTN 10')`)
       await setStudyStreetRange(browser, 'preflop', 'BTN', '')
-      const defaultCount = new Intl.NumberFormat('en').format(parseRange(defaultPlans[0]!.BTN!).length)
+      const original = await browser.eval<string>('window.studySavedModels[0]')
+      const defaultCount = original.split('\n').filter(row => row.startsWith('seat '))[3]!.split(' ').at(-1)
       await waitFor(`${modelEvidence}?.includes('BTN ${defaultCount}')`)
     } finally {
       await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: hook.identifier })
@@ -4487,7 +4488,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       expect(await browser.eval(holes)).toEqual(['AcAh', 'AdAs'])
       const plans = await customPlans()
       expect(plans.at(-1)?.seatRanges).toMatchObject({ UTG: preflopRange, HJ: imported })
-      expect(Object.keys(plans.at(-1)!.seatRanges).sort()).toEqual(['BB', 'BTN', 'CO', 'HJ', 'SB', 'UTG'])
+      expect(Object.keys(plans.at(-1)!.seatRanges).sort()).toEqual(['HJ', 'UTG'])
 
       await openStudyRangeSettings(browser)
       await browser.clickSelector(tst('study-return-to-library'))

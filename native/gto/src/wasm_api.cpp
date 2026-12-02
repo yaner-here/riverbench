@@ -72,6 +72,7 @@ std::vector<Size> sizes(Tokens& in) {
         const auto kind = in.word();
         if (kind == "to") list.push_back(ToChips{in.chips()});
         else if (kind == "pot") list.push_back(PotFraction{in.real()});
+        else if (kind == "minraise") list.push_back(MinRaise{});
         else if (kind == "allin") list.push_back(AllIn{});
         else require(false, "invalid sizing kind: " + kind);
     }

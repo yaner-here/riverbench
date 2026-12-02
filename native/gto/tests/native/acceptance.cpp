@@ -331,9 +331,9 @@ void rules_and_errors() {
     check("R16 capped rake",[]{auto p=model(3);p.utility=ChipEv{CashRake{.1,2,false}};fixed(p,{18,-10,-10});});
     check("R17 minimum raise and short all-in",[]{
         auto p=model(3);p.state.current_bet=p.state.last_full_raise=10;p.seats[1].street_committed=10;
-        p.sizing[3].raises={ToChips{15},ToChips{20},ToChips{30}};
+        p.sizing[3].raises={MinRaise{},ToChips{15},ToChips{20},ToChips{30}};
         expect_actions(p,{"fold","call","20","30"});
-        p.seats[0].behind=15;p.sizing[3].raises={AllIn{}};expect_actions(p,{"fold","call","15"});
+        p.seats[0].behind=15;p.sizing[3].raises={MinRaise{},AllIn{}};expect_actions(p,{"fold","call","15"});
     });
     check("R18 cumulative short all-ins and reopening",[]{
         auto p=model(4);p.seats[0].last_acted_price=10;p.seats[0].street_committed=10;

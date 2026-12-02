@@ -96,15 +96,16 @@ export async function solveStudyFullTree(
   locks: readonly NodelockEntry[] = [],
   seatRanges?: StudySeatRanges,
   onWasmTrace?: (plan: FullTreePlan, trace: WasmSolveTrace) => void,
+  manualRanges = seatRanges,
 ): Promise<SpotSolutionModel> {
   const params = spotSolutionSearchParams(preview)
   params.set('cache_policy', 'bypass')
   params.set('full_tree_algorithm', algorithm)
   if (iterations !== undefined) params.set('full_tree_iterations', String(iterations))
   const edited = seatRanges && Object.values(seatRanges).some((range) => range.trim())
-  const response = edited
+  const response = manualRanges && Object.values(manualRanges).some(range => range.trim())
     ? await fetch(`${routes.workbenchApi.fullTreePlan.href()}?${params}`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ seatRanges }), signal,
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ seatRanges: manualRanges }), signal,
     })
     : await fetch(`${routes.workbenchApi.spotSolution.href()}?${params}`, { signal })
   const payload = await response.json() as { plan?: FullTreePlan; error?: string }
