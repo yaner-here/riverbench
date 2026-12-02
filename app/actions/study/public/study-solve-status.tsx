@@ -2,7 +2,7 @@ import { on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
-import { compactStudyLabel, STUDY_STREETS } from './study-solver-settings.ts'
+import { compactStudyLabel } from './study-solver-settings.ts'
 import { STUDY_UPDATE_RULE_LABELS, studyCopy } from './study-copy.ts'
 
 function studyNashConv(spot: SpotSolutionModel | undefined, prizePoolPoints: string) {
@@ -42,12 +42,14 @@ export function StudyNashConvStatus(handle: Handle<{ spot?: SpotSolutionModel; p
     const value = formatNashConv(nashConv, nashConvUnit)
     const offline = offlineNashConv(spot, copy)
     const sampled = spot?.fullTreeEvidence?.algorithm === 'mccfr' || spot?.solverBackend === 'wasm_sampled_mccfr' || spot?.livePreflopEvidence
+    if (sampled && !pending && value === undefined && !responseUpperBound && offline === undefined) return null
+
     const cached = spot?.gtoLibrarySource || spot?.exactPrecomputed
     const state = pending ? 'pending' : value !== undefined ? 'measured'
       : responseUpperBound ? 'response-upper-bound'
-      : offline !== undefined ? 'offline-estimated' : sampled ? 'sampled' : cached ? 'cache' : 'uncomputed'
+      : offline !== undefined ? 'offline-estimated' : cached ? 'cache' : 'uncomputed'
     const text = {
-      pending: copy.nashConvPending, measured: value, sampled: copy.sampledNashConvUnavailable,
+      pending: copy.nashConvPending, measured: value,
       'offline-estimated': `${copy.nashConvOfflineEstimate} ${offline}`,
       'response-upper-bound': responseUpperBound ? formatResponseUpperBound(responseUpperBound.maxGain, nashConvUnit, locale) : undefined,
       cache: copy.nashConvCacheUnavailable, uncomputed: copy.notCalculated,
@@ -108,8 +110,7 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
     const responseGain = formatNashConv(estimate?.gain, nashConvUnit)
     const standardError = formatNashConv(estimate?.standardError, nashConvUnit)
     const missedTarget = nashConv != null && nashConvTarget !== undefined && nashConv > nashConvTarget
-    const approximation = sampled
-      ? copy.bettingModel(copy.streets[STUDY_STREETS[sampled.lastStrategyStreet] ?? spot.street])
+    const approximation = sampled ? undefined
       : evidence ? copy.representativeRanges
         : (spot.browserSolveRequest?.numOpponents ?? 1) > 1 ? copy.headsUpApproximation : undefined
     const checkdownRunouts = evidence?.checkdownSamples

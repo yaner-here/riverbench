@@ -73,6 +73,8 @@ test('Study solve details show compact sampled training metadata and no unsuppor
   const html = await renderToString(<StudySolveStatus spot={{
     ...preview, solvedInBrowser: true, solverEngine: 'cpp17', fullTreeEvidence, elapsedMs: 5990, iterations: 48,
   }} />)
+  const status = html.split('data-tst="study-solve-status">')[1]!.split('</span>')[0]!
+  expect(status.replace(/<[^>]*>/g, '').trim()).toBe('RiverBench GTO (WASM) · 采样 MCCFR · 5.990s')
   const details = detailsText(html)
   expect(details).toContain('训练轮数/训练轮数上限48 / 48 轮')
   expect(details).toContain('求解耗时5.990 s')
@@ -91,8 +93,7 @@ test('Study solve details show compact sampled training metadata and no unsuppor
     },
   } }
   const badge = await renderToString(<StudyNashConvStatus spot={estimated} pending={false} />)
-  expect(badge).toContain('data-state="sampled"')
-  expect(badge.replace(/<[^>]*>/g, '')).toContain('NashConv 采样求解不可用')
+  expect(badge).not.toContain('data-tst="study-nash-conv"')
   const estimatedHtml = await renderToString(<StudySolveStatus spot={estimated} />)
   const estimatedDetails = detailsText(estimatedHtml)
   expect(estimatedDetails).toContain('采样应对收益-0.12 奖金池百分点')
@@ -104,7 +105,7 @@ test('Study solve details show compact sampled training metadata and no unsuppor
     },
   } }
   const zeroBadge = await renderToString(<StudyNashConvStatus spot={zeroEstimate} pending={false} />)
-  expect(zeroBadge.replace(/<[^>]*>/g, '')).toContain('NashConv 采样求解不可用')
+  expect(zeroBadge).not.toContain('data-tst="study-nash-conv"')
 })
 
 test('Study compares the single-street result before rounding NashConv for display', async () => {

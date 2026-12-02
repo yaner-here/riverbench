@@ -549,16 +549,16 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     }
   }, 25_000)
 
-  test('Study explains sampled NashConv availability and preserves saved targets', async () => {
+  test('Study hides the unavailable sampled NashConv badge and preserves saved targets', async () => {
     const settingsKey = 'riverbench.study-solver-settings.v1'
     const path = '/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=C-C-C-R2.5&history_spot=4'
     const planRequest = `performance.getEntriesByType('resource').map(entry => new URL(entry.name))
       .find(url => url.pathname === '/solutions/spot-solution/' && url.searchParams.has('full_tree_algorithm'))`
     const dialog = '[data-tst="study-solver-settings-dialog"][open]'
     const panel = '#study-solver-panel-preflop:not([hidden])'
-    for (const [locale, previousTarget, expectedResult] of [
-      ['zh', 0.002, /NashConv\s+采样求解不可用/],
-      ['en', null, /NashConv\s+Unavailable for sampled solves/],
+    for (const [locale, previousTarget, algorithm] of [
+      ['zh', 0.002, '采样 MCCFR'],
+      ['en', null, 'Sampled MCCFR'],
     ]) {
       const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
         localStorage.setItem('${settingsKey}', JSON.stringify({
@@ -573,9 +573,12 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
           `new URLSearchParams(location.search).get('test_nashconv') === '${locale}' && Boolean(${planRequest})`,
           'sampled Study request in ' + locale,
         )
-        const badge = '[data-tst="study-nash-conv"][data-state="sampled"]'
-        await evaluateUntil(exists(badge), 'sampled NashConv availability in ' + locale)
-        expect(await evaluate(`document.querySelector('${badge}').innerText`)).toMatch(expectedResult)
+        const evidence = '[data-tst="study-full-tree-evidence"][data-algorithm="mccfr"]'
+        await evaluateUntil(exists(evidence), 'sampled solve details in ' + locale)
+        expect(await evaluate(exists('[data-tst="study-nash-conv"]'))).toBe(false)
+        const status = await evaluate(`document.querySelector('[data-tst="study-solve-status"]').innerText.trim()`)
+        expect(status).toMatch(/^RiverBench GTO \(WASM\) · (采样|Sampled) MCCFR · \d+\.\d{3}s$/)
+        expect(status).toContain(algorithm)
         expect(await evaluate(`document.querySelector('[data-tst="study-full-tree-evidence"]').hidden`)).toBe(true)
         await click('[data-tst="study-solver-settings-open"]')
         await evaluateUntil(exists(dialog + ' ' + panel), 'Study preflop solver settings')
