@@ -152,7 +152,6 @@ export function PloStudyView(
 
         <StudyRangeSettingsDialog
           setDialogRef={(dialog) => { rangeSettingsDialog = dialog }}
-          board={node.board}
           ranges={ranges}
           perSeat
           rangeHelp={copy.seatRangeHelp(holeCardCount)}

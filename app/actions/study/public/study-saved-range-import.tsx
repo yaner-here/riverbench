@@ -20,6 +20,7 @@ const selectClass = 'h-8 w-full min-w-0 rounded-sm border border-white/10 bg-pap
 export function StudySavedRangeImport(handle: Handle<{
   board: string
   targets: readonly string[]
+  preferredTarget?: string
   onImport: (target: string, range: string) => void
   onPreview: (selection?: { label: string; range: string }) => void
 }>) {
@@ -28,6 +29,7 @@ export function StudySavedRangeImport(handle: Handle<{
   let selectedId = ''
   let selectedAction: RangeStrategyAction = 'continue'
   let target = ''
+  let lastPreferredTarget: string | undefined
   let status: ImportStatus | undefined
   let importedTarget = ''
   let expanded = false
@@ -85,7 +87,12 @@ export function StudySavedRangeImport(handle: Handle<{
     const text = (cn: string, en: string) => zh ? cn : en
     const selected = strategies.find(({ id }) => id === selectedId)
     const actions = selected ? strategyRangeActions(selected.grid) : []
-    const { targets } = handle.props
+    const { targets, preferredTarget } = handle.props
+    if (preferredTarget !== lastPreferredTarget) {
+      lastPreferredTarget = preferredTarget
+      if (target !== preferredTarget) status = undefined
+      target = preferredTarget ?? ''
+    }
     const selectedTarget = targets.includes(target) ? target : targets[0]
     const statusText = {
       board: text('请先输入有效的公共牌。', 'Enter a valid board first.'),

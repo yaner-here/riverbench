@@ -6,6 +6,7 @@ import { HandMatrix } from '../../../ui/public/hand-matrix.tsx'
 import { WorkbenchIcon } from '../../../ui/public/icons.tsx'
 import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
 import { studyCopy } from './study-copy.ts'
+import { StudyRangeOverview, type RangeSelection, type StudyRangeOverviewData } from './study-range-overview.tsx'
 import { StudySavedRangeImport } from './study-saved-range-import.tsx'
 import type { NodelockEntry } from './study-types.ts'
 import { type StudyMatrixView } from './study-url.ts'
@@ -32,13 +33,12 @@ function previewHoldemRange(range: string, board: string) {
 
 type StudyRangeSettingsDialogProps = {
   solveUnavailable?: string
-  board: string
   ranges: Readonly<Record<string, string>>
-  estimatedRanges?: Readonly<Record<string, string>>
+  overview?: StudyRangeOverviewData
   setDialogRef: (dialog: HTMLDialogElement) => void
   perSeat: boolean
   rangeHelp?: string
-  onRangeChange: (target: string, range: string) => void
+  onRangeChange?: (target: string, range: string) => void
   locks: readonly NodelockEntry[]
   betSizesText?: string
   unmodeledComboWeight?: number
@@ -49,22 +49,31 @@ type StudyRangeSettingsDialogProps = {
   view: StudyMatrixView | 'custom'
   onBetSizesChange?: (value: string) => void
   onUseCustomRangesClick: () => void
-  onImportRange?: (target: string, range: string) => void
   onSolve: () => void
   setSolveButtonLabelRef?: (el: HTMLSpanElement) => void
   onReturnToStrategy: () => void
 }
 
 export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialogProps>) {
-  let previewTarget = ''
+  let selection: RangeSelection | undefined
   let importedPreview: { label: string; range: string } | undefined
-  let cachedPreview: { range: string; board: string; result: ReturnType<typeof previewHoldemRange> } | undefined
+  let editor: HTMLInputElement | undefined
+  const editorRef = ref<HTMLInputElement>((element) => { editor = element })
+  const previews = new Map<string, ReturnType<typeof previewHoldemRange>>()
 
-  const selectPreviewTarget = (target: string) => {
-    if (previewTarget === target && !importedPreview) return
-    previewTarget = target
+  const selectRange = (next: RangeSelection, focus = false) => {
+    selection = next
     importedPreview = undefined
     void handle.update()
+    if (focus) handle.queueTask((signal) => { if (!signal.aborted) editor?.focus() })
+  }
+  const getWeights = (range: string, board: string) => {
+    const key = `${board}|${range}`
+    if (!previews.has(key)) {
+      if (previews.size >= 96) previews.clear()
+      previews.set(key, previewHoldemRange(range, board))
+    }
+    return previews.get(key)
   }
 
   return () => {
@@ -72,9 +81,8 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
     const copy = studyCopy(locale)
     const {
       solveUnavailable,
-      board,
       ranges,
-      estimatedRanges,
+      overview,
       setDialogRef,
       perSeat,
       rangeHelp = copy.seatRangeHelp,
@@ -89,25 +97,25 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
       view,
       onBetSizesChange,
       onUseCustomRangesClick,
-      onImportRange,
       onSolve,
       setSolveButtonLabelRef,
       onReturnToStrategy,
     } = handle.props
     const solveLabel = !solvingCfr ? copy.solve
       : solveProgress === undefined ? copy.solveStatus.running : copy.solving(solveProgress)
-    const targets = Object.keys(ranges)
-    const target = targets.includes(previewTarget) ? previewTarget : targets[0]
+    const selected = overview && (selection && overview.seats.includes(selection.seat) ? selection : {
+      street: overview.street, seat: overview.actor ?? overview.seats[0]!,
+    })
+    const selectedBoard = overview?.rows.find(({ street }) => street === selected?.street)?.board ?? ''
     const fieldLabel = (seat: string) => perSeat ? copy.seatRange(seat) : seat === 'OOP' ? copy.oopRange : copy.ipRange
-    const manualRange = target && useCustomRanges ? ranges[target]?.trim() : undefined
-    const estimate = target ? estimatedRanges?.[target] ?? '' : ''
+    const draft = selected ? overview?.drafts[selected.street][selected.seat] ?? '' : ''
+    const manualRange = draft.trim()
+    const estimate = selected ? overview?.estimates[selected.seat] ?? '' : ''
     const range = importedPreview?.range ?? (manualRange || estimate)
-    const previewSource = importedPreview?.label ?? (manualRange ? copy.rangePreview.manual
-      : estimate === '*' ? copy.rangePreview.unacted : copy.rangePreview.estimated)
-    if (estimatedRanges && (cachedPreview?.board !== board || cachedPreview.range !== range)) {
-      cachedPreview = { range, board, result: previewHoldemRange(range, board) }
-    }
-    const preview = cachedPreview?.result
+    const estimatedSource = estimate === '*' ? copy.rangePreview.unacted : copy.rangePreview.estimated
+    const manualSource = useCustomRanges ? copy.rangePreview.manual : copy.rangePreview.manualOff
+    const previewSource = importedPreview?.label ?? (manualRange ? manualSource : estimatedSource)
+    const preview = selected ? getWeights(range, selectedBoard) : undefined
     const cellPercent = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 })
 
     return (
@@ -116,11 +124,15 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
         class="rw-dialog"
         data-tst="study-range-settings-dialog"
         aria-labelledby="study-range-settings-title"
-        mix={[attrs({ closedby: 'any' }), ref(setDialogRef), on('click', (event) => {
+        mix={[attrs({ closedby: 'any' }), ref(setDialogRef), on('close', () => {
+          selection = undefined
+          importedPreview = undefined
+          void handle.update()
+        }), on('click', (event) => {
           handleDialogBackdropClick(event, () => closeTopLayerDialog(event.currentTarget))
         })]}
       >
-        <div class={estimatedRanges ? 'rw-study-range-dialog' : 'rw-study-range-dialog rw-study-range-dialog--single'}>
+        <div class={overview ? 'rw-study-range-dialog rw-study-range-dialog--overview' : 'rw-study-range-dialog rw-study-range-dialog--single'}>
           <header class="rw-study-range-dialog-header">
             <h2 id="study-range-settings-title" class="font-heading text-[17px] font-bold text-text-primary">{copy.rangeSettings}</h2>
             <form method="dialog">
@@ -129,6 +141,8 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
               </button>
             </form>
           </header>
+          {overview && selected ? <StudyRangeOverview data={overview} selected={selected} useCustomRanges={useCustomRanges}
+            getWeights={getWeights} onSelect={(next) => selectRange(next, true)} /> : null}
           <div class="rw-study-range-dialog-body">
             <div class="flex min-w-0 flex-col gap-3">
               {!perSeat && onBetSizesChange ? <label class="flex flex-col gap-1">
@@ -152,19 +166,32 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
                 <span class="rw-study-range-switch" aria-hidden="true" />
                 {copy.customRanges}
               </button>
-              {onImportRange ? (
-                <StudySavedRangeImport board={board} targets={targets}
-                  onImport={(seat, importedRange) => {
-                    selectPreviewTarget(seat)
-                    onImportRange(seat, importedRange)
-                  }}
-                  onPreview={(selection) => {
-                    importedPreview = selection
-                    void handle.update()
-                  }}
-                />
-              ) : null}
-              {useCustomRanges ? (
+              {overview && selected ? (
+                <>
+                  <label class="flex flex-col gap-1">
+                    <span class="text-text-secondary">{copy.streets[selected.street]} · {copy.seatRange(selected.seat)}</span>
+                    <input type="text" data-tst="study-street-range-input" data-street={selected.street} data-seat={selected.seat}
+                      value={draft} placeholder={copy.automaticSeatRange}
+                      class="h-8 min-w-0 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
+                      mix={[editorRef, on('input', (event) => {
+                        importedPreview = undefined
+                        overview.onEdit(selected.street, selected.seat, event.currentTarget.value)
+                      })]}
+                    />
+                  </label>
+                  <p class="text-text-secondary">{copy.seatRangeHelp}</p>
+                  <StudySavedRangeImport board={selectedBoard} targets={overview.seats} preferredTarget={selected.seat}
+                    onImport={(seat, importedRange) => {
+                      selectRange({ street: selected.street, seat })
+                      overview.onEdit(selected.street, seat, importedRange)
+                    }}
+                    onPreview={(selection) => {
+                      importedPreview = selection
+                      void handle.update()
+                    }}
+                  />
+                </>
+              ) : useCustomRanges ? (
                 <div class="grid grid-cols-1 gap-2" data-tst="study-custom-range-fields">
                   {perSeat ? <p class="text-text-secondary">{rangeHelp}</p> : null}
                   {Object.entries(ranges).map(([target, range]) => (
@@ -179,13 +206,7 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
                         placeholder={perSeat ? copy.automaticSeatRange : undefined}
                         value={range}
                         class="h-8 min-w-0 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
-                        mix={[
-                          on('focus', () => selectPreviewTarget(target)),
-                          on('input', (e) => {
-                            onRangeChange(target, e.currentTarget.value)
-                            selectPreviewTarget(target)
-                          }),
-                        ]}
+                        mix={on('input', (e) => onRangeChange?.(target, e.currentTarget.value))}
                       />
                     </label>
                   ))}
@@ -220,16 +241,11 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
                 </div>
               ) : null}
             </div>
-            {estimatedRanges ? (
+            {selected ? (
               <section class="rw-study-range-preview" aria-labelledby="study-range-preview-title">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <h3 id="study-range-preview-title" class="font-semibold text-text-primary">{copy.rangePreview.title}</h3>
-                  <select class="rw-study-range-preview-target" aria-label={copy.rangePreview.target}
-                    data-tst="study-range-preview-target" value={importedPreview ? '' : target}
-                    disabled={!targets.length} mix={on('change', (e) => selectPreviewTarget(e.currentTarget.value))}>
-                    {importedPreview ? <option value="" disabled>{copy.rangePreview.import}</option> : null}
-                    {targets.map((seat) => <option key={seat} value={seat}>{fieldLabel(seat)}</option>)}
-                  </select>
+                  <span class="text-text-secondary">{copy.streets[selected.street]} · {selected.seat}</span>
                 </div>
                 <p class="text-text-secondary break-words" data-tst="study-range-preview-source">
                   {previewSource}
@@ -249,6 +265,9 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
             ) : null}
           </div>
           <footer class="rw-study-range-dialog-footer">
+            {overview && selected?.street !== overview.street ? (
+              <p class="text-text-secondary">{copy.rangePreview.solveCurrent(copy.streets[overview.street])}</p>
+            ) : null}
             {solveUnavailable ? (
               <p id="study-range-settings-reason" class="text-text-secondary">{solveUnavailable}</p>
             ) : null}
