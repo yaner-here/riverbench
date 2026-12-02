@@ -1,6 +1,6 @@
 /** @jsxImportSource remix/component */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -3939,13 +3939,13 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     expect(await rangeValues()).toEqual(initialValues)
   }, 20_000)
 
-  test('Study exports raw WASM calls and results for the current spot', async () => {
+  test('Study copies raw WASM calls and results for the current spot', async () => {
     const browser = cdp
     if (!browser) return
-    const directory = mkdtempSync(join(tmpdir(), 'rw-study-export-'))
     const settingsKey = 'riverbench.study-solver-settings.v1'
-    const exportButton = '[data-tst="study-export-spot"]'
-    const ready = `Boolean(document.querySelector('${exportButton}:enabled'))`
+    const copyButton = '[data-tst="study-copy-spot"]'
+    const copyStatus = `document.querySelector('[data-tst="study-copy-spot-status"]')?.textContent ?? ''`
+    const ready = `Boolean(document.querySelector('${copyButton}:enabled'))`
     const status = `document.querySelector('[data-tst="study-solve-status"]')?.textContent ?? ''`
     const waitFor = async (condition: string) => {
       const deadline = Date.now() + 30_000
@@ -3955,40 +3955,56 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       }
       throw new Error(`Study never reached ${condition}: ${await browser.eval(status)}`)
     }
-    const download = async () => {
+    const copySpot = async () => {
       await waitFor(ready)
-      const before = new Set(readdirSync(directory))
-      await browser.clickSelector(exportButton)
-      const deadline = Date.now() + 8_000
-      while (Date.now() < deadline) {
-        const file = readdirSync(directory).find((name) => name.endsWith('.json') && !before.has(name))
-        if (file) {
-          expect(file).toMatch(/^riverbench-study-flop-AsKd7c-/)
-          return JSON.parse(readFileSync(join(directory, file), 'utf8')) as {
-            schemaVersion: number
-            spot: { board: string; flopActions: string; actorPos: string }
-            solver: { status: string; runs: import('../app/actions/study/public/study-spot-export.ts').StudyWasmRun[] }
-          }
-        }
-        await sleep(50)
+      await browser.eval('window.studyClipboard.text = null')
+      await browser.clickSelector(copyButton)
+      await waitFor(`window.studyClipboard.text !== null && (${copyStatus}).includes('已复制到剪贴板')`)
+      return JSON.parse(await browser.eval<string>('window.studyClipboard.text')) as {
+        schemaVersion: number
+        spot: { board: string; flopActions: string; actorPos: string }
+        solver: { status: string; runs: import('../app/actions/study/public/study-spot-export.ts').StudyWasmRun[] }
       }
-      throw new Error('Study did not download a spot JSON file')
     }
     try {
-      await browser.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: directory })
       await browser.navigate(`${ctx.baseUrl}/practice/play`, 20_000)
       await browser.eval(`localStorage.setItem('${settingsKey}', JSON.stringify({
         flop: { algorithm: 'fast', cache: 'only', wasmBudget: { iterations: 1 } },
       }))`)
       await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=F-F-F-R2.5-F-C&board=AsKd7c&flop_actions=X&history_spot=1`, 20_000)
-      expect(await download()).toMatchObject({
+      await browser.eval(`(() => {
+        const listener = new AbortController();
+        const clipboard = window.studyClipboard = { text: null, denied: true, downloads: 0, restore() {
+          listener.abort();
+          delete navigator.clipboard;
+          delete window.studyClipboard;
+        } };
+        Object.defineProperty(navigator, 'clipboard', {
+          configurable: true,
+          value: { async writeText(text) {
+            if (clipboard.denied) throw new DOMException('Clipboard access denied', 'NotAllowedError');
+            clipboard.text = text;
+          } },
+        });
+        document.addEventListener('click', (event) => {
+          if (!(event.target instanceof HTMLAnchorElement) || !event.target.hasAttribute('download')) return;
+          clipboard.downloads++;
+          event.preventDefault();
+        }, { capture: true, signal: listener.signal });
+      })()`)
+      await waitFor(ready)
+      await browser.clickSelector(copyButton)
+      await waitFor(`(${copyStatus}).includes('复制失败')`)
+      expect(await browser.eval(ready)).toBe(true)
+      await browser.eval('window.studyClipboard.denied = false')
+      expect(await copySpot()).toMatchObject({
         schemaVersion: 1, spot: { board: 'AsKd7c', flopActions: 'X', actorPos: 'BTN' },
         solver: { status: 'no-wasm-run', runs: [] },
       })
 
       await configureStudySolver(browser, { 'flop-cache': 'bypass' })
       await waitFor(`(${status}).includes('单街 CFR+') && ${ready}`)
-      const compact = await download()
+      const compact = await copySpot()
       expect(compact.solver.status).toBe('completed')
       expect(compact.solver.runs.map((run) => run.phase)).toEqual(['range-conditioning', 'solve'])
       const compactWasm = compact.solver.runs.at(-1)!.wasm
@@ -4000,7 +4016,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
 
       await configureStudySolver(browser, { 'flop-algorithm': 'full-cfr-plus' })
       await waitFor(`Boolean(document.querySelector('[data-tst="study-full-tree-evidence"]')) && ${ready}`)
-      const fullTree = await download()
+      const fullTree = await copySpot()
       expect(fullTree.solver.status).toBe('completed')
       expect(fullTree.solver.runs.map((run) => run.phase)).toEqual(['solve'])
       const fullTreeWasm = fullTree.solver.runs[0]!.wasm
@@ -4011,11 +4027,11 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       expect(JSON.parse(fullTreeWasm.outputJson!).rows.length).toBeGreaterThan(0)
 
       await configureStudySolver(browser, { 'flop-cache': 'only' })
-      expect((await download()).solver).toMatchObject({ status: 'no-wasm-run', runs: [] })
+      expect((await copySpot()).solver).toMatchObject({ status: 'no-wasm-run', runs: [] })
+      expect(await browser.eval('window.studyClipboard.downloads')).toBe(0)
     } finally {
       await browser.eval(`localStorage.removeItem('${settingsKey}')`)
-      await browser.send('Browser.setDownloadBehavior', { behavior: 'default' })
-      rmSync(directory, { recursive: true, force: true })
+      await browser.eval('window.studyClipboard?.restore()')
     }
   }, 100_000)
 

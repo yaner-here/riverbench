@@ -26,7 +26,7 @@ type StudySpotBarProps = {
   waitingForSpot: boolean
   onOpenSolverSettings?: () => void
   onOpenRangeSettings?: () => void
-  onExportSpot?: () => void
+  onCopySpot?: () => Promise<boolean>
   multiwayPreflop: boolean
   displayedProgress: number
   showSolveProgress: boolean
@@ -42,6 +42,10 @@ type StudySpotBarProps = {
 }
 
 export function StudySpotBar(handle: Handle<StudySpotBarProps>) {
+  let copyFeedback: { spot: SpotSolutionModel; ok: boolean } | undefined
+  let copyFeedbackTimer: number | undefined
+  let copyAttempt = 0
+
   return () => {
     const locale = getUiLocale(handle)
     const copy = studyCopy(locale)
@@ -62,7 +66,7 @@ export function StudySpotBar(handle: Handle<StudySpotBarProps>) {
       waitingForSpot,
       onOpenSolverSettings,
       onOpenRangeSettings,
-      onExportSpot,
+      onCopySpot,
       multiwayPreflop,
       displayedProgress,
       showSolveProgress,
@@ -144,10 +148,25 @@ export function StudySpotBar(handle: Handle<StudySpotBarProps>) {
             mix={on('click', () => onOpenRangeSettings?.())}>
             {copy.rangeSettings}
           </button>
-          <button type="button" class="rw-btn rw-btn-sm rw-btn-outline" data-tst="study-export-spot"
-            disabled={!onExportSpot || pending} mix={on('click', () => onExportSpot?.())}>
-            {copy.exportSpot}
+          <button type="button" class="rw-btn rw-btn-sm rw-btn-outline" data-tst="study-copy-spot"
+            disabled={!onCopySpot || pending} mix={on('click', async () => {
+              if (!onCopySpot) return
+              const attempt = ++copyAttempt
+              const ok = await onCopySpot()
+              if (handle.signal.aborted || attempt !== copyAttempt) return
+              copyFeedback = { spot, ok }
+              void handle.update()
+              window.clearTimeout(copyFeedbackTimer)
+              copyFeedbackTimer = window.setTimeout(() => {
+                copyFeedback = undefined
+                if (!handle.signal.aborted) void handle.update()
+              }, 3000)
+            })}>
+            {copy.copySpot}
           </button>
+          <span role="status" class="text-[11px] text-text-secondary" data-tst="study-copy-spot-status">
+            {!pending && copyFeedback?.spot === spot ? (copyFeedback.ok ? copy.copyDone : copy.copySpotFailed) : ''}
+          </span>
 
           <button
             type="button"

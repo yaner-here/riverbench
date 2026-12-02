@@ -10,7 +10,7 @@ export type StudyWasmRun = {
   wasm: WasmSolveTrace
 }
 
-export function downloadStudySpot(
+export function formatStudySpotExport(
   spot: Required<GtoSpotQuery> & {
     playersCount: number
     street: StudyStreet
@@ -25,10 +25,9 @@ export function downloadStudySpot(
   runs: readonly StudyWasmRun[],
   failure?: string,
 ) {
-  const exportedAt = new Date().toISOString()
-  const payload = {
+  return JSON.stringify({
     schemaVersion: 1,
-    exportedAt,
+    exportedAt: new Date().toISOString(),
     spot,
     solver: {
       status: failure ? 'failed' : runs.length ? 'completed' : 'no-wasm-run',
@@ -37,13 +36,5 @@ export function downloadStudySpot(
       runs,
       error: failure,
     },
-  }
-  const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = `riverbench-study-${spot.street}-${spot.board || 'no-board'}-${exportedAt.replaceAll(':', '-')}.json`
-  document.body.append(link)
-  link.click()
-  link.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }, null, 2)
 }

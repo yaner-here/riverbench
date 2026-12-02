@@ -22,7 +22,7 @@ import { LocaleScope, watchLocale } from '../../../ui/public/locale-scope.tsx'
 import { routeHref } from '../../../ui/public/navigation.tsx'
 import { appearanceKey, parseAppearance } from '../../../ui/public/settings-model.ts'
 import { copyClassicRange, studyRangeExport } from './range-export.ts'
-import { downloadStudySpot, type StudyWasmRun } from './study-spot-export.ts'
+import { formatStudySpotExport, type StudyWasmRun } from './study-spot-export.ts'
 import {
   DEFAULT_GAME_MODES,
   PLO_SOLVED_SPOT_PRESETS,
@@ -2537,9 +2537,9 @@ export const StudyPage = clientEntry(
                 waitingForSpot={!initializedBrowser || loadingSpot}
                 onOpenSolverSettings={initializedBrowser ? openSolverSettings : undefined}
                 onOpenRangeSettings={initializedBrowser ? () => showRangeSettings?.() : undefined}
-                onExportSpot={initializedBrowser ? () => {
+                onCopySpot={initializedBrowser ? () => {
                   const failure = failedWasmSolve?.nodeKey === waitingNodeKey() ? failedWasmSolve : undefined
-                  downloadStudySpot({
+                  const text = formatStudySpotExport({
                     gametype, depth, playersCount: activePlayersCount, street: currentStreet, board: activeBoardStr,
                     preflopActions: effectivePreflopActions, flopActions: effectiveFlopActions,
                     turnActions: effectiveTurnActions, riverActions: effectiveRiverActions, historySpot,
@@ -2547,6 +2547,7 @@ export const StudyPage = clientEntry(
                     facingBetBb: handProg.facingBetBb,
                     stacksBb: handProg.remainingBySeat, activeSeats: handProg.currentActivePositions,
                   }, currentSolveSettings, failure?.runs ?? (currentSpot && wasmRunsByResult.get(currentSpot)) ?? [], failure?.error)
+                  return copyClassicRange(text, navigator.clipboard)
                 } : undefined}
                 multiwayPreflop={multiwayPreflop}
                 displayedProgress={displayedProgress}
