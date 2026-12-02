@@ -13,6 +13,17 @@ export const WASM_STOP_LABELS = {
 } as const
 export type WasmStopReason = keyof typeof WASM_STOP_LABELS
 
+export type WasmSolveTrace = {
+  abi: number
+  input: { model: string; trace?: string; flags?: number }
+  calls: { function: string; arguments: number[]; result?: number }[]
+  progress?: number[]
+  outputJson?: string
+  error?: string
+}
+
+export type WasmTraceReceiver = (trace: WasmSolveTrace) => void
+
 export function parseNashConvTarget(value: unknown): number | undefined {
   const target = typeof value === 'string' && value.trim() !== '' ? Number(value) : value
   return typeof target === 'number' && Number.isFinite(target) && target >= 0 ? target : undefined
@@ -326,8 +337,9 @@ if (typeof fetch === 'function' && typeof window !== 'undefined' && !(globalThis
   void preloadGtoWasm().catch(() => {})
 }
 
-export function readLastWasmError(wasm: GtoWasmExports): string {
+export function readLastWasmError(wasm: GtoWasmExports, trace?: WasmSolveTrace): string {
   const ptr = wasm.gto_last_error()
+  trace?.calls.push({ function: 'gto_last_error', arguments: [], result: ptr })
   if (!ptr) return 'Unknown GTO WASM error'
   const u8 = new Uint8Array(wasm.memory.buffer)
   let end = ptr
@@ -335,9 +347,13 @@ export function readLastWasmError(wasm: GtoWasmExports): string {
   return utf8Decoder.decode(u8.subarray(ptr, end)) || 'Unknown GTO WASM error'
 }
 
-export function readWasmOutputString(wasm: GtoWasmExports): string {
+export function readWasmOutputString(wasm: GtoWasmExports, trace?: WasmSolveTrace): string {
   const ptr = wasm.gto_output_data()
   const len = wasm.gto_output_size()
+  trace?.calls.push(
+    { function: 'gto_output_data', arguments: [], result: ptr },
+    { function: 'gto_output_size', arguments: [], result: len },
+  )
   if (!ptr || len === 0) return ''
   return utf8Decoder.decode(new Uint8Array(wasm.memory.buffer, ptr, len))
 }
@@ -356,10 +372,12 @@ export function nativeCardToJs(nativeCard: number): number {
 
 export class Arena {
   private ptrs: number[] = []
-  constructor(private readonly wasm: GtoWasmExports) {}
+  constructor(private readonly wasm: GtoWasmExports, private readonly trace?: WasmSolveTrace) {}
 
   allocBytes(src: Uint8Array): number {
-    const ptr = this.wasm.gto_alloc(Math.max(1, src.byteLength))
+    const size = Math.max(1, src.byteLength)
+    const ptr = this.wasm.gto_alloc(size)
+    this.trace?.calls.push({ function: 'gto_alloc', arguments: [size], result: ptr })
     if (!ptr) throw new Error('GTO WASM ran out of memory')
     this.ptrs.push(ptr)
     new Uint8Array(this.wasm.memory.buffer, ptr, src.byteLength).set(src)
@@ -425,7 +443,9 @@ export class Arena {
 
   freeAll() {
     for (let i = this.ptrs.length - 1; i >= 0; i--) {
-      this.wasm.gto_free(this.ptrs[i]!)
+      const ptr = this.ptrs[i]!
+      this.wasm.gto_free(ptr)
+      this.trace?.calls.push({ function: 'gto_free', arguments: [ptr] })
     }
     this.ptrs.length = 0
   }
@@ -459,43 +479,59 @@ export function createCompactWasmSession(
   modelText: string,
   flags = 0,
   wasm = getGtoWasmSync(),
+  onWasmTrace?: WasmTraceReceiver,
 ): {
   step: (batchIterations: number) => number
   isDone: () => boolean
   finalize: () => CompactSolveOutput
   destroy: () => void
 } {
-  const arena = new Arena(wasm)
+  const trace: WasmSolveTrace | undefined = onWasmTrace && {
+    abi: wasm.gto_engine_abi(), input: { model: modelText, flags }, calls: [],
+  }
+  if (trace) onWasmTrace?.(trace)
+  const wasmError = () => {
+    const message = readLastWasmError(wasm, trace)
+    if (trace) trace.error = message
+    return new Error(message)
+  }
+  const arena = new Arena(wasm, trace)
   let sessionId = 0
   try {
     const { ptr, len } = arena.allocString(modelText)
     sessionId = wasm.gto_compact_create(ptr, len, flags)
+    trace?.calls.push({ function: 'gto_compact_create', arguments: [ptr, len, flags], result: sessionId })
   } finally {
     arena.freeAll()
   }
   if (!sessionId) {
-    throw new Error(readLastWasmError(wasm))
+    throw wasmError()
   }
 
   let destroyed = false
   return {
     step(batchIterations: number): number {
       if (destroyed) throw new Error('Compact WASM session already destroyed')
-      const done = wasm.gto_compact_step(sessionId, Math.max(1, batchIterations))
-      if (done < 0) throw new Error(readLastWasmError(wasm))
+      const batch = Math.max(1, batchIterations)
+      const done = wasm.gto_compact_step(sessionId, batch)
+      trace?.calls.push({ function: 'gto_compact_step', arguments: [sessionId, batch], result: done })
+      if (done < 0) throw wasmError()
       return done
     },
     isDone(): boolean {
       if (destroyed) throw new Error('Compact WASM session already destroyed')
       const done = wasm.gto_compact_is_done(sessionId)
-      if (done < 0) throw new Error(readLastWasmError(wasm))
+      trace?.calls.push({ function: 'gto_compact_is_done', arguments: [sessionId], result: done })
+      if (done < 0) throw wasmError()
       return done === 1
     },
     finalize(): CompactSolveOutput {
       if (destroyed) throw new Error('Compact WASM session already destroyed')
       const rc = wasm.gto_compact_finalize(sessionId)
-      if (rc !== 0) throw new Error(readLastWasmError(wasm))
-      const jsonText = readWasmOutputString(wasm)
+      trace?.calls.push({ function: 'gto_compact_finalize', arguments: [sessionId], result: rc })
+      if (rc !== 0) throw wasmError()
+      const jsonText = readWasmOutputString(wasm, trace)
+      if (trace) trace.outputJson = jsonText
       const result = JSON.parse(jsonText) as CompactSolveOutput
       if (result.engine !== 'cpp17' || !Object.hasOwn(WASM_STOP_LABELS, result.stop_reason)) {
         throw new Error('Invalid C++17 WASM solve result')
@@ -506,6 +542,7 @@ export function createCompactWasmSession(
       if (!destroyed) {
         destroyed = true
         wasm.gto_compact_destroy(sessionId)
+        trace?.calls.push({ function: 'gto_compact_destroy', arguments: [sessionId] })
       }
     },
   }

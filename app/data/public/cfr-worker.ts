@@ -5,14 +5,14 @@ import {
   isCfrAbortError,
   type BrowserSolveRequest,
 } from './browser-cfr.ts'
-import { preloadGtoWasm } from './wasm-solver.ts'
+import { preloadGtoWasm, type WasmSolveTrace } from './wasm-solver.ts'
 import { sampleLivePreflop, type LivePreflopPlan } from './live-preflop.ts'
 import { solveFullTree, type FullTreePlan } from './full-tree.ts'
 
 export type CfrWorkerRequest =
-  | { id: string; kind: 'solve'; payload: BrowserSolveRequest; wasmHref?: string }
+  | { id: string; kind: 'solve'; payload: BrowserSolveRequest; wasmHref?: string; captureWasm?: boolean }
   | { id: string; kind: 'sample-preflop'; plan: LivePreflopPlan; wasmHref: string }
-  | { id: string; kind: 'full-tree'; plan: FullTreePlan; wasmHref: string }
+  | { id: string; kind: 'full-tree'; plan: FullTreePlan; wasmHref: string; captureWasm?: boolean }
   | { id: string; kind: 'cancel' }
   | {
       id: string
@@ -28,12 +28,14 @@ const activeSolves = new Map<string, AbortController>()
 
 self.onmessage = async (event: MessageEvent<CfrWorkerRequest>) => {
   const msg = event.data
+  let wasmTrace: WasmSolveTrace | undefined
+  const onWasmTrace = 'captureWasm' in msg && msg.captureWasm ? (trace: WasmSolveTrace) => { wasmTrace = trace } : undefined
   try {
     if (msg.kind === 'full-tree') {
       const wasm = await preloadGtoWasm(msg.wasmHref)
       const result = solveFullTree(msg.plan, wasm,
-        (progress) => self.postMessage({ id: msg.id, type: 'progress', progress }))
-      self.postMessage({ id: msg.id, type: 'done', ok: true, result })
+        (progress) => self.postMessage({ id: msg.id, type: 'progress', progress }), onWasmTrace)
+      self.postMessage({ id: msg.id, type: 'done', ok: true, result, wasmTrace })
       return
     }
     if (msg.kind === 'sample-preflop') {
@@ -65,8 +67,9 @@ self.onmessage = async (event: MessageEvent<CfrWorkerRequest>) => {
             }
           },
           ctrl.signal,
+          onWasmTrace,
         )
-        self.postMessage({ id: msg.id, type: 'done', ok: true, result })
+        self.postMessage({ id: msg.id, type: 'done', ok: true, result, wasmTrace })
       } finally {
         activeSolves.delete(msg.id)
       }
@@ -94,6 +97,7 @@ self.onmessage = async (event: MessageEvent<CfrWorkerRequest>) => {
       type: 'done',
       ok: false,
       error: error instanceof Error ? error.message : String(error),
+      wasmTrace,
     })
   }
 }

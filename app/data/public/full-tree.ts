@@ -1,4 +1,4 @@
-import { Arena, jsCardToNative, nativeCardToJs, readLastWasmError, readWasmOutputString, WASM_STOP_LABELS, withGtoFullTreeProgress, type CompactSolveRow, type GtoWasmExports, type WasmStopReason } from './wasm-solver.ts'
+import { Arena, jsCardToNative, nativeCardToJs, readLastWasmError, readWasmOutputString, WASM_STOP_LABELS, withGtoFullTreeProgress, type CompactSolveRow, type GtoWasmExports, type WasmSolveTrace, type WasmStopReason, type WasmTraceReceiver } from './wasm-solver.ts'
 
 export type FullTreeAlgorithm = 'vanilla' | 'cfr_plus' | 'dcfr'
 export type StudySeatRanges = Readonly<Record<string, string>>
@@ -76,23 +76,38 @@ export interface FullTreeResult {
   elapsedMs: number
 }
 
-export function solveFullTree(plan: FullTreePlan, wasm: GtoWasmExports, onProgress?: (percent: number) => void): FullTreeResult {
+export function solveFullTree(plan: FullTreePlan, wasm: GtoWasmExports, onProgress?: (percent: number) => void,
+  onWasmTrace?: WasmTraceReceiver): FullTreeResult {
   if (typeof wasm.gto_solve_full_tree !== 'function') throw new Error('全树求解器未加载，请刷新页面。')
   const start = performance.now()
-  const arena = new Arena(wasm)
+  const progress: number[] | undefined = onWasmTrace ? [] : undefined
+  const wasmTrace: WasmSolveTrace | undefined = onWasmTrace && {
+    abi: wasm.gto_engine_abi(), input: { model: plan.model, trace: plan.trace }, calls: [], progress,
+  }
+  if (wasmTrace) onWasmTrace?.(wasmTrace)
+  const arena = new Arena(wasm, wasmTrace)
   try {
     const model = arena.allocString(plan.model)
     const trace = arena.allocString(plan.trace)
-    const status = withGtoFullTreeProgress(onProgress,
+    const status = withGtoFullTreeProgress(progress ? (percent) => {
+      progress.push(percent)
+      onProgress?.(percent)
+    } : onProgress,
       () => wasm.gto_solve_full_tree(model.ptr, model.len, trace.ptr, trace.len))
+    wasmTrace?.calls.push({
+      function: 'gto_solve_full_tree', arguments: [model.ptr, model.len, trace.ptr, trace.len], result: status,
+    })
     if (status !== 0) {
-      const reason = readLastWasmError(wasm)
+      const reason = readLastWasmError(wasm, wasmTrace)
+      if (wasmTrace) wasmTrace.error = reason
       if (status !== 2) throw new Error(reason)
       const limit = reason === 'poker tree exceeds the node, work or depth budget' ? '达到节点、训练工作量或深度上限'
         : reason === 'std::bad_alloc' ? '内存不足' : reason
       throw new Error(`全树求解超出预算（${limit}）。可在求解算法设置中选择其他算法。`)
     }
-    const result = JSON.parse(readWasmOutputString(wasm)) as Omit<FullTreeResult, 'elapsedMs'>
+    const outputJson = readWasmOutputString(wasm, wasmTrace)
+    if (wasmTrace) wasmTrace.outputJson = outputJson
+    const result = JSON.parse(outputJson) as Omit<FullTreeResult, 'elapsedMs'>
     const algorithm = plan.sampledOpening || plan.sampledStudy ? 'mccfr' : plan.algorithm
     const sampled = result.sampledPreflop ?? result.sampledStudy
     if (result.engine !== 'cpp17' || result.algorithm !== algorithm || !result.rows.length ||

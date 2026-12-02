@@ -4,7 +4,7 @@ import { DEFAULT_HOLDEM_BET_PCTS, postflopCommitmentTarget, SUITS } from '../../
 import { cards, cardText, handClass, parseRange } from '../../../data/public/poker.js'
 import { classifyPostflopCombo } from '../../../data/public/postflop-hand-category.ts'
 import { runFullTreeSolve } from '../../../data/public/solver-client.ts'
-import { jsCardToNative, nativeCardToJs, type CompactSolveRow } from '../../../data/public/wasm-solver.ts'
+import { jsCardToNative, nativeCardToJs, type CompactSolveRow, type WasmSolveTrace } from '../../../data/public/wasm-solver.ts'
 import { routes, spotSolutionSearchParams } from '../../../routes.ts'
 import type { ComboItem, GtoBreakdownBucket, MatrixCell, SpotAction } from '../../../data/public/gto-library-types.ts'
 import { createEmptyHoldemMatrix, type SpotSolutionModel } from '../../../data/public/spot-solution.ts'
@@ -89,6 +89,7 @@ export async function solveStudyFullTree(
   onProgress?: (percent: number) => void,
   locks: readonly NodelockEntry[] = [],
   seatRanges?: StudySeatRanges,
+  onWasmTrace?: (plan: FullTreePlan, trace: WasmSolveTrace) => void,
 ): Promise<SpotSolutionModel> {
   const params = spotSolutionSearchParams(preview)
   params.set('cache_policy', 'bypass')
@@ -127,7 +128,7 @@ export async function solveStudyFullTree(
     plan.trace += ` study_locks ${records.length} ${records.join(' ')}`
   }
   onProgress?.(1)
-  const result = await runFullTreeSolve(plan, signal, onProgress)
+  const result = await runFullTreeSolve(plan, signal, onProgress, onWasmTrace && ((trace) => onWasmTrace(plan, trace)))
   const sampled = result.sampledPreflop ?? result.sampledStudy
   const holdemHoles = plo ? [] : parseRange('*', boardCards)
   const possibleCombos = new Map<string, number>()
