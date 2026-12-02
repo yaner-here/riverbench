@@ -221,7 +221,7 @@ export async function apiListGameModes(opts?: { variant?: string; format?: strin
   return fetchJson(routes.workbenchApi.gameModes.href() + (qs ? `?${qs}` : ''))
 }
 
-export async function apiGetSpotSolution(query: GtoSpotQuery): Promise<{
+export async function apiGetSpotSolution(query: GtoSpotQuery, options?: { cacheOnly?: boolean; signal?: AbortSignal }): Promise<{
   found: boolean
   precomputed: boolean
   fallbackToClientSolver: boolean
@@ -234,7 +234,8 @@ export async function apiGetSpotSolution(query: GtoSpotQuery): Promise<{
     riverActions: query.riverActions || undefined,
     board: query.board ? query.board.replace(/\s+/g, '') : undefined,
   })
-  return fetchJson(routes.workbenchApi.spotSolution.href() + `?${sp.toString()}`)
+  if (options?.cacheOnly) sp.set('cache_policy', 'only')
+  return fetchJson(routes.workbenchApi.spotSolution.href() + `?${sp.toString()}`, { signal: options?.signal })
 }
 
 export async function apiListAggregatedReports(query: {

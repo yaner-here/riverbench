@@ -8,6 +8,7 @@ import type {
   GtoHandClassCell,
   GtoSampleEvidence,
   GtoSpotAction,
+  GtoSpotPayload,
 } from '../../../data/public/gto-library-types.ts'
 import { SPARRING_SEAT_COUNTS, type SparringHand } from './sparring-hand.ts'
 import type { OpponentStyle } from './sparring-opponent.ts'
@@ -67,6 +68,7 @@ export interface SpotSolutionPayload {
   potBb: number
   stackBb: number
   exactPrecomputed: boolean
+  solverSource?: GtoSpotPayload['solverSource']
   sampleEvidence?: GtoSampleEvidence
   solvedInBrowser?: boolean
   rangeCoverage?: BrowserSolveResult['rangeCoverage']

@@ -1082,6 +1082,78 @@ test.skipIf(!findBrowserExecutable())('Action-line review counts, reveals and op
   }
 }, 45_000)
 
+test.skipIf(!findBrowserExecutable())('Practice omits unverified UTG 100 BB references and summarizes the verified matrix', async () => {
+  const storage = createDrizzleStorageContext({ workbenchDbPath: ':memory:', gtoDbPath: ':memory:', seedDefaults: true })
+  const app = createAppRouter({ storage })
+  const preview = computePreflopFallbackSpot({
+    gametype: 'Cash6mGeneral_6mNL50R50', depth: '100', preflopActions: '', historySpot: 0, solve: false,
+  })
+  const sampled = {
+    ...preview,
+    exactPrecomputed: true,
+    solverSource: 'sampled_mccfr',
+    sampleEvidence: {
+      sampledBrEvaluation: 'holdout', modelSha256: 'a'.repeat(64), continuation: 'Flop checkdown',
+      livePositions: ['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB'], rangeSource: 'Uniform private deals',
+      seeds: [1], trainingIterations: 1000, evaluationIterations: 1000, sampledNashConvBb100: 10,
+    },
+    matrix: Object.fromEntries(handClasses.map((hand) => [hand, {
+      ...preview.matrix[hand], combos: hand === 'AKs' ? 4 : 12,
+      probs: hand === 'AKs' ? { F: 0, 'R2.5': 1 } : { F: 1, 'R2.5': 0 },
+    }])),
+  }
+  let reference: object | null = null
+  const server = Bun.serve({
+    hostname: '127.0.0.1', port: 0,
+    fetch(request) {
+      const { pathname } = new URL(request.url)
+      if (/^\/solutions\/spot-solution\/?$/.test(pathname) && reference) {
+        return Response.json({ found: true, precomputed: true, spot: reference })
+      }
+      return app.fetch(request)
+    },
+  })
+  let browser: Awaited<ReturnType<typeof launchBrowserAndConnect>> | undefined
+  try {
+    browser = await launchBrowserAndConnect(findBrowserExecutable()!)
+    const { cdp } = browser
+    const tst = (name: string) => `[data-tst="${name}"]`
+    const select = (name: string) => cdp.clickSelector(tst(name))
+    const openReference = async () => {
+      await cdp.navigate(new URL('/practice/range', server.url).href)
+      await select('range-editor-view-gto')
+      const deadline = Date.now() + 8_000
+      while (Date.now() < deadline) {
+        const text = await cdp.eval<string>(`document.querySelector('.rw-matrix-wrap')?.innerText ?? ''`)
+        if (text.includes('UTG') && !text.includes('正在加载')) return text
+        await sleep(45)
+      }
+      throw new Error('Timed out waiting for the UTG 100 BB reference')
+    }
+
+    expect(await openReference()).toContain('没有可用的 GTO 参考范围')
+    expect(await cdp.eval(`document.querySelector('${tst('range_table_cell_0_1')}')`)).toBeNull()
+    await select('range-editor-view-diff')
+    expect(await cdp.eval(`Boolean(document.querySelector('${tst('range-editor-assessment')}'))`)).toBe(false)
+
+    reference = { ...sampled, sampleEvidence: { ...sampled.sampleEvidence, sampledBrEvaluation: undefined } }
+    expect(await openReference()).toContain('没有可用的 GTO 参考范围')
+
+    reference = sampled
+    expect(await openReference()).toContain('预计算采样策略')
+    expect(await cdp.eval(`document.querySelector('${tst('range_table_cell_0_1')}').textContent`)).toContain('100%')
+    await select('tab_summary')
+    expect(await cdp.eval(`document.querySelector('${tst('tab_summary')}').closest('.rw-surface').innerText`)).toContain('0.6%')
+    await select('range-editor-view-user')
+    expect(await cdp.eval(`document.querySelector('${tst('tab_summary')}').closest('.rw-surface').innerText`)).not.toContain('0.6%')
+    expect(cdp.exceptions).toEqual([])
+  } finally {
+    await browser?.closeBrowser()
+    await server.stop(true)
+    storage.close()
+  }
+}, 35_000)
+
 test.skipIf(!findBrowserExecutable())('Practice compares the live draft and previews saved ranges, and Study solves with their weights in Chromium', async () => {
   const storage = createDrizzleStorageContext({ workbenchDbPath: ':memory:', gtoDbPath: ':memory:', seedDefaults: true })
   const app = createAppRouter({ storage })
@@ -1092,6 +1164,8 @@ test.skipIf(!findBrowserExecutable())('Practice compares the live draft and prev
   const reference = {
     ...referencePreview,
     exactPrecomputed: true,
+    solverSource: 'sampled_mccfr',
+    sampleEvidence: { sampledBrEvaluation: 'holdout' },
     matrix: { AKs: { ...referencePreview.matrix.AKs, combos: 4, reach: 1, probs: { [raiseCode]: 0.75, C: 0.25 } } },
   }
   const referenceRequests: URLSearchParams[] = []

@@ -96,7 +96,7 @@ export function RangeBuilderGrid(handle: Handle<RangeBuilderGridProps>) {
           <div class="flex flex-wrap items-center gap-2 text-[12px] text-text-secondary">
             <span data-tst="range-editor-reference-context">
               {referenceLabel ?? text('此策略没有对应的参考场景', 'No reference scenario for this strategy')}
-              {gtoSpot?.solvedInBrowser ? text(' · 浏览器近似求解', ' · Approximate browser solve') : null}
+              {gtoSpot?.solverSource === 'sampled_mccfr' ? text(' · 预计算采样策略', ' · Precomputed sampled strategy') : null}
             </span>
             {referenceStatus === 'loading' ? <span role="status">{text('正在加载 GTO 参考…', 'Loading GTO reference…')}</span> : null}
             {referenceStatus === 'unavailable' && referenceLabel ? <span role="status">{text('此场景没有可用的 GTO 参考范围。', 'No GTO reference range is available for this scenario.')}</span> : null}
@@ -146,7 +146,7 @@ export function RangeBuilderGrid(handle: Handle<RangeBuilderGridProps>) {
           </div>}
         </div>
 
-        <HandMatrix
+        {(!readOnly || gtoSpot) && <HandMatrix
           layout="square"
           aria-label={readOnly ? text('GTO 参考范围矩阵', 'GTO reference range matrix') : text('169 格范围绘制矩阵', '169-class range grid')}
           mix={[compactRangeCells, attrs({ style: { marginInline: 'auto', touchAction: readOnly ? 'auto' : 'none' } })]}
@@ -198,7 +198,7 @@ export function RangeBuilderGrid(handle: Handle<RangeBuilderGridProps>) {
               </button>
             )
           }}
-        />
+        />}
       </div>
     )
   }

@@ -18,7 +18,7 @@ import {
   type RangeBrush,
   type RangeGridState,
 } from './range-builder-engine.ts'
-import { resolveTrainerSpotSolution } from './trainer-engine.ts'
+import { apiGetSpotSolution } from './practice-api.ts'
 import { RangeBuilderGrid, type RangeViewMode } from './practice-range-grid.tsx'
 import { RangeBuilderBrushControls, RangeBuilderInspector } from './practice-range-inspector.tsx'
 import { RangeStrategyLibrary } from './practice-range-strategy-library.tsx'
@@ -33,11 +33,6 @@ interface RangeSpotPreset {
   board: string
   historySpot: number
   actorPos: string
-  villainPos: string
-  relPos: 'IP' | 'OOP'
-  potType: string
-  potBb: number
-  facingBetBb?: number
 }
 
 const RANGE_SPOTS: ReadonlyArray<RangeSpotPreset> = [
@@ -50,10 +45,6 @@ const RANGE_SPOTS: ReadonlyArray<RangeSpotPreset> = [
     board: '',
     historySpot: 0,
     actorPos: 'UTG',
-    villainPos: 'BB',
-    relPos: 'IP',
-    potType: 'RFI',
-    potBb: 1.5,
   },
   {
     id: 'co-rfi',
@@ -64,10 +55,6 @@ const RANGE_SPOTS: ReadonlyArray<RangeSpotPreset> = [
     board: '',
     historySpot: 2,
     actorPos: 'CO',
-    villainPos: 'BB',
-    relPos: 'IP',
-    potType: 'RFI',
-    potBb: 1.5,
   },
   {
     id: 'btn-rfi',
@@ -78,10 +65,6 @@ const RANGE_SPOTS: ReadonlyArray<RangeSpotPreset> = [
     board: '',
     historySpot: 3,
     actorPos: 'BTN',
-    villainPos: 'BB',
-    relPos: 'IP',
-    potType: 'RFI',
-    potBb: 1.5,
   },
   {
     id: 'bb-vs-btn-srp',
@@ -92,10 +75,6 @@ const RANGE_SPOTS: ReadonlyArray<RangeSpotPreset> = [
     board: '',
     historySpot: 5,
     actorPos: 'BB',
-    villainPos: 'BTN',
-    relPos: 'OOP',
-    potType: 'SRP',
-    potBb: 4.0,
   },
   {
     id: 'btn-vs-co-3bet',
@@ -106,10 +85,6 @@ const RANGE_SPOTS: ReadonlyArray<RangeSpotPreset> = [
     board: '',
     historySpot: 4,
     actorPos: 'SB',
-    villainPos: 'BTN',
-    relPos: 'OOP',
-    potType: '3bet',
-    potBb: 4.0,
   },
   {
     id: 'bb-flop-cbet-def',
@@ -120,11 +95,6 @@ const RANGE_SPOTS: ReadonlyArray<RangeSpotPreset> = [
     board: 'AsKd7c',
     historySpot: 2,
     actorPos: 'BB',
-    villainPos: 'BTN',
-    relPos: 'OOP',
-    potType: 'SRP',
-    potBb: 7.3,
-    facingBetBb: 1.8,
   },
   {
     id: 'btn-flop-t73-cbet',
@@ -135,10 +105,6 @@ const RANGE_SPOTS: ReadonlyArray<RangeSpotPreset> = [
     board: 'Ts7h3s',
     historySpot: 1,
     actorPos: 'BTN',
-    villainPos: 'BB',
-    relPos: 'IP',
-    potType: 'SRP',
-    potBb: 5.5,
   },
 ]
 
@@ -201,27 +167,21 @@ export function PracticeRangeBuilderView(handle: Handle) {
     reference = { status: 'loading' }
     void handle.update()
     try {
-      const { spot } = await resolveTrainerSpotSolution({
+      const { precomputed, spot } = await apiGetSpotSolution({
         gametype,
         depth,
         preflopActions: sp.preflopActions,
         flopActions: sp.flopActions,
         board: sp.board,
         historySpot: sp.historySpot,
-        potBb: sp.potBb,
-        stackBb: Number(depth) || 100,
-        actorPos: sp.actorPos,
-        villainPos: sp.villainPos,
-        heroRelPos: sp.relPos,
-        potType: sp.potType,
-        isFacingBet: Boolean(sp.facingBetBb) || sp.preflopActions.includes('R'),
-        facingBetBb: sp.facingBetBb,
-        requireConditionalStats: false,
-      })
+      }, { cacheOnly: true, signal: handle.signal })
       if (seq === loadSeq && !handle.signal.aborted) {
-        const hasPolicy = Object.values(spot.matrix).some(({ probs }) =>
-          spot.actions.some(({ code }) => (probs[code] ?? 0) > 0),
-        )
+        // The legacy preflop exports lack independent evaluation. Baseline rows are synthetic.
+        const hasReferenceSource = sp.board
+          ? spot?.solverSource === 'native_cfr'
+          : spot?.solverSource === 'sampled_mccfr' && spot.sampleEvidence?.sampledBrEvaluation === 'holdout'
+        const hasPolicy = precomputed && spot?.exactPrecomputed && spot.actorPos === sp.actorPos && hasReferenceSource &&
+          Object.values(spot.matrix).some(({ probs }) => spot.actions.some(({ code }) => (probs[code] ?? 0) > 0))
         reference = hasPolicy ? { status: 'ready', spot } : { status: 'unavailable' }
       }
     } catch {
@@ -389,8 +349,8 @@ export function PracticeRangeBuilderView(handle: Handle) {
     let raiseWeightSum = 0
     let callWeightSum = 0
     for (const hc of grid) {
-      const cell = history.present[hc] ?? {}
-      for (const [k, v] of Object.entries(cell)) {
+      const cell = viewMode === 'gto' ? gtoSpot?.matrix[hc]?.probs : history.present[hc]
+      for (const [k, v] of Object.entries(cell ?? {})) {
         const kind = rangeStrategyActionKind(k)
         if (kind === 'call' || kind === 'check') callWeightSum += v
         else if (kind === 'raise') raiseWeightSum += v

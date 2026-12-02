@@ -104,7 +104,9 @@ export function RangeBuilderInspector(handle: Handle<RangeBuilderInspectorProps>
       readOnly,
       onInspectorTabClick,
     } = handle.props
-    const activeGtoCell = gtoSpot?.matrix[activeHand]
+    const candidateGtoCell = gtoSpot?.matrix[activeHand]
+    const activeGtoCell = candidateGtoCell && Object.values(candidateGtoCell.probs).some((p) => p > 0)
+      ? candidateGtoCell : undefined
     const tabs = [
       ['summary', text('概览', 'Overview'), 'tab_summary'],
       ['hands', text('手牌', 'Hands'), 'tab_hands'],
@@ -128,7 +130,7 @@ export function RangeBuilderInspector(handle: Handle<RangeBuilderInspectorProps>
           ))}
         </div>
 
-        {inspectorTab === 'summary' ? (
+        {inspectorTab === 'summary' && (!readOnly || gtoSpot) ? (
           <div class="flex flex-col gap-2.5 text-[12px] tabular-nums">
             {gradeResult ? (
               <div data-tst="range-editor-assessment" class="rounded-lg border border-primary-main/35 bg-paper-elevation2 p-3 flex flex-col gap-2">
@@ -168,15 +170,15 @@ export function RangeBuilderInspector(handle: Handle<RangeBuilderInspectorProps>
           </div>
         ) : null}
 
-        {inspectorTab === 'hands' ? (
+        {inspectorTab === 'hands' && (!readOnly || gtoSpot) ? (
           <div class="rw-surface-2 p-3 flex flex-col gap-2 text-[12px] tabular-nums">
             <div class="flex justify-between">
               <strong>{text('当前选中', 'Selected')} {activeHand}</strong>
               {activeGtoCell ? <span class="text-text-secondary">{text(`${activeGtoCell.combos} 个组合`, `${activeGtoCell.combos} combos`)}</span> : null}
             </div>
-            <div class="text-[11px] text-text-secondary">
+            {!readOnly && <div class="text-[11px] text-text-secondary">
               {Object.entries(history.present[activeHand] ?? {}).map(([key, weight]) => `${copy.action(key)} ${Math.round(weight * 100)}%`).join(' · ') || text('草稿中未标记这类手牌', 'Unmarked in your draft')}
-            </div>
+            </div>}
             {activeGtoCell ? (
               <div class="flex flex-col gap-1 pt-1 border-t border-white/10">
                 <div class="text-[11px] text-text-secondary">{text('GTO 参考频率', 'GTO reference frequencies')}</div>
@@ -187,7 +189,7 @@ export function RangeBuilderInspector(handle: Handle<RangeBuilderInspectorProps>
                   </div>
                 ))}
               </div>
-            ) : null}
+            ) : readOnly ? <div class="text-[11px] text-text-secondary">{text('此牌型没有参考频率。', 'No reference frequencies for this hand class.')}</div> : null}
           </div>
         ) : null}
 
