@@ -517,7 +517,7 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     }
   }, 20_000)
 
-  test('Study shows the best-response upper bound from WASM in the badge and solve details', async () => {
+  test('Study shows the best-response upper bound from WASM only in solve details', async () => {
     const settingsKey = 'riverbench.study-solver-settings.v1'
     const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('${settingsKey}', JSON.stringify({
       preflop: { algorithm: 'full-cfr-plus', cache: 'bypass', wasmBudget: { iterations: 4 } },
@@ -528,17 +528,17 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
         ['zh', '最佳应对收益上界', '95% 置信度 · 每个种子 4,096 次独立发牌'],
         ['en', 'Best response gain upper bound', '95% confidence · 4,096 independent deals per seed'],
       ]) {
-        const badge = '[data-tst="study-nash-conv"][data-state="response-upper-bound"]'
+        const badge = '[data-tst="study-nash-conv"]'
+        const source = '[data-tst="study-full-tree-source"]'
         await send('Network.setCookie', { name: 'rw_locale', value: locale, url: origin })
         await send('Page.navigate', { url: origin + path + '&test_response_bound=' + locale })
-        await evaluateUntil(`location.search.endsWith('test_response_bound=${locale}') && ${exists(badge)}`, 'Study response upper bound')
-        expect(await evaluate(`document.querySelector('${badge} strong').textContent`)).toBe(label)
-        const value = await evaluate(`document.querySelector('${badge} span').textContent`)
-        expect(value).toMatch(/^[0-9](\.\d{1,3})? BB$/)
-        await click('[data-tst="study-full-tree-source"]')
+        await evaluateUntil(`location.search.endsWith('test_response_bound=${locale}') && ${exists(source)}`, 'Study full-tree result')
+        expect(await evaluate(exists(badge))).toBe(false)
+        await click(source)
         const row = '[data-tst="study-full-tree-evidence"]:not([hidden]) [data-tst="study-response-upper-bound"]'
         await evaluateUntil(exists(row), 'Study response upper-bound details')
-        expect(await evaluate(`document.querySelector('${row}').firstChild.textContent`)).toBe(value)
+        expect(await evaluate(`document.querySelector('${row}').previousElementSibling.textContent`)).toBe(label)
+        expect(await evaluate(`document.querySelector('${row}').firstChild.textContent.trim()`)).toMatch(/^[0-9](\.\d{1,3})? BB$/)
         expect(await evaluate(`document.querySelector('${row} span').textContent`)).toBe(details)
         expect(await evaluate(`Boolean(document.querySelector('[data-tst="study-response-gain"]'))`)).toBe(true)
       }
@@ -647,8 +647,7 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
         }
       })()`)
       await click('.rw-action-rail [data-action-code="F"][data-picked="true"]')
-      await evaluateUntil(`${state} === 'pending' && typeof window.releaseStudyLookup === 'function'`, 'new node pending')
-      expect(await evaluate(label)).toContain('等待结果')
+      await evaluateUntil(`!${exists(badge)} && typeof window.releaseStudyLookup === 'function'`, 'badge hidden during node lookup')
       await evaluate('window.releaseStudyLookup()')
       await evaluateUntil(`${state} === 'uncomputed'`, 'uncached preflop decision')
       expect(await evaluate(label)).toContain('未计算')

@@ -10,7 +10,7 @@ function detailsText(html: string): string {
   return html.split('<dl>')[1]!.split('</dl>')[0]!.replace(/<[^>]*>/g, '')
 }
 
-test('Study always shows the current NashConv state and preserves an exact zero', async () => {
+test('Study hides the NashConv badge during lookup and preserves an exact zero after solving', async () => {
   const preview = createStudySpotPreview({
     gametype: 'Cash6mGeneral_6mNL100R100', depth: '100', board: 'AsAhAd9c7s',
     preflopActions: 'F-F-F-R2.5-F-C', flopActions: 'X-X', turnActions: 'X-X', riverActions: '', historySpot: 4,
@@ -23,8 +23,8 @@ test('Study always shows the current NashConv state and preserves an exact zero'
   expect(exact).toContain('data-state="measured"')
   expect(exact.replace(/<[^>]*>/g, '')).toContain('NashConv 0 BB')
   const pending = await render(measured, true)
-  expect(pending).toContain('data-state="pending"')
-  expect(pending.replace(/<[^>]*>/g, '')).toContain('NashConv 等待结果')
+  expect(pending).not.toContain('data-tst="study-nash-conv"')
+  expect(pending).not.toContain('等待结果')
   expect(await render()).toContain('data-state="uncomputed"')
   expect(await render({ ...preview, exactPrecomputed: true })).toContain('data-state="cache"')
 })
@@ -106,6 +106,14 @@ test('Study solve details show compact sampled training metadata and no unsuppor
   } }
   const zeroBadge = await renderToString(<StudyNashConvStatus spot={zeroEstimate} pending={false} />)
   expect(zeroBadge).not.toContain('data-tst="study-nash-conv"')
+
+  const bounded = { ...estimated, fullTreeEvidence: { ...estimated.fullTreeEvidence, evUnit: 'BB' as const,
+    sampledStudy: { ...estimated.fullTreeEvidence.sampledStudy,
+      responseUpperBound: { maxGain: 0.6148, confidence: 0.95, validationDealsPerSeed: 4096 },
+    },
+  } }
+  expect(await renderToString(<StudyNashConvStatus spot={bounded} pending={false} />)).not.toContain('data-tst="study-nash-conv"')
+  expect(detailsText(await renderToString(<StudySolveStatus spot={bounded} />))).toContain('最佳应对收益上界0.615 BB')
 })
 
 test('Study compares the single-street result before rounding NashConv for display', async () => {

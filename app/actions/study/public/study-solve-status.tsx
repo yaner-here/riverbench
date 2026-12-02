@@ -35,28 +35,26 @@ function offlineNashConv(spot: SpotSolutionModel | undefined, { sampling }: Retu
 
 export function StudyNashConvStatus(handle: Handle<{ spot?: SpotSolutionModel; pending: boolean }>) {
   return () => {
-    const locale = getUiLocale(handle)
-    const copy = studyCopy(locale)
     const { spot, pending } = handle.props
-    const { nashConv, nashConvUnit, responseUpperBound } = studyNashConv(spot, copy.prizePoolPoints)
+    if (pending) return null
+
+    const copy = studyCopy(getUiLocale(handle))
+    const { nashConv, nashConvUnit } = studyNashConv(spot, copy.prizePoolPoints)
     const value = formatNashConv(nashConv, nashConvUnit)
     const offline = offlineNashConv(spot, copy)
     const sampled = spot?.fullTreeEvidence?.algorithm === 'mccfr' || spot?.solverBackend === 'wasm_sampled_mccfr' || spot?.livePreflopEvidence
-    if (sampled && !pending && value === undefined && !responseUpperBound && offline === undefined) return null
+    if (sampled && value === undefined && offline === undefined) return null
 
     const cached = spot?.gtoLibrarySource || spot?.exactPrecomputed
-    const state = pending ? 'pending' : value !== undefined ? 'measured'
-      : responseUpperBound ? 'response-upper-bound'
-      : offline !== undefined ? 'offline-estimated' : cached ? 'cache' : 'uncomputed'
+    const state = value !== undefined ? 'measured' : offline !== undefined ? 'offline-estimated' : cached ? 'cache' : 'uncomputed'
     const text = {
-      pending: copy.nashConvPending, measured: value,
+      measured: value,
       'offline-estimated': `${copy.nashConvOfflineEstimate} ${offline}`,
-      'response-upper-bound': responseUpperBound ? formatResponseUpperBound(responseUpperBound.maxGain, nashConvUnit, locale) : undefined,
       cache: copy.nashConvCacheUnavailable, uncomputed: copy.notCalculated,
     }[state]
     return (
       <span class="rw-study-nash-conv" data-tst="study-nash-conv" data-state={state} role="status">
-        <strong>{state === 'response-upper-bound' ? copy.responseUpperBound : 'NashConv'}</strong>{' '}<span>{text}</span>
+        <strong>NashConv</strong>{' '}<span>{text}</span>
       </span>
     )
   }

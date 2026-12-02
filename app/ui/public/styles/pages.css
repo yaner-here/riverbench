@@ -547,7 +547,7 @@
 }
 
 .rw-study-nash-conv strong,
-.rw-study-nash-conv:is([data-state='measured'], [data-state='estimated'], [data-state='offline-estimated'], [data-state='response-upper-bound']) {
+.rw-study-nash-conv:is([data-state='measured'], [data-state='estimated'], [data-state='offline-estimated']) {
   color: var(--palette-text-primary);
 }
 
