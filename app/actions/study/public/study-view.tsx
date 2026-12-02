@@ -36,7 +36,7 @@ import {
   SUITS,
   analyzePreflopActions,
   analyzeStreetActions,
-  derivePreflopRangeForSeat,
+  estimateStudyPreflopRangeForSeat,
   UNMODELED_HOLDEM_COMBO_WEIGHT,
   ensureClosedNonFoldStreet,
   formatBoardCompact,
@@ -2085,7 +2085,7 @@ export const StudyPage = clientEntry(
         : { OOP: headsUpRanges.oopRange, IP: headsUpRanges.ipRange }
       const estimatedRangeFields = Object.fromEntries(Object.keys(customRangeFields).map((target, index) => {
         const seat = customRangesBySeat ? target : handProg.currentActivePositions[index]
-        return [target, seat ? derivePreflopRangeForSeat(handProg.preflop, seat) : '']
+        return [target, seat ? estimateStudyPreflopRangeForSeat(handProg.preflop, seat) : '']
       }))
       const previousStrategy = currentStreetStatus.needsNextStreetCard && waitingStrategy?.key === waitingNodeKey()
         ? waitingStrategy.spot

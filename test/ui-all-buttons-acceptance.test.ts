@@ -3595,6 +3595,17 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     await openStudyRangeSettings(browser)
     await browser.clickSelector('[data-tst="study-custom-ranges-toggle"]')
     expect(await browser.eval(`Boolean(document.querySelector('${custom} [data-tst="study-custom-seat-range"][data-seat="BTN"]:enabled'))`)).toBe(true)
+    await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-F-F-R2.5-F`)
+    await openStudyRangeSettings(browser)
+    await browser.eval(`(() => {
+      const target = document.querySelector('[data-tst="study-range-preview-target"]');
+      target.value = 'BB';
+      target.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`)
+    expect(await browser.eval(`document.querySelector('[data-tst="study-range-preview-source"]').textContent`)).toContain('尚未行动')
+    const premiumClasses = ['AA', 'AKs', 'AKo', 'KK', 'QQ']
+    expect(await browser.eval(`${JSON.stringify(premiumClasses)}.map(hand =>
+      Number(document.querySelector('[data-preview-hand="' + hand + '"]').dataset.rangeWeight))`)).toEqual([1, 1, 1, 1, 1])
   }, 20_000)
 
   test('Study keeps unavailable hand filters visible and disabled across streets', async () => {

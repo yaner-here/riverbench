@@ -100,7 +100,10 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
     const target = targets.includes(previewTarget) ? previewTarget : targets[0]
     const fieldLabel = (seat: string) => perSeat ? copy.seatRange(seat) : seat === 'OOP' ? copy.oopRange : copy.ipRange
     const manualRange = target && useCustomRanges ? ranges[target]?.trim() : undefined
-    const range = importedPreview?.range ?? (manualRange || (target ? estimatedRanges?.[target] ?? '' : ''))
+    const estimate = target ? estimatedRanges?.[target] ?? '' : ''
+    const range = importedPreview?.range ?? (manualRange || estimate)
+    const previewSource = importedPreview?.label ?? (manualRange ? copy.rangePreview.manual
+      : estimate === '*' ? copy.rangePreview.unacted : copy.rangePreview.estimated)
     if (estimatedRanges && (cachedPreview?.board !== board || cachedPreview.range !== range)) {
       cachedPreview = { range, board, result: previewHoldemRange(range, board) }
     }
@@ -229,7 +232,7 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
                   </select>
                 </div>
                 <p class="text-text-secondary break-words" data-tst="study-range-preview-source">
-                  {importedPreview?.label ?? (manualRange ? copy.rangePreview.manual : copy.rangePreview.estimated)}
+                  {previewSource}
                 </p>
                 <HandMatrix layout="square" aria-label={copy.rangePreview.title} mix={attrs({ 'data-tst': 'study-range-preview' })} renderCell={(hand) => {
                   const weight = preview?.get(hand) ?? 0

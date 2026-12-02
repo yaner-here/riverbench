@@ -124,6 +124,23 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
     expect(html).not.toContain('data-tst="matrix-action-frequency-')
   })
 
+  test('Study range preview keeps premium hands in an unopened pot and after a big-blind call', async () => {
+    const start = 'http://127.0.0.1/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions='
+    for (const [url, weight, label] of [
+      [start, 1, '该座位尚未行动'],
+      [start + 'F-F-F-R2.5-F-C&board=Ts7h3s', 0.05, '按翻前行动估算的范围'],
+    ] as const) {
+      const response = await router.fetch(new Request(url))
+      expect(response.status).toBe(200)
+      const html = await response.text()
+      expect(html.match(/data-tst="study-range-preview-source"[^>]*>([^<]+)/)?.[1] ?? '').toContain(label)
+      for (const hand of ['AA', 'AKs', 'AKo', 'KK', 'QQ']) {
+        const cellWeight = html.match(new RegExp(`data-preview-hand="${hand}" data-range-weight="([^"]+)"`))?.[1]
+        expect(Number(cellWeight)).toBeCloseTo(weight)
+      }
+    }
+  })
+
   test('direct postflop requests SSR the requested board without the bundled strategy', async () => {
     const response = await router.fetch(new Request(
       'http://127.0.0.1/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-C-C-R2.5-C-F-C-C&board=5sKs6c',
