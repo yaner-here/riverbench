@@ -40,7 +40,7 @@ export function PloStudyView(
     plo4: { enabled: false, ranges: {} },
     plo5: { enabled: false, ranges: {} },
   }
-  let rangeSettingsDialog: HTMLDialogElement | undefined
+  let showRangeSettings: (() => void) | undefined
 
   return () => {
     const locale = getUiLocale(handle)
@@ -56,7 +56,6 @@ export function PloStudyView(
     const holeCardCount = ploMode === 'plo5' ? 5 : 4
     const draft = drafts[ploMode]
     const progression = simulateHandProgression(node)
-    const ranges = Object.fromEntries(progression.currentActivePositions.map((seat) => [seat, draft.ranges[seat] ?? '']))
     const settings = solverSettings[node.street]
     const method = studyLiveMethod(settings, { canSample: true, canSolveHeadsUp: false })
     const solveUnavailable = settings.cache === 'only' ? study.solveStatus.offlineOnly
@@ -94,7 +93,7 @@ export function PloStudyView(
           <div class="flex flex-wrap items-center gap-2">
             <button type="button" class="rw-btn rw-btn-sm rw-btn-outline" data-tst="study-range-settings-open"
               aria-haspopup="dialog" aria-controls="study-range-settings-dialog" disabled={!onOpenSolverSettings}
-              mix={on('click', () => rangeSettingsDialog?.showModal())}>{study.rangeSettings}</button>
+              mix={on('click', () => showRangeSettings?.())}>{study.rangeSettings}</button>
             {activeSpot && !liveEvidence ? <a
               href={buildPracticeTrainerHref({
                 gametype: activePloModeId,
@@ -151,19 +150,11 @@ export function PloStudyView(
         </div>
 
         <StudyRangeSettingsDialog
-          setDialogRef={(dialog) => { rangeSettingsDialog = dialog }}
-          ranges={ranges}
+          setOpen={(open) => { showRangeSettings = open }}
+          seatInputs={{ seats: progression.currentActivePositions, drafts: draft.ranges }}
           perSeat
           rangeHelp={copy.seatRangeHelp(holeCardCount)}
-          useCustomRanges={draft.enabled}
-          onUseCustomRangesClick={() => {
-            draft.enabled = !draft.enabled
-            void handle.update()
-          }}
-          onRangeChange={(seat, range) => {
-            draft.ranges[seat] = range
-            void handle.update()
-          }}
+          customRanges={draft}
           locks={[]}
           removeNodelock={(hand) => onRemoveLock?.(hand)}
           solvingCfr={loading && customRangesApplied}

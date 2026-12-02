@@ -40,7 +40,6 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
           'data-tst="tab_breakdown"',
           'data-tst="tab_reports"',
           'data-tst="study-range-settings-open"',
-          'data-tst="study-range-settings-dialog"',
           'data-tst="study-right-inspector"',
           '当前节点暂无策略数据。',
           'data-tst="study-section-filters"',
@@ -52,7 +51,7 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
       ['/solutions?strategy_view=strategy', ['id="study-data-overview"', 'rw-matrix-13x13']],
       ['/solutions?strategy_view=reports', ['翻牌聚合', '全部翻牌', '子集 25', '彩虹面', 'rw-matrix-13x13']],
       ['/study/breakdown', ['成牌/听牌', 'id="study-data-breakdown"', '当前节点暂无策略数据。', 'rw-matrix-13x13']],
-      ['/study/custom?data_tab=reports', ['id="study-data-reports"', 'data-tst="study-report-filters"', '运行浏览器 CFR 解算']],
+      ['/study/custom?data_tab=reports', ['id="study-data-reports"', 'data-tst="study-report-filters"', 'data-tst="study-range-settings-open"']],
       ['/solutions/plo', ['PLO4', 'PLO5', 'PLO4Cash6m500zSimpleAI', 'data-tst="plo-custom-board"']],
       ['/play', ['本地扑克练习', '进入 GTO 训练器', '打开手牌复盘']],
     ]
@@ -64,6 +63,8 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
       for (const tok of tokens) {
         expect(html).toContain(tok)
       }
+      expect(html).not.toContain('data-tst="study-range-settings-dialog"')
+      expect(html).not.toContain('data-tst="study-solver-settings-dialog"')
       if (path === '/study/strategy') {
         expect(html).not.toContain('data-tst="study-report-filters"')
       }
@@ -114,31 +115,13 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
     expect(html).toMatch(/<button\b(?=[^>]*data-tst="matrix-display-strategy")(?=[^>]*\bdisabled(?:[\s=>]))/)
     expect(html).toMatch(/<fieldset\b(?=[^>]*rw-study-hand-filters)(?=[^>]*\bdisabled(?:[\s=>]))/)
     expect(html).not.toContain('data-tst="study-custom-settings"')
-    expect(html).toMatch(/<dialog\b[^>]*data-tst="study-range-settings-dialog"[^>]*>/)
-    expect(html.match(/data-preview-hand="/g)).toHaveLength(169)
-    expect(html).toContain('data-tst="study-custom-ranges-toggle"')
+    expect(html).not.toContain('data-preview-hand="')
+    expect(html).toContain('data-tst="study-range-settings-open"')
     expect(html).not.toContain('多人翻前暂不支持')
     expect(html).not.toContain('data-tst="study-apply-nodelock"')
-    expect(html).toContain('data-tst="cfr_solve_btn"')
+    expect(html).not.toContain('data-tst="cfr_solve_btn"')
     expect(html).not.toContain('data-tst="shrtbtn_practice_spot"')
     expect(html).not.toContain('data-tst="matrix-action-frequency-')
-  })
-
-  test('Study range preview keeps premium hands in an unopened pot and after a big-blind call', async () => {
-    const start = 'http://127.0.0.1/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions='
-    for (const [url, weight, label] of [
-      [start, 1, '该座位尚未行动'],
-      [start + 'F-F-F-R2.5-F-C&board=Ts7h3s', 0.05, '按翻前行动估算的范围'],
-    ] as const) {
-      const response = await router.fetch(new Request(url))
-      expect(response.status).toBe(200)
-      const html = await response.text()
-      expect(html.match(/data-tst="study-range-preview-source"[^>]*>([^<]+)/)?.[1] ?? '').toContain(label)
-      for (const hand of ['AA', 'AKs', 'AKo', 'KK', 'QQ']) {
-        const cellWeight = html.match(new RegExp(`data-preview-hand="${hand}" data-range-weight="([^"]+)"`))?.[1]
-        expect(Number(cellWeight)).toBeCloseTo(weight)
-      }
-    }
   })
 
   test('direct postflop requests SSR the requested board without the bundled strategy', async () => {

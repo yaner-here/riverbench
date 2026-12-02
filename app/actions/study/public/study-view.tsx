@@ -193,7 +193,8 @@ export const StudyPage = clientEntry(
     let exportDialog: HTMLDialogElement | undefined
     let nodelockDialog: HTMLDialogElement | undefined
     let solverSettingsDialog: HTMLDialogElement | undefined
-    let rangeSettingsDialog: HTMLDialogElement | undefined
+    let showRangeSettings: (() => void) | undefined
+    let solverSettingsMounted = false
     let railEl: HTMLElement | undefined
 
     // Primary Study Solution state
@@ -263,7 +264,7 @@ export const StudyPage = clientEntry(
     const customSeatRanges: StudyRangesByStreet = { preflop: {}, flop: {}, turn: {}, river: {} }
     const appliedSeatRanges = new WeakMap<SpotSolutionModel, StudySeatRanges>()
     let fullTreeLockSource: SpotSolutionModel | undefined
-    let useCustomRanges = false
+    const customRangeSettings = { enabled: false }
     let betSizesText = '33, 75, 125'
     let inlineLockDraft: { spot: SpotSolutionModel; hand: string; probs: Record<string, number> } | undefined
     let lockEditHand = 'AKs'
@@ -574,7 +575,7 @@ export const StudyPage = clientEntry(
       const numOpponents = meta?.numOpponents ?? (progression?.preflop.readyForFlop && progression.street !== 'preflop'
         ? Math.max(1, progression.currentActivePositions.length - 1)
         : undefined)
-      const manual = progression && activeTab === 'custom' && useCustomRanges ? holdemHeadsUpRanges(progression) : undefined
+      const manual = progression && activeTab === 'custom' && customRangeSettings.enabled ? holdemHeadsUpRanges(progression) : undefined
       const estimateRanges = activeTab === 'custom' ? !manual?.oopRange || !manual?.ipRange : meta?.estimateRanges
       const automaticRanges = Boolean(progression && estimateRanges)
       const headsUp = (previousRequest?.numOpponents ?? numOpponents ?? 1) === 1
@@ -913,7 +914,7 @@ export const StudyPage = clientEntry(
           spot = createCurrentNodePreview()
           showUnavailable(unavailable)
         } else if (fullTree) {
-          const overrides = useCustomRanges
+          const overrides = customRangeSettings.enabled
             ? Object.fromEntries(handProg.currentActivePositions.flatMap((seat) => {
               const range = customSeatRanges[street][seat]?.trim()
               return range ? [[seat, range]] : []
@@ -1880,12 +1881,19 @@ export const StudyPage = clientEntry(
       />
     )
 
-    const openSolverSettings = () => {
-      solverSettingsDialog?.querySelector('form')?.reset()
-      solverSettingsDialog?.showModal()
+    const openSolverSettings = async () => {
+      if (!solverSettingsDialog?.isConnected) {
+        solverSettingsMounted = true
+        await handle.update()
+      }
+      const dialog = solverSettingsDialog
+      if (!dialog?.isConnected || dialog.open) return
+      dialog.querySelector('form')?.reset()
+      dialog.showModal()
     }
 
     const renderSolverSettings = (street: StudyStreet, progression?: HandProgressionState) => {
+      if (!solverSettingsMounted) return null
       const isPlo = progression === undefined
       const liveMethod = (settings: StudySolverSettings[StudyStreet]) => progression
         ? holdemStudyMethod(progression, settings, street, activeTab === 'custom')
@@ -2331,10 +2339,6 @@ export const StudyPage = clientEntry(
         filterSuit = s
         void handle.update()
       }
-      const onUseCustomRangesClick = () => {
-        useCustomRanges = !useCustomRanges
-        void handle.update()
-      }
       const onSolve = () => {
         if (customSolveUnavailable) return
         if (!customRangesBySeat) {
@@ -2498,6 +2502,7 @@ export const StudyPage = clientEntry(
         void handle.update()
       }
 
+      let rangeOverview: ReturnType<typeof studyRangeOverview> | undefined
       const workspace = (
         <section
           id="study"
@@ -2525,7 +2530,7 @@ export const StudyPage = clientEntry(
                 currentSpot={currentSpot}
                 waitingForSpot={!initializedBrowser || loadingSpot}
                 onOpenSolverSettings={initializedBrowser ? openSolverSettings : undefined}
-                onOpenRangeSettings={initializedBrowser ? () => rangeSettingsDialog?.showModal() : undefined}
+                onOpenRangeSettings={initializedBrowser ? () => showRangeSettings?.() : undefined}
                 multiwayPreflop={multiwayPreflop}
                 displayedProgress={displayedProgress}
                 showSolveProgress={showSolveProgress}
@@ -2827,18 +2832,15 @@ export const StudyPage = clientEntry(
           {renderSolverSettings(currentStreet, handProg)}
           <StudyRangeSettingsDialog
             solveUnavailable={customSolveUnavailable}
-            ranges={customSeatRanges[currentStreet]}
-            overview={studyRangeOverview(handProg, boardCardsList, customSeatRanges, (street, seat, range) => {
+            getOverview={() => rangeOverview ??= studyRangeOverview(handProg, boardCardsList, customSeatRanges, (street, seat, range) => {
               customSeatRanges[street][seat] = range
-              useCustomRanges = true
-              void handle.update()
             })}
-            setDialogRef={(dialog) => { rangeSettingsDialog = dialog }}
+            setOpen={(open) => { showRangeSettings = open }}
             perSeat={customRangesBySeat}
             locks={customDraft.locks}
             betSizesText={betSizesText}
             unmodeledComboWeight={UNMODELED_HOLDEM_COMBO_WEIGHT}
-            useCustomRanges={useCustomRanges}
+            customRanges={customRangeSettings}
             removeNodelock={removeNodelock}
             solvingCfr={solvingCfr}
             solveProgress={solveProgress}
@@ -2847,7 +2849,6 @@ export const StudyPage = clientEntry(
               betSizesText = value
               void handle.update()
             }}
-            onUseCustomRangesClick={onUseCustomRangesClick}
             onSolve={onSolve}
             setSolveButtonLabelRef={(el) => {
               cfrSolveBtnLabelEl = el

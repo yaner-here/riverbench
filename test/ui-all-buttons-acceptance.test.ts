@@ -3492,6 +3492,8 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     const labelCount = `document.querySelectorAll('.rw-study-matrix-body [data-hand] > :is(span, small)').length`
     await browser.setViewport(390, 844)
     await browser.navigate(`${ctx.baseUrl}/study/strategy`)
+    const solver = '[data-tst="study-solver-settings-dialog"]'
+    expect(await browser.eval(`document.querySelector('${custom}, ${solver}')`)).toBeNull()
     expect(await browser.eval(`document.querySelector('[data-tst="study-matrix-compact"]')`)).toBeNull()
     expect(await browser.eval(labelCount)).toBe(0)
     expect(await browser.eval(placement)).toBe('below')
@@ -3539,6 +3541,11 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     expect(await browser.eval(customOpen)).toBe(false)
     await openStudyRangeSettings(browser)
     expect(await browser.eval(customOpen)).toBe(true)
+    expect(await browser.eval(`document.querySelector('${solver}')`)).toBeNull()
+    expect(await browser.eval(`(() => {
+      const dialog = document.querySelector('${custom}');
+      return [getComputedStyle(dialog).transitionProperty, getComputedStyle(dialog, '::backdrop').backdropFilter];
+    })()`)).toEqual(['none', 'none'])
     expect(await browser.eval(`document.activeElement.dataset.tst`)).toBe('study-custom-ranges-toggle')
     await browser.clickSelector('[data-tst="study-range-settings-close"]')
     expect(await browser.eval(customOpen)).toBe(false)
@@ -3630,8 +3637,9 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     await browser.clickSelector(studyRangeTile('preflop', 'BB'))
     expect(await browser.eval(`document.querySelector('[data-tst="study-range-preview-source"]').textContent`)).toContain('尚未行动')
     const premiumClasses = ['AA', 'AKs', 'AKo', 'KK', 'QQ']
-    expect(await browser.eval(`${JSON.stringify(premiumClasses)}.map(hand =>
-      Number(document.querySelector('[data-preview-hand="' + hand + '"]').dataset.rangeWeight))`)).toEqual([1, 1, 1, 1, 1])
+    const premiumWeights = () => browser.eval<number[]>(`${JSON.stringify(premiumClasses)}.map(hand =>
+      Number(document.querySelector('[data-preview-hand="' + hand + '"]').dataset.rangeWeight))`)
+    expect(await premiumWeights()).toEqual([1, 1, 1, 1, 1])
     expect(await browser.eval(`[...document.querySelectorAll('[data-tst="study-range-street"]')]
       .map(row => [row.dataset.street, row.querySelectorAll('button canvas').length])`))
       .toEqual([['preflop', 6]])
@@ -3654,6 +3662,18 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       .map(tile => tile.getBoundingClientRect().top)).size`)).toBe(1)
     expect(await browser.eval(`document.querySelector('${custom}').scrollWidth === document.querySelector('${custom}').clientWidth`)).toBe(true)
     await browser.setViewport(1440, 900)
+
+    const solverKey = 'riverbench.study-solver-settings.v1'
+    await browser.eval(`localStorage.setItem('${solverKey}', JSON.stringify({flop: {cache: 'only'}}))`)
+    try {
+      await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-F-F-R2.5-F-C&board=Ts7h3s`)
+      await openStudyRangeSettings(browser)
+      await browser.clickSelector(studyRangeTile('flop', 'BB'))
+      expect(await browser.eval(`document.querySelector('[data-tst="study-range-preview-source"]').textContent`)).toContain('按翻前行动估算的范围')
+      for (const weight of await premiumWeights()) expect(weight).toBeCloseTo(0.05)
+    } finally {
+      await browser.eval(`localStorage.removeItem('${solverKey}')`)
+    }
   }, 45_000)
 
   test('Study keeps unavailable hand filters visible and disabled across streets', async () => {

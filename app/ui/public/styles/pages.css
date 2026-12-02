@@ -298,12 +298,19 @@
   max-inline-size: 100%;
 }
 
+#study-range-settings-dialog {
+  transform: none;
+  transition: none;
+}
+
 #study-range-settings-dialog:modal {
   overscroll-behavior: contain;
   scroll-padding-block: 60px 78px;
 }
 
 #study-range-settings-dialog::backdrop {
+  backdrop-filter: none;
+  transition: none;
   overflow: hidden;
   overscroll-behavior: contain;
 }
