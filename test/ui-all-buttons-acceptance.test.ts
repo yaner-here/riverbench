@@ -1262,6 +1262,9 @@ test.skipIf(!findBrowserExecutable())('Practice compares the live draft and prev
       expect(await cdp.eval(`document.querySelectorAll(${selector}).length`)).toBe(1)
       expect(await cdp.eval(`document.querySelector(${selector}).childElementCount`)).toBe(0)
     }
+    const mixedPreview: Array<[number, string]> = [
+      [0.35, '--clr-R1'], [0.63, '--clr-R1'], [0.9, '--clr-C'],
+    ]
     const editedPreview: Array<[number, string]> = [
       [0.35, '--clr-R1'], [0.63, '--clr-C'], [0.9, '--palette-paper-elevation4'],
     ]
