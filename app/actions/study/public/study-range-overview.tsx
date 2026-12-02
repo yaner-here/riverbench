@@ -95,7 +95,7 @@ export function StudyRangeOverview(handle: Handle<{
                     mix={on('click', () => onSelect({ street, seat }))}>
                     <RangeThumbnail range={range} board={board} getWeights={getWeights} />
                     <span>{seat}</span>
-                    {current ? <small>{copy.rangePreview.acting}</small> : isFolded ? <small>{copy.rangePreview.folded}</small> : null}
+                    {isFolded ? <small>{copy.rangePreview.folded}</small> : null}
                   </button>
                 )
               })}
