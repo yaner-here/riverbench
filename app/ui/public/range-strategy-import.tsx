@@ -7,8 +7,9 @@ import { getUiLocale } from './locale-scope.tsx'
 import { listRangeStrategies } from './range-strategies-api.ts'
 import { RangeStrategyCard, watchRangeStrategyPalette } from './range-strategy-card.tsx'
 
-type ImportStatus = 'board' | 'blocked' | 'imported'
+type ImportStatus = 'board' | 'blocked' | 'empty' | 'imported'
 type ImportStrategy = Pick<RangeStrategyRecord, 'id' | 'name' | 'depth' | 'grid'> & { preset?: boolean }
+export type RangeStrategySelection = { id: string; action: RangeStrategyAction; label: string; range: string }
 
 const actionLabels: Record<RangeStrategyAction, readonly [string, string]> = {
   continue: ['非弃牌范围', 'Non-fold range'],
@@ -19,21 +20,24 @@ const actionLabels: Record<RangeStrategyAction, readonly [string, string]> = {
 
 const selectClass = 'h-8 w-full min-w-0 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary'
 
-export function RangeStrategyImport(handle: Handle<{
-  testIdPrefix: 'study' | 'trainer'
+type RangeStrategyImportProps = {
+  testIdPrefix: 'study'
+  selection?: RangeStrategySelection
+  onSelect: (selection: RangeStrategySelection) => void
+} | {
+  testIdPrefix: 'trainer'
   board: string
   targets: readonly string[]
-  preferredTarget?: string
   targetLabel?: (target: string) => string
   onImport: (target: string, range: string) => void
-  onPreview?: (selection?: { label: string; range: string }) => void
-}>) {
+}
+
+export function RangeStrategyImport(handle: Handle<RangeStrategyImportProps>) {
   let strategies: RangeStrategyRecord[] = []
   let loadState: 'idle' | 'loading' | 'ready' | 'error' = 'idle'
   let selectedId = ''
   let selectedAction: RangeStrategyAction = 'continue'
   let target = ''
-  let lastPreferredTarget: string | undefined
   let status: ImportStatus | undefined
   let importedTarget = ''
   let expanded = false
@@ -41,13 +45,6 @@ export function RangeStrategyImport(handle: Handle<{
   const presets = (): ImportStrategy[] => RANGE_STRATEGY_PRESETS.map(({ id, name, depth, grid }) => ({
     id: `preset:${id}`, name: name[getUiLocale(handle)], depth, grid, preset: true,
   }))
-
-  const publishPreview = () => {
-    const strategy = [...presets(), ...strategies].find(({ id }) => id === selectedId)
-    const range = strategy ? strategyRangeText(strategy.grid, selectedAction) : ''
-    const action = actionLabels[selectedAction][getUiLocale(handle) === 'zh' ? 0 : 1]
-    handle.props.onPreview?.(strategy && range ? { label: `${strategy.name} · ${action}`, range } : undefined)
-  }
 
   const loadStrategies = async () => {
     if (loadState === 'loading') return
@@ -61,7 +58,6 @@ export function RangeStrategyImport(handle: Handle<{
       if (!selected) selectedId = ''
       if (!selected || !strategyRangeActions(selected.grid).includes(selectedAction)) selectedAction = 'continue'
       loadState = 'ready'
-      if (expanded) publishPreview()
     } catch {
       if (handle.signal.aborted) return
       loadState = 'error'
@@ -69,14 +65,20 @@ export function RangeStrategyImport(handle: Handle<{
     void handle.update()
   }
 
+  handle.queueTask((signal) => {
+    if (!signal.aborted && handle.props.testIdPrefix === 'study') void loadStrategies()
+  })
+
   const applyStrategy = (strategy: ImportStrategy, selectedTarget: string) => {
+    const props = handle.props
+    if (props.testIdPrefix !== 'trainer') return
     const range = strategyRangeText(strategy.grid, selectedAction)
     try {
-      if (!range || !parseRange(range, cards(handle.props.board)).length) status = 'blocked'
+      if (!range || !parseRange(range, cards(props.board)).length) status = 'blocked'
       else {
         status = 'imported'
         importedTarget = selectedTarget
-        handle.props.onImport(selectedTarget, range)
+        props.onImport(selectedTarget, range)
       }
     } catch {
       status = 'board'
@@ -89,58 +91,50 @@ export function RangeStrategyImport(handle: Handle<{
     const text = (cn: string, en: string) => zh ? cn : en
     const palette = readPalette()
     const systemPresets = presets()
-    const selected = [...systemPresets, ...strategies].find(({ id }) => id === selectedId)
+    const props = handle.props
+    const study = props.testIdPrefix === 'study'
+    const activeId = study ? props.selection?.id : selectedId
+    const activeAction = study ? props.selection?.action : selectedAction
+    const selected = [...systemPresets, ...strategies].find(({ id }) => id === activeId)
     const actions = selected ? strategyRangeActions(selected.grid) : []
-    const { targets, preferredTarget, testIdPrefix, targetLabel = (seat: string) => seat } = handle.props
-    if (preferredTarget !== lastPreferredTarget) {
-      lastPreferredTarget = preferredTarget
-      if (target !== preferredTarget) status = undefined
-      target = preferredTarget ?? ''
+    const { testIdPrefix } = props
+    const targets = study ? [] : props.targets
+    const targetLabel = (!study && props.targetLabel) || ((seat: string) => seat)
+    const choose = (strategy: ImportStrategy, action: RangeStrategyAction) => {
+      status = undefined
+      if (study) {
+        const range = strategyRangeText(strategy.grid, action)
+        if (range) props.onSelect({ id: strategy.id, action, label: `${strategy.name} · ${text(...actionLabels[action])}`, range })
+        else status = 'empty'
+      } else {
+        selectedId = strategy.id
+        selectedAction = action
+      }
+      void handle.update()
     }
     const selectedTarget = targets.includes(target) ? target : targets[0]
     const statusText = {
       board: text('请先输入有效的公共牌。', 'Enter a valid board first.'),
       blocked: text('当前行动没有未被公共牌阻断的组合。', 'No combos for this action remain on the current board.'),
+      empty: text('此策略没有可导入的组合。', 'This strategy has no combos to import.'),
       imported: text(`已应用至${targetLabel(importedTarget)}。`, `Applied to ${targetLabel(importedTarget)}.`),
     }
     const renderCards = (items: readonly ImportStrategy[], label: string) => (
       <div class="min-w-0">
         <span class="text-text-secondary">{label}</span>
         <div class="rw-range-library-cards rw-range-import-cards" role="group" aria-label={label}>
-          {items.map(({ id, name, depth, grid, preset }) => (
-            <RangeStrategyCard key={id} name={name} depth={depth} grid={grid} palette={palette}
-              testId={`${testIdPrefix}-range-${preset ? 'preset' : 'strategy'}`} strategyId={id} selected={selectedId === id}
-              onLoad={() => {
-                if (selectedId === id) return
-                selectedId = id
-                selectedAction = 'continue'
-                status = undefined
-                publishPreview()
-                void handle.update()
-              }}
+          {items.map((strategy) => (
+            <RangeStrategyCard key={strategy.id} name={strategy.name} depth={strategy.depth} grid={strategy.grid} palette={palette}
+              testId={`${testIdPrefix}-range-${strategy.preset ? 'preset' : 'strategy'}`} strategyId={strategy.id} selected={activeId === strategy.id}
+              onLoad={() => choose(strategy, activeId === strategy.id ? activeAction ?? 'continue' : 'continue')}
             />
           ))}
         </div>
       </div>
     )
 
-    return (
-      <details
-        class="min-w-0 rounded-md border border-white/10 bg-paper-elevation2"
-        data-tst={`${testIdPrefix}-saved-range-import`}
-        mix={on('toggle', ({ currentTarget }) => {
-          expanded = currentTarget.open
-          if (expanded) {
-            publishPreview()
-            void loadStrategies()
-          } else handle.props.onPreview?.()
-          void handle.update()
-        })}
-      >
-        <summary class="cursor-pointer p-2 text-text-primary">
-          {text('从范围库导入', 'Import from range library')}
-        </summary>
-        {expanded && <div class="grid min-w-0 gap-2 px-2 pb-2">
+    const content = () => (
+        <div class={study ? 'grid min-w-0 gap-2' : 'grid min-w-0 gap-2 px-2 pb-2'}>
           {renderCards(systemPresets, text('系统预设 · 六人桌现金局', 'System presets · 6-max cash'))}
           {loadState === 'error' ? (
             <div class="grid gap-2" role="status">
@@ -151,12 +145,23 @@ export function RangeStrategyImport(handle: Handle<{
             </div>
           ) : loadState === 'idle' ? null : loadState === 'loading' ? (
             <span role="status" class="text-text-secondary">{text('正在加载…', 'Loading…')}</span>
-          ) : !strategies.length ? (
+          ) : !strategies.length ? study ? (
+            <p class="text-text-secondary">{text('我的策略为空', 'No saved strategies')}</p>
+          ) : (
             <a class="text-primary-main underline" href={routes.practice.section.href({ section: 'range' })}>
               {text('到范围构建器保存策略', 'Save a strategy in the Range Builder')}
             </a>
           ) : renderCards(strategies, text('我的策略', 'My strategies'))}
-          {selected ? (
+          {selected && study ? (
+            <div class="flex flex-wrap gap-1" role="group" aria-label={text('按行动频率加权', 'Weight by action frequency')}>
+              {actions.map((action) => (
+                <button key={action} type="button" class="rw-toggle-btn" aria-pressed={activeAction === action}
+                  data-tst={`study-range-action-${action}`} mix={on('click', () => choose(selected, action))}>
+                  {text(...actionLabels[action])}
+                </button>
+              ))}
+            </div>
+          ) : selected ? (
             <>
               <label class="flex min-w-0 flex-col gap-1">
                 <span class="text-text-secondary">{text('按行动频率加权', 'Weight by action frequency')}</span>
@@ -168,10 +173,7 @@ export function RangeStrategyImport(handle: Handle<{
                   mix={on('change', ({ currentTarget }) => {
                     const picked = actions.find((action) => action === currentTarget.value)
                     if (!picked) return
-                    selectedAction = picked
-                    status = undefined
-                    publishPreview()
-                    void handle.update()
+                    choose(selected, picked)
                   })}
                 >
                   {actions.length ? actions.map((action) =>
@@ -213,7 +215,20 @@ export function RangeStrategyImport(handle: Handle<{
               {statusText[status]}
             </span>
           ) : null}
-        </div>}
+        </div>
+    )
+
+    if (study) return <section class="rw-study-range-library" data-tst="study-saved-range-import">{content()}</section>
+
+    return (
+      <details class="min-w-0 rounded-md border border-white/10 bg-paper-elevation2" data-tst="trainer-saved-range-import"
+        mix={on('toggle', ({ currentTarget }) => {
+          expanded = currentTarget.open
+          if (expanded) void loadStrategies()
+          void handle.update()
+        })}>
+        <summary class="cursor-pointer p-2 text-text-primary">{text('从范围库导入', 'Import from range library')}</summary>
+        {expanded && content()}
       </details>
     )
   }

@@ -1400,6 +1400,11 @@ button.rw-matrix-cell:hover,
   overflow: auto;
 }
 
+.rw-study-range-library .rw-range-import-cards {
+  max-block-size: none;
+  overflow: visible;
+}
+
 .rw-range-import-cards .rw-range-library-card {
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto 1fr;

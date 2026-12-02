@@ -5,7 +5,7 @@ import { closeTopLayerDialog, handleDialogBackdropClick } from '../../../ui/publ
 import { HandMatrix } from '../../../ui/public/hand-matrix.tsx'
 import { WorkbenchIcon } from '../../../ui/public/icons.tsx'
 import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
-import { RangeStrategyImport } from '../../../ui/public/range-strategy-import.tsx'
+import { RangeStrategyImport, type RangeStrategySelection } from '../../../ui/public/range-strategy-import.tsx'
 import { studyCopy } from './study-copy.ts'
 import { StudyRangeOverview, type RangeSelection, type StudyRangeOverviewData } from './study-range-overview.tsx'
 import type { NodelockEntry } from './study-types.ts'
@@ -55,9 +55,12 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
   let mounted = false
   let dialog: HTMLDialogElement | undefined
   let selection: RangeSelection | undefined
-  let importedPreview: { label: string; range: string } | undefined
+  let draft: { value: string; source?: RangeStrategySelection } | undefined
+  let pendingLeave: (() => void) | undefined
+  let confirmation: HTMLDialogElement | undefined
   let editor: HTMLInputElement | undefined
   const dialogRef = ref<HTMLDialogElement>((element) => { dialog = element })
+  const confirmationRef = ref<HTMLDialogElement>((element) => { confirmation = element })
   const editorRef = ref<HTMLInputElement>((element) => { editor = element })
   const boards = new Map<string, ReturnType<typeof rangeBoardCounts>>()
   const previews = new Map<string, ReturnType<typeof previewHoldemRange> | undefined>()
@@ -68,7 +71,10 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
       mounted = true
       await handle.update()
     }
-    if (dialog?.isConnected && !dialog.open) dialog.showModal()
+    if (dialog?.isConnected && !dialog.open) {
+      dialog.showModal()
+      void handle.update()
+    }
   }
   handle.queueTask((signal) => {
     if (!signal.aborted) handle.props.setOpen(open)
@@ -76,7 +82,7 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
 
   const selectRange = (next: RangeSelection, focus = false) => {
     selection = next
-    importedPreview = undefined
+    draft = undefined
     void handle.update()
     if (focus) handle.queueTask((signal) => { if (!signal.aborted) editor?.focus() })
   }
@@ -126,18 +132,45 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
       street: overview.street, seat: overview.actor ?? overview.seats[0]!,
     })
     const selectedBoard = overview?.rows.find(({ street }) => street === selected?.street)?.board ?? ''
-    const editRange = (seat: string, range?: string) => {
-      if (!overview || !selected) return
-      importedPreview = undefined
-      overview.onEdit(selected.street, seat, range)
+    const savedRange = selected && overview?.drafts[selected.street][selected.seat]
+    const defaultRange = selected && overview?.defaults[selected.seat]
+    const editedRange = draft?.value.trim() || undefined
+    const dirty = draft !== undefined && editedRange !== savedRange && (savedRange !== undefined || editedRange !== defaultRange)
+    const manualRange = draft ? editedRange : savedRange
+    const range = manualRange ?? defaultRange ?? ''
+    const previewSource = draft?.source?.label ?? (manualRange ? copy.rangePreview.manual : copy.rangePreview.default)
+    const preview = selected ? getWeights(range, selectedBoard) : undefined
+    const canSave = dirty && (editedRange === undefined || Boolean(preview?.size))
+    const saveRange = () => {
+      if (!overview || !selected || !canSave) return
+      overview.onEdit(selected.street, selected.seat, editedRange)
+      if (!editedRange) draft = undefined
       void handle.update()
     }
-    const draft = selected && overview?.drafts[selected.street][selected.seat]
-    const defaultRange = selected && overview?.defaults[selected.seat]
-    const manualRange = draft?.trim()
-    const range = importedPreview?.range ?? (manualRange || defaultRange || '')
-    const previewSource = importedPreview?.label ?? (manualRange ? copy.rangePreview.manual : copy.rangePreview.default)
-    const preview = selected ? getWeights(range, selectedBoard) : undefined
+    const leave = (proceed: () => void) => {
+      if (!dirty) {
+        proceed()
+      } else if (confirmation && !confirmation.open) {
+        pendingLeave = proceed
+        confirmation.showModal()
+      }
+    }
+    const finishLeave = (save: boolean) => {
+      if (!pendingLeave || (save && !canSave)) return
+      if (save) saveRange()
+      const proceed = pendingLeave
+      pendingLeave = undefined
+      confirmation?.close()
+      proceed()
+    }
+    const closeSettings = () => leave(() => closeTopLayerDialog(dialog))
+    const requestSelection = (next: RangeSelection, focus = false) => {
+      if (next.street === selected?.street && next.seat === selected.seat) {
+        if (focus) editor?.focus()
+        return
+      }
+      leave(() => selectRange(next, focus))
+    }
     const cellPercent = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 })
     const percentages = new Map<number, string>()
 
@@ -147,29 +180,29 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
         class="rw-dialog"
         data-tst="study-range-settings-dialog"
         aria-labelledby="study-range-settings-title"
-        mix={[attrs({ closedby: 'any' }), dialogRef, on('close', () => {
-          if (!selection && !importedPreview) return
+        mix={[attrs({ closedby: 'any' }), dialogRef, on('close', (event) => {
+          if (event.target !== event.currentTarget) return
           selection = undefined
-          importedPreview = undefined
+          draft = undefined
           void handle.update()
+        }), on('cancel', (event) => {
+          if (event.target !== event.currentTarget) return
+          event.preventDefault()
+          closeSettings()
         }), on('click', (event) => {
-          handleDialogBackdropClick(event, () => closeTopLayerDialog(event.currentTarget))
+          handleDialogBackdropClick(event, closeSettings)
         })]}
       >
         <div class={overview ? 'rw-study-range-dialog rw-study-range-dialog--overview' : 'rw-study-range-dialog rw-study-range-dialog--single'}>
           <header class="rw-study-range-dialog-header">
             <h2 id="study-range-settings-title" class="font-heading text-[17px] font-bold text-text-primary">{copy.rangeSettings}</h2>
-            <form method="dialog">
-              <button type="submit" aria-label={copy.close} class="rw-icon-btn" data-tst="study-range-settings-close">
-                <WorkbenchIcon name="close" />
-              </button>
-            </form>
+            <button type="button" aria-label={copy.close} class="rw-icon-btn" data-tst="study-range-settings-close" mix={on('click', closeSettings)}>
+              <WorkbenchIcon name="close" />
+            </button>
           </header>
           {overview && selected ? <StudyRangeOverview data={overview} selected={selected}
-            getWeights={getWeights} onSelect={(next) => selectRange(next, true)}
-            onSelectStreet={(street) => {
-              if (street !== selected.street) selectRange({ street, seat: selected.seat })
-            }} /> : null}
+            getWeights={getWeights} onSelect={(next) => requestSelection(next, true)}
+            onSelectStreet={(street) => requestSelection({ street, seat: selected.seat })} /> : null}
           <div class="rw-study-range-dialog-body">
             <div class="flex min-w-0 flex-col gap-3">
               {!perSeat && onBetSizesChange ? <label class="flex flex-col gap-1">
@@ -187,26 +220,20 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
                   <label class="flex flex-col gap-1">
                     <span class="text-text-secondary">{copy.streets[selected.street]} · {copy.seatRange(selected.seat)}</span>
                     <input type="text" data-tst="study-street-range-input" data-street={selected.street} data-seat={selected.seat}
-                      value={draft ?? defaultRange} spellcheck={false} aria-describedby="study-seat-range-help"
+                      value={draft?.value ?? savedRange ?? defaultRange} spellcheck={false} aria-describedby="study-seat-range-help"
                       class="h-8 min-w-0 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
                       mix={[attrs({ autofocus: true }), editorRef, on('input', (event) => {
-                        editRange(selected.seat, event.currentTarget.value)
-                      }), on('focusout', (event) => {
-                        if (!event.currentTarget.value.trim()) editRange(selected.seat)
+                        draft = { value: event.currentTarget.value }
+                        void handle.update()
                       })]}
                     />
                   </label>
                   <p id="study-seat-range-help" class="text-text-secondary">{rangeHelp}</p>
-                  <RangeStrategyImport testIdPrefix="study" board={selectedBoard} targets={overview.seats} preferredTarget={selected.seat}
-                    onImport={(seat, importedRange) => {
-                      selectRange({ street: selected.street, seat })
-                      editRange(seat, importedRange)
-                    }}
-                    onPreview={(selection) => {
-                      importedPreview = selection
+                  {dialog?.open ? <RangeStrategyImport testIdPrefix="study" selection={draft?.source}
+                    onSelect={(source) => {
+                      draft = { value: source.range, source }
                       void handle.update()
-                    }}
-                  />
+                    }} /> : null}
                 </>
               ) : seatInputs ? (
                 <div class="grid grid-cols-1 gap-2" data-tst="study-custom-range-fields">
@@ -280,8 +307,8 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
                     <span class="rw-study-range-cell-weight"> {label}</span>
                   </div>
                 }} />
-                <p class={preview ? 'text-text-secondary' : 'text-error-light'} role="status">
-                  {preview ? copy.rangePreview.legend(preview.size) : copy.rangePreview.invalid}
+                <p class={preview?.size ? 'text-text-secondary' : 'text-error-light'} role="status">
+                  {preview?.size ? copy.rangePreview.legend(preview.size) : preview ? copy.rangePreview.empty : copy.rangePreview.invalid}
                 </p>
               </section>
             ) : null}
@@ -297,13 +324,13 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
               <button
                 type="button"
                 data-tst="cfr_solve_btn"
-                class="rw-btn rw-btn-sm rw-btn-primary"
+                class={dirty ? 'rw-btn rw-btn-sm rw-btn-outline' : 'rw-btn rw-btn-sm rw-btn-primary'}
                 disabled={Boolean(solveUnavailable)}
                 aria-describedby={solveUnavailable ? 'study-range-settings-reason' : undefined}
-                mix={on('click', (event) => {
-                  closeTopLayerDialog(event.currentTarget.closest('dialog') ?? undefined)
+                mix={on('click', () => leave(() => {
+                  closeTopLayerDialog(dialog)
                   onSolve()
-                })}
+                }))}
               >
                 <span
                   mix={setSolveButtonLabelRef ? ref(setSolveButtonLabelRef) : undefined}
@@ -316,17 +343,40 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
                   type="button"
                   data-tst="study-return-to-library"
                   class="rw-btn rw-btn-sm rw-btn-outline"
-                  mix={on('click', (event) => {
-                    closeTopLayerDialog(event.currentTarget.closest('dialog') ?? undefined)
+                  mix={on('click', () => leave(() => {
+                    closeTopLayerDialog(dialog)
                     onReturnToStrategy()
-                  })}
+                  }))}
                 >
                   {copy.returnToStrategy}
                 </button>
               ) : null}
+              {selected ? (
+                <button type="button" class={dirty ? 'rw-btn rw-btn-sm rw-btn-primary' : 'rw-btn rw-btn-sm rw-btn-outline'} data-tst="study-range-save"
+                  disabled={!canSave} mix={on('click', saveRange)}>{copy.rangePreview.save}</button>
+              ) : null}
             </div>
           </footer>
         </div>
+        {selected ? (
+          <dialog class="rw-dialog" role="alertdialog" aria-labelledby="study-range-confirm-title" aria-describedby="study-range-confirm-message"
+            data-tst="study-range-confirm" mix={[confirmationRef, on('close', () => { pendingLeave = undefined })]}>
+            <div class="flex max-w-sm flex-col gap-3 p-4">
+              <h2 id="study-range-confirm-title" class="font-semibold">{copy.rangePreview.unsaved}</h2>
+              <p id="study-range-confirm-message" class="text-text-secondary">
+                {copy.rangePreview.confirmLeave(copy.streets[selected.street], selected.seat)}
+              </p>
+              <div class="flex flex-wrap justify-end gap-2">
+                <button type="button" class="rw-btn rw-btn-sm rw-btn-outline" data-tst="study-range-keep-editing"
+                  mix={[attrs({ autofocus: true }), on('click', () => confirmation?.close())]}>{copy.rangePreview.keepEditing}</button>
+                <button type="button" class="rw-btn rw-btn-sm rw-btn-outline" data-tst="study-range-discard"
+                  mix={on('click', () => finishLeave(false))}>{copy.rangePreview.discard}</button>
+                <button type="button" class="rw-btn rw-btn-sm rw-btn-primary" data-tst="study-range-confirm-save"
+                  disabled={!canSave} mix={on('click', () => finishLeave(true))}>{copy.rangePreview.save}</button>
+              </div>
+            </div>
+          </dialog>
+        ) : null}
       </dialog>
     )
   }
