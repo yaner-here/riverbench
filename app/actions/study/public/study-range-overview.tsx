@@ -1,5 +1,6 @@
 import { on, type Handle } from 'remix/component'
-import { derivePreflopRangeForSeat, type HandProgressionState } from '../../../data/public/hand-progression.ts'
+import { cash6Max100BbChart } from '../../../data/public/cash-6max-100bb-reference.ts'
+import { derivePreflopRangeForSeat, type HandProgressionState, type PreflopActionAnalysis } from '../../../data/public/hand-progression.ts'
 import type { StudySeatRanges } from '../../../data/public/full-tree.ts'
 import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
 import { studyCopy } from './study-copy.ts'
@@ -9,6 +10,7 @@ import { StudyRangeThumbnail, studyRangeBoardSizes, type ResolveStudyRangeWeight
 
 export type StudyRangesByStreet = Record<StudyStreet, Record<string, string>>
 export type RangeSelection = { street: StudyStreet; seat: string }
+type StudyRangeContext = { gametype: string; depth: string | number }
 
 const earlyOpeningRange = '77+,ATs+,A5s,A4s,KTs+,QTs+,JTs,T9s,98s,AJo+,KQo'
 const openingRanges: Readonly<Record<string, string>> = {
@@ -20,7 +22,21 @@ const openingRanges: Readonly<Record<string, string>> = {
   SB: '22+,A2s+,K4s+,Q7s+,J8s+,T8s+,97s,98s,87s,76s,65s,54s,A5o+,K9o+,QTo+,JTo',
 }
 
-function defaultStudyHoldemRange(preflop: HandProgressionState['preflop'], seat: string): string {
+function referenceStudyRange(preflop: PreflopActionAnalysis, seat: string, { gametype, depth }: StudyRangeContext): string | undefined {
+  if (preflop.seats.length !== 6 || Number(depth) !== 100 || !/^Cash6m/i.test(gametype) || /ante|straddle/i.test(gametype) ||
+    preflop.raisesCount > 1) return
+  const opener = preflop.steps.find(({ kind }) => kind === 'raise' || kind === 'allin')
+  if (opener?.kind === 'allin' || preflop.steps.some(({ kind, index }) => kind === 'call' && (!opener || index < opener.index))) return
+  if (seat === 'BB') {
+    const defense = cash6Max100BbChart(opener?.pos ?? 'BTN')?.bbDefense
+    return preflop.steps.some(({ pos, kind }) => pos === 'BB' && kind === 'call') ? defense?.callRange : defense?.range
+  }
+  if (!opener || opener.pos === seat) return cash6Max100BbChart(seat)?.open.range
+}
+
+function defaultStudyHoldemRange(preflop: PreflopActionAnalysis, seat: string, context: StudyRangeContext): string {
+  const reference = referenceStudyRange(preflop, seat, context)
+  if (reference) return reference
   if (preflop.steps.some((step) => step.pos === seat)) return derivePreflopRangeForSeat(preflop, seat)
   if (preflop.raisesCount > 0 || preflop.steps.some(({ kind }) => kind === 'call') || seat === 'BB') {
     return `JJ+,AJs+,AQo+,${derivePreflopRangeForSeat(preflop, seat)}`
@@ -29,24 +45,25 @@ function defaultStudyHoldemRange(preflop: HandProgressionState['preflop'], seat:
 }
 
 export function studyHoldemRange(
-  preflop: HandProgressionState['preflop'], ranges: StudyRangesByStreet, street: StudyStreet, seat: string,
+  preflop: PreflopActionAnalysis, ranges: StudyRangesByStreet, street: StudyStreet, seat: string, context: StudyRangeContext,
 ): string {
-  return ranges[street][seat]?.trim() || defaultStudyHoldemRange(preflop, seat)
+  return ranges[street][seat]?.trim() || defaultStudyHoldemRange(preflop, seat, context)
 }
 
-export function studyHoldemSeatRanges(state: HandProgressionState, ranges: StudyRangesByStreet): StudySeatRanges {
+export function studyHoldemSeatRanges(state: HandProgressionState, ranges: StudyRangesByStreet, context: StudyRangeContext): StudySeatRanges {
   return Object.fromEntries(state.currentActivePositions.map((seat) =>
-    [seat, studyHoldemRange(state.preflop, ranges, state.street, seat)]))
+    [seat, studyHoldemRange(state.preflop, ranges, state.street, seat, context)]))
 }
 
 export function studyRangeOverview(
   state: HandProgressionState,
   cards: readonly { code: string }[],
   drafts: StudyRangesByStreet,
+  context: StudyRangeContext,
   onEdit: (street: StudyStreet, seat: string, range?: string) => void,
 ) {
   const seats = state.preflop.seats
-  const defaults = Object.fromEntries(seats.map((seat) => [seat, defaultStudyHoldemRange(state.preflop, seat)]))
+  const defaults = Object.fromEntries(seats.map((seat) => [seat, defaultStudyHoldemRange(state.preflop, seat, context)]))
   const folded = new Set<string>()
   const rows = STUDY_STREETS.map((street) => {
     for (const seat of state[street].folded) folded.add(seat)
@@ -58,7 +75,7 @@ export function studyRangeOverview(
     }
   })
   return { street: state.street, actor: state.actorPos, seats, rows, defaults, drafts, onEdit,
-    getRange: (street: StudyStreet, seat: string) => studyHoldemRange(state.preflop, drafts, street, seat) }
+    getRange: (street: StudyStreet, seat: string) => drafts[street][seat]?.trim() || defaults[seat]! }
 }
 
 export type StudyRangeOverviewData = ReturnType<typeof studyRangeOverview>

@@ -573,8 +573,8 @@ export const StudyPage = clientEntry(
       const [oopSeat, ipSeat] = actorSeat && villainSeat && actorSeat !== villainSeat
         ? req.actor === 'OOP' ? [actorSeat, villainSeat] : [villainSeat, actorSeat]
         : [first ?? 'OOP', last ?? 'IP']
-      const oopRange = studyHoldemRange(progression.preflop, customSeatRanges, street, oopSeat)
-      const ipRange = studyHoldemRange(progression.preflop, customSeatRanges, street, ipSeat)
+      const oopRange = studyHoldemRange(progression.preflop, customSeatRanges, street, oopSeat, spotMeta)
+      const ipRange = studyHoldemRange(progression.preflop, customSeatRanges, street, ipSeat, spotMeta)
       const headsUp = (previousRequest?.numOpponents ?? numOpponents ?? 1) === 1
       const tooManyOpponents = !headsUp
       const cacheOnly = rangeSettings.cache === 'only'
@@ -727,7 +727,7 @@ export const StudyPage = clientEntry(
       const liveMultiwayHoldem = variant === 'nlholdem' && handProg.street !== 'preflop' &&
         handProg.currentActivePositions.length > 2
       const custom = activeTab === 'custom'
-      const seatRanges = studyHoldemSeatRanges(handProg, customSeatRanges)
+      const seatRanges = studyHoldemSeatRanges(handProg, customSeatRanges, { gametype, depth })
       const customSolve = custom || handProg.currentActivePositions.some((seat) => Boolean(customSeatRanges[street][seat]?.trim()))
       const method = holdemStudyMethod(handProg, settings, street, customSolve)
       const fullTree = method.kind === 'sampled' ? method.algorithm : undefined
@@ -1619,7 +1619,7 @@ export const StudyPage = clientEntry(
         const progression = simulateHandProgression({ ...spot, playersCount: getActivePlayersCount() })
         const method = holdemStudyMethod(progression, settings, spot.street, activeTab === 'custom')
         if (method.kind !== 'sampled' || settings.cache === 'only') return
-        const seatRanges = appliedSeatRanges.get(spot) ?? studyHoldemSeatRanges(progression, customSeatRanges)
+        const seatRanges = appliedSeatRanges.get(spot) ?? studyHoldemSeatRanges(progression, customSeatRanges, spot)
         return runStudyFullTree(spot, method.algorithm, settings.wasmBudget, reason, { locks, seatRanges })
       }
       const meta = { reason, customActions: spot.actions, actorPos: spot.actorPos, villainPos: spot.villainPos, potType: spot.potType }
@@ -2795,7 +2795,7 @@ export const StudyPage = clientEntry(
           {renderSolverSettings(currentStreet, handProg)}
           <StudyRangeSettingsDialog
             solveUnavailable={customSolveUnavailable}
-            getOverview={() => rangeOverview ??= studyRangeOverview(handProg, boardCardsList, customSeatRanges, (street, seat, range) => {
+            getOverview={() => rangeOverview ??= studyRangeOverview(handProg, boardCardsList, customSeatRanges, { gametype, depth }, (street, seat, range) => {
               if (range === undefined) delete customSeatRanges[street][seat]
               else customSeatRanges[street][seat] = range
               if (street !== currentStreet || !handProg.currentActivePositions.includes(seat)) {

@@ -1,0 +1,55 @@
+import { expect, test } from 'bun:test'
+import { studyHoldemSeatRanges, type StudyRangesByStreet } from '../app/actions/study/public/study-range-overview.tsx'
+import { CASH_6MAX_100BB_CHARTS as charts, CASH_6MAX_100BB_OPENERS as openers } from '../app/data/public/cash-6max-100bb-reference.ts'
+import { analyzePreflopActions, simulateHandProgression } from '../app/data/public/hand-progression.ts'
+import { parseRange } from '../app/data/public/poker.js'
+import { RANGE_STRATEGY_PRESETS } from '../app/data/public/range-strategy-presets.ts'
+import { parseRangeStrategyGrid, strategyRangeText } from '../app/data/public/range-strategies.ts'
+
+const context = { gametype: 'Cash6mGeneral_6mNL50R50', depth: '100' }
+
+test('6-max 100 BB templates retain the published action combo counts and legal starting nodes', () => {
+  expect(RANGE_STRATEGY_PRESETS).toHaveLength(10)
+  const expected = [
+    [190, 86, 204],
+    [250, 86, 256],
+    [338, 118, 288],
+    [574, 188, 342],
+    [586, 236, 458],
+  ]
+  for (const [index, seat] of openers.entries()) {
+    const { open, bbDefense } = charts[seat]
+    expect([
+      parseRange(open.range).length,
+      parseRange(strategyRangeText(bbDefense.grid, 'raise')).length,
+      parseRange(bbDefense.callRange).length,
+    ]).toEqual(expected[index]!)
+  }
+  for (const preset of RANGE_STRATEGY_PRESETS) {
+    expect(() => parseRangeStrategyGrid(preset.grid)).not.toThrow()
+    const node = analyzePreflopActions(preset.preflopActions, 6, Number(preset.depth), preset.gametype)
+    expect(node.invalidAction).toBeUndefined()
+    expect(node.actorPos).toBe(preset.actorPos)
+    expect(node.steps).toHaveLength(preset.historySpot)
+  }
+})
+
+test('Study shares the five opening presets and selects BB defense by the preflop action', () => {
+  const drafts: StudyRangesByStreet = { preflop: {}, flop: {}, turn: {}, river: {} }
+  const opening = simulateHandProgression(context)
+  const defaults = studyHoldemSeatRanges(opening, drafts, context)
+  expect(Object.keys(defaults).sort()).toEqual(['BB', 'BTN', 'CO', 'HJ', 'SB', 'UTG'])
+  for (const seat of openers) expect(defaults[seat]).toBe(charts[seat].open.range)
+  expect(defaults.BB).toBe(charts.BTN.bbDefense.range)
+
+  const vsCo = 'F-F-R2.5-F-F'
+  const bbDecision = simulateHandProgression({ ...context, preflopActions: vsCo })
+  expect(studyHoldemSeatRanges(bbDecision, drafts, context).BB).toBe(charts.CO.bbDefense.range)
+  const bbCalled = simulateHandProgression({ ...context, preflopActions: `${vsCo}-C`, board: 'AsKd7c' })
+  expect(studyHoldemSeatRanges(bbCalled, drafts, context).BB).toBe(charts.CO.bbDefense.callRange)
+
+  const short = { ...context, depth: '30' }
+  expect(studyHoldemSeatRanges(simulateHandProgression(short), drafts, short).UTG).not.toBe(defaults.UTG)
+  drafts.preflop.UTG = 'AA'
+  expect(studyHoldemSeatRanges(opening, drafts, context).UTG).toBe('AA')
+})

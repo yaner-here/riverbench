@@ -1,5 +1,6 @@
 import { on, type Handle } from 'remix/component'
 import { RANGE_STRATEGY_PRESETS } from '../../../data/public/range-strategy-presets.ts'
+import { CASH_6MAX_100BB_SOURCE } from '../../../data/public/cash-6max-100bb-reference.ts'
 import type { RangeStrategyRecord } from '../../../data/public/range-strategies.ts'
 import { practiceCopy } from './practice-copy.ts'
 import { RangeStrategyCard, watchRangeStrategyPalette } from '../../../ui/public/range-strategy-card.tsx'
@@ -90,9 +91,12 @@ export function RangeStrategyLibrary(handle: Handle<RangeStrategyLibraryProps>) 
             ) : null}
           </section>
           <section class="min-w-0" aria-labelledby="range-strategy-templates">
-            <h3 id="range-strategy-templates" class="text-[12px] font-medium text-text-secondary">
-              {text('参考模板（载入为副本）', 'Reference templates (load a copy)')}
-            </h3>
+            <div class="flex flex-wrap items-baseline justify-between gap-x-2">
+              <h3 id="range-strategy-templates" class="text-[12px] font-medium text-text-secondary">
+                {text('参考模板（载入为副本）', 'Reference templates (load a copy)')}
+              </h3>
+              <a href={CASH_6MAX_100BB_SOURCE} target="_blank" rel="noreferrer" class="text-[11px] text-text-secondary underline">GTO MAX AI</a>
+            </div>
             <div class="rw-range-library-cards">
               {RANGE_STRATEGY_PRESETS.map((preset) => (
                 <RangeStrategyCard

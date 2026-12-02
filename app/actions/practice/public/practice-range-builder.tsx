@@ -36,46 +36,9 @@ interface RangeSpotPreset {
 }
 
 const RANGE_SPOTS: ReadonlyArray<RangeSpotPreset> = [
-  {
-    id: 'utg-rfi',
-    label: 'UTG 率先加注',
-    labelEn: 'UTG Raise First In',
-    preflopActions: '',
-    flopActions: '',
-    board: '',
-    historySpot: 0,
-    actorPos: 'UTG',
-  },
-  {
-    id: 'co-rfi',
-    label: 'CO 率先加注',
-    labelEn: 'CO Raise First In',
-    preflopActions: 'F-F',
-    flopActions: '',
-    board: '',
-    historySpot: 2,
-    actorPos: 'CO',
-  },
-  {
-    id: 'btn-rfi',
-    label: 'BTN 率先加注',
-    labelEn: 'BTN Raise First In',
-    preflopActions: 'F-F-F',
-    flopActions: '',
-    board: '',
-    historySpot: 3,
-    actorPos: 'BTN',
-  },
-  {
-    id: 'bb-vs-btn-srp',
-    label: 'BB 对抗 BTN 率先加注',
-    labelEn: 'BB Defense vs BTN Open',
-    preflopActions: 'F-F-F-R2.5-F',
-    flopActions: '',
-    board: '',
-    historySpot: 5,
-    actorPos: 'BB',
-  },
+  ...RANGE_STRATEGY_PRESETS.map(({ id, name, preflopActions, historySpot, actorPos }) => ({
+    id, label: name.zh, labelEn: name.en, preflopActions, historySpot, actorPos, flopActions: '', board: '',
+  })),
   {
     id: 'btn-vs-co-3bet',
     label: 'SB 对抗 BTN 率先加注',

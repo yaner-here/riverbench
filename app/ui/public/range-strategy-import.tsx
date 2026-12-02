@@ -1,6 +1,7 @@
 import { on, type Handle } from 'remix/component'
 import { cards, parseRange } from '../../data/public/poker.js'
 import { RANGE_STRATEGY_PRESETS } from '../../data/public/range-strategy-presets.ts'
+import { CASH_6MAX_100BB_SOURCE } from '../../data/public/cash-6max-100bb-reference.ts'
 import { strategyRangeActions, strategyRangeText, type RangeStrategyAction, type RangeStrategyRecord } from '../../data/public/range-strategies.ts'
 import { routes } from '../../routes.ts'
 import { getUiLocale } from './locale-scope.tsx'
@@ -119,9 +120,12 @@ export function RangeStrategyImport(handle: Handle<RangeStrategyImportProps>) {
       empty: text('此策略没有可导入的组合。', 'This strategy has no combos to import.'),
       imported: text(`已应用至${targetLabel(importedTarget)}。`, `Applied to ${targetLabel(importedTarget)}.`),
     }
-    const renderCards = (items: readonly ImportStrategy[], label: string) => (
+    const renderCards = (items: readonly ImportStrategy[], label: string, source?: string) => (
       <div class="min-w-0">
-        <span class="text-text-secondary">{label}</span>
+        <div class="flex flex-wrap items-baseline justify-between gap-x-2">
+          <span class="text-text-secondary">{label}</span>
+          {source ? <a href={source} target="_blank" rel="noreferrer" class="text-[11px] text-text-secondary underline">GTO MAX AI</a> : null}
+        </div>
         <div class="rw-range-library-cards rw-range-import-cards" role="group" aria-label={label}>
           {items.map((strategy) => (
             <RangeStrategyCard key={strategy.id} name={strategy.name} depth={strategy.depth} grid={strategy.grid} palette={palette}
@@ -135,7 +139,7 @@ export function RangeStrategyImport(handle: Handle<RangeStrategyImportProps>) {
 
     const content = () => (
         <div class={study ? 'grid min-w-0 gap-2' : 'grid min-w-0 gap-2 px-2 pb-2'}>
-          {renderCards(systemPresets, text('系统预设 · 六人桌现金局', 'System presets · 6-max cash'))}
+          {renderCards(systemPresets, text('系统预设 · 六人桌 100BB 现金局', 'System presets · 6-max 100 BB cash'), CASH_6MAX_100BB_SOURCE)}
           {loadState === 'error' ? (
             <div class="grid gap-2" role="status">
               <span>{text('未能加载策略库。', 'Could not load saved strategies.')}</span>

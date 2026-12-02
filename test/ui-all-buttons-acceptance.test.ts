@@ -9,6 +9,7 @@ import { DEFAULT_GAME_MODES } from '../app/actions/study/public/study-gmf.ts'
 import { computePreflopFallbackSpot } from '../app/data/public/preflop-spot.ts'
 import { DEFAULT_SOLVED_NLH_SPOT as DEFAULT_OFFLINE_SPOT } from '../app/actions/study/public/default-solved-spot.ts'
 import { solveCustomSpotInBrowser } from '../app/data/public/browser-cfr.ts'
+import { CASH_6MAX_100BB_CHARTS, CASH_6MAX_100BB_OPENERS } from '../app/data/public/cash-6max-100bb-reference.ts'
 import { cards, cardText, grid as handClasses, handClass, parseRange } from '../app/data/public/poker.js'
 import type { BrowserSolveRequest } from '../app/data/public/solver-client.ts'
 import { nativeCardToJs } from '../app/data/public/wasm-solver.ts'
@@ -1261,9 +1262,6 @@ test.skipIf(!findBrowserExecutable())('Practice compares the live draft and prev
       expect(await cdp.eval(`document.querySelectorAll(${selector}).length`)).toBe(1)
       expect(await cdp.eval(`document.querySelector(${selector}).childElementCount`)).toBe(0)
     }
-    const mixedPreview: Array<[number, string]> = [
-      [0.35, '--clr-R1'], [0.63, '--clr-R1'], [0.9, '--clr-C'],
-    ]
     const editedPreview: Array<[number, string]> = [
       [0.35, '--clr-R1'], [0.63, '--clr-C'], [0.9, '--palette-paper-elevation4'],
     ]
@@ -1278,7 +1276,8 @@ test.skipIf(!findBrowserExecutable())('Practice compares the live draft and prev
     await cdp.clickSelector(tst('range-strategy-new'))
     expect(await cdp.eval(control('range-strategy-library') + '.innerText')).toMatch(/\p{Script=Han}/u)
     const defensePreset = tst('range-strategy-preset-bb-vs-btn-srp')
-    await checkThumbnail(defensePreset, 'AQs', mixedPreview)
+    await checkThumbnail(defensePreset, 'AQs', [[0.35, '--clr-R1'], [0.9, '--clr-R1']])
+    await checkThumbnail(defensePreset, 'A8o', [[0.1, '--clr-C'], [0.9, '--clr-C']])
     await cdp.clickSelector(defensePreset)
     await cdp.clickSelector(tst('btn-rb-reset'))
     await paint(1, 1, 75)
@@ -1388,6 +1387,17 @@ test.skipIf(!findBrowserExecutable())('Practice compares the live draft and prev
     expect(attemptRequests).toEqual([])
 
     const studyUrl = new URL('/study/strategy', server.url)
+    const solverSettingsKey = 'riverbench.study-solver-settings.v1'
+    await cdp.eval(`localStorage.setItem('${solverSettingsKey}', JSON.stringify({preflop: {cache: 'only'}}))`)
+    studyUrl.search = 'gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=&board=&history_spot=0'
+    await cdp.navigate(studyUrl.href, 15_000)
+    await openStudyRangeSettings(cdp)
+    for (const seat of [...CASH_6MAX_100BB_OPENERS, 'BB'] as const) {
+      await cdp.clickSelector(studyRangeTile('preflop', seat))
+      const range = seat === 'BB' ? CASH_6MAX_100BB_CHARTS.BTN.bbDefense.range : CASH_6MAX_100BB_CHARTS[seat].open.range
+      expect(await cdp.eval(`${control('study-street-range-input')}.value`)).toBe(range)
+    }
+    await cdp.eval(`localStorage.removeItem('${solverSettingsKey}')`)
     studyUrl.search = 'gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=F-F-F-R2.5-F-C&board=AsKd7c'
     await cdp.navigate(studyUrl.href, 15_000)
     await configureStudySolver(cdp, { 'flop-algorithm': 'fast', 'flop-cache': 'bypass', 'flop-wasm-iterations': '2' })
@@ -1421,8 +1431,8 @@ test.skipIf(!findBrowserExecutable())('Practice compares the live draft and prev
     await cdp.setViewport(1440, 900)
     expect(await cdp.eval(`${control('study-saved-range-import')}.querySelector('summary') === null`)).toBe(true)
     await cdp.clickSelector(`${tst('study-range-preset')}[data-strategy-id="preset:utg-rfi"]`)
-    await waitFor(`document.querySelector('[data-preview-hand="A5s"]').dataset.rangeWeight === '0.5'`)
-    expect(await cdp.eval(`${control('study-street-range-input')}.value`)).toContain('A5s:0.5')
+    await waitFor(`document.querySelector('[data-preview-hand="A5s"]').dataset.rangeWeight === '1'`)
+    expect(await cdp.eval(`${control('study-street-range-input')}.value`)).toContain('A5s:1')
     const confirmOpen = `${control('study-range-confirm')}.open`
     await cdp.clickSelector(studyRangeTile('flop', 'BTN'))
     expect(await cdp.eval(confirmOpen)).toBe(true)
@@ -1524,13 +1534,13 @@ test.skipIf(!findBrowserExecutable())('Practice compares the live draft and prev
     await cdp.clickSelector(tst('trainer-saved-range-import') + ' > summary')
     await cdp.clickSelector(`${tst('trainer-range-preset')}[data-strategy-id="preset:utg-rfi"]`)
     await cdp.clickSelector(tst('trainer-range-apply'))
-    expect(await cdp.eval(control('trainer-hero-range-input') + '.value')).toContain('A5s:0.5')
+    expect(await cdp.eval(control('trainer-hero-range-input') + '.value')).toContain('A5s:1')
     await cdp.clickSelector(`${tst('trainer-range-strategy')}[data-strategy-id="${strategy.id}"]`)
     await setControl('trainer-range-action', 'raise', 'change')
     await setControl('trainer-range-side', 'opponent', 'change')
     await cdp.clickSelector(tst('trainer-range-apply'))
     expect(await cdp.eval(control('trainer-opponent-range-input') + '.value')).toBe(ipRange)
-    expect(await cdp.eval(control('trainer-hero-range-input') + '.value')).toContain('A5s:0.5')
+    expect(await cdp.eval(control('trainer-hero-range-input') + '.value')).toContain('A5s:1')
     expect(cdp.exceptions).toEqual([])
   } finally {
     await browser?.closeBrowser()

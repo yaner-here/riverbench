@@ -121,7 +121,7 @@ export function StudyActionRail(handle: Handle<StudyActionRailProps>) {
 
       const range = studyHoldemRange(preflop
         ? analyzePreflopActions(step.preflopActions, preflopAnalysis.seats.length, Number(spot.depth), spot.gametype)
-        : preflopAnalysis, savedRanges, street, step.seat)
+        : preflopAnalysis, savedRanges, street, step.seat, spot)
       const board = boardCardsList.slice(0, studyRangeBoardSizes[street]).map(({ code }) => code).join('')
       const label = `${copy.streets[street]} · ${copy.seatRange(step.seat)}${step.active ? ` · ${copy.rangePreview.acting}` : ''}`
       return (
