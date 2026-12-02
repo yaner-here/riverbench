@@ -269,8 +269,10 @@ export const StudyPage = clientEntry(
     let lockEditHand = 'AKs'
     let lockEditProbs: Record<string, number> = {}
 
+    const savedHoldemSeatRange = (street: StudyStreet, seat: string) =>
+      customSeatRanges[street][seat]?.trim() || undefined
     const holdemSeatRange = (progression: HandProgressionState, seat: string) =>
-      customSeatRanges[progression.street][seat]?.trim() || defaultStudyHoldemRange(progression.preflop, seat)
+      savedHoldemSeatRange(progression.street, seat) ?? defaultStudyHoldemRange(progression.preflop, seat)
 
     // Saved spots & export state
     let savedSpots: SavedSpotItem[] = []
@@ -582,7 +584,9 @@ export const StudyPage = clientEntry(
         : undefined)
       const custom = activeTab === 'custom'
       const [oopSeat, ipSeat] = progression?.currentActivePositions ?? []
-      const automaticRanges = Boolean(progression && !custom && meta?.estimateRanges)
+      const oopOverride = !custom && oopSeat ? savedHoldemSeatRange(street, oopSeat) : undefined
+      const ipOverride = !custom && ipSeat ? savedHoldemSeatRange(street, ipSeat) : undefined
+      const automaticRanges = Boolean(progression && !custom && meta?.estimateRanges && (!oopOverride || !ipOverride))
       const headsUp = (previousRequest?.numOpponents ?? numOpponents ?? 1) === 1
       const tooManyOpponents = !headsUp
       const cacheOnly = rangeSettings.cache === 'only'
@@ -664,6 +668,9 @@ export const StudyPage = clientEntry(
           : undefined
         const conditioned = {
           ...prior, ...projection?.ranges,
+          // Saved overrides describe this decision, after any earlier action conditioning.
+          ...(oopOverride ? { oopRange: normalizeRangeTextForCfr(oopOverride) } : {}),
+          ...(ipOverride ? { ipRange: normalizeRangeTextForCfr(ipOverride) } : {}),
           iterationBudget: rangeSettings.wasmBudget.iterations,
           nashConvTarget: postflopNashConvTarget(rangeSettings.wasmBudget),
         }
@@ -774,7 +781,13 @@ export const StudyPage = clientEntry(
       const multiwayPostflop = boardCards.length >= 3 && handProg.isMultiwayPreflop
       const liveMultiwayHoldem = variant === 'nlholdem' && handProg.street !== 'preflop' &&
         handProg.currentActivePositions.length > 2
-      const method = holdemStudyMethod(handProg, settings, street, activeTab === 'custom')
+      const custom = activeTab === 'custom'
+      const seatRanges: StudySeatRanges = Object.fromEntries(handProg.currentActivePositions.flatMap((seat) => {
+        const range = custom ? holdemSeatRange(handProg, seat) : savedHoldemSeatRange(street, seat)
+        return range ? [[seat, range]] : []
+      }))
+      const useRangeInputs = custom || Object.keys(seatRanges).length > 0
+      const method = holdemStudyMethod(handProg, settings, street, useRangeInputs)
       const fullTree = method.kind === 'sampled' ? method.algorithm : undefined
       const callOrFoldOnly = handProg.preflop.readyForFlop && handProg.street !== 'preflop' &&
         handProg.facingBetBb > 0 && !handProg[handProg.street].canRaise
@@ -843,7 +856,7 @@ export const StudyPage = clientEntry(
         ? customDraft.locks.map((l) => `${l.hand}:${JSON.stringify(l.probs)}`).join('|')
         : ''
       const nashConvKey = method.kind === 'heads-up' ? postflopNashConvTarget(wasmBudget) ?? '' : ''
-      const cacheKey = cachePolicy === 'prefer'
+      const cacheKey = cachePolicy === 'prefer' && !useRangeInputs
         ? `cpp17|${gametype}|${depth}|${preflopActions}|${flopActions}|${turnActions}|${riverActions}|${historySpot}|${board}|${locksKey}|${algorithm}|${wasmBudget.iterations ?? ''}|${nashConvKey}`
         : undefined
       const location = { gametype, depth, board, preflopActions, flopActions, turnActions, riverActions, historySpot }
@@ -855,7 +868,7 @@ export const StudyPage = clientEntry(
       }
       const solveFullTreeNode = (algorithm: FullTreeAlgorithm, seatRanges?: StudySeatRanges) => {
         const preview = createCurrentNodePreview()
-        const lockPreview = activeTab === 'custom' && customDraft.locks.length
+        const lockPreview = useRangeInputs && customDraft.locks.length
           ? [spot, fullTreeLockSource].find((candidate) => candidate?.fullTreeEvidence?.sampledStudy &&
             Object.entries(location).every(([key, value]) => candidate[key as keyof typeof location] === value))
           : undefined
@@ -863,7 +876,7 @@ export const StudyPage = clientEntry(
         const reason = `${studyCopy(locale()).solveStatus.running} · ${studySampledProgressLabel(algorithm, locale())}`
         if (lockPreview) fullTreeLockSource = lockPreview
         return runStudyFullTree(lockPreview ?? preview, algorithm, wasmBudget, reason, {
-          cacheKey: activeTab === 'custom' ? undefined : cacheKey,
+          cacheKey,
           locks: lockPreview ? customDraft.locks : undefined,
           seatRanges,
         })
@@ -919,14 +932,13 @@ export const StudyPage = clientEntry(
         })
       }
 
-      if (activeTab === 'custom') {
+      if (useRangeInputs) {
         const unavailable = customHoldemSolveUnavailable(handProg, settings, street, streetStatus.closed, locale())
         if (unavailable) {
           spot = createCurrentNodePreview()
           showUnavailable(unavailable)
         } else if (fullTree) {
-          const overrides = Object.fromEntries(handProg.currentActivePositions.map((seat) => [seat, holdemSeatRange(handProg, seat)]))
-          await solveFullTreeNode(fullTree, overrides)
+          await solveFullTreeNode(fullTree, seatRanges)
         } else {
           spot = createCurrentNodePreview()
           await solvePostflopNode()
@@ -2853,6 +2865,12 @@ export const StudyPage = clientEntry(
             getOverview={() => rangeOverview ??= studyRangeOverview(handProg, boardCardsList, customSeatRanges, (street, seat, range) => {
               if (range === undefined) delete customSeatRanges[street][seat]
               else customSeatRanges[street][seat] = range
+              if (street !== currentStreet || !handProg.currentActivePositions.includes(seat)) return
+              // Confirming an unsaved edit can also start a solve in the same click.
+              const seq = requestSeq
+              queueMicrotask(() => {
+                if (!handle.signal.aborted && seq === requestSeq) void loadSpotSolution()
+              })
             })}
             setOpen={(open) => { showRangeSettings = open }}
             perSeat={customRangesBySeat}

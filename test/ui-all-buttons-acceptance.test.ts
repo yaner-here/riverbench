@@ -4086,6 +4086,15 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
         return postMessage.call(this, message, ...args);
       };
     })()`)
+    await setStudyStreetRange(browser, 'flop', 'BTN', 'AA:0.5,KK')
+    const savedIpRequest = `window.studyTestRangeRequests.find(request =>
+      request.board === 'AsKd7c' && request.actorPos === 'BTN' && request.ipRange === 'AA:0.5,KK')`
+    const savedDeadline = Date.now() + 10_000
+    while (Date.now() < savedDeadline && !(await browser.eval(savedIpRequest))) await sleep(40)
+    expect(await browser.eval(savedIpRequest)).toMatchObject({ actor: 'IP', ipRange: 'AA:0.5,KK' })
+    expect(await browser.eval('location.pathname')).toBe('/study/strategy')
+    await setStudyStreetRange(browser, 'flop', 'BTN', '')
+
     const solve = async (expectedOopRange: string, expectedIpRange: string) => {
       const before = await browser.eval<number>('window.studyTestRangeRequests.length')
       await openStudyRangeSettings(browser)
@@ -4139,6 +4148,75 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     expect(await browser.eval(`Boolean(document.querySelector('[data-tst="btn-pick-turn-card"]'))`)).toBe(true)
     await browser.eval(`localStorage.removeItem('riverbench.study-solver-settings.v1')`)
   }, 25_000)
+
+  test('Study sends a saved BTN range from the Strategy page to the full-tree model', async () => {
+    const browser = cdp
+    if (!browser) return
+    const settingsKey = 'riverbench.study-solver-settings.v1'
+    const hook = await browser.send<{ identifier: string }>('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+      const fetch = window.fetch.bind(window);
+      window.studyAutomaticLookups = 0;
+      window.studySavedPlans = [];
+      window.studySavedModels = [];
+      window.fetch = (input, options) => {
+        const url = new URL(typeof input === 'string' ? input : input.url ?? input, location.href);
+        if (url.pathname === '/solutions/spot-solution/') window.studyAutomaticLookups++;
+        if (url.pathname === '/solutions/full-tree-plan/' && options?.method === 'POST') {
+          window.studySavedPlans.push(JSON.parse(options.body).seatRanges);
+        }
+        return fetch(input, options);
+      };
+      const postMessage = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (message, ...args) {
+        if (message.kind === 'full-tree' && window.studySavedPlans.length) window.studySavedModels.push(message.plan.model);
+        return postMessage.call(this, message, ...args);
+      };
+    })()` })
+    const waitFor = async (condition: string) => {
+      const deadline = Date.now() + 15_000
+      while (!(await browser.eval<boolean>(condition))) {
+        if (Date.now() >= deadline) throw new Error(`Waiting for ${condition}`)
+        await sleep(40)
+      }
+    }
+    try {
+      await browser.navigate(`${ctx.baseUrl}/practice/play`)
+      await browser.eval(`localStorage.setItem('${settingsKey}', JSON.stringify({
+        preflop: { algorithm: 'full-cfr-plus', cache: 'prefer', wasmBudget: { iterations: 1 } }
+      }))`)
+      await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-F-F-R2.5-F&history_spot=5`)
+      await waitFor('window.studyAutomaticLookups > 0')
+      await openStudyRangeSettings(browser)
+      const range = 'AA,AKs,72o:0'
+      await setStudyStreetRange(browser, 'preflop', 'BTN', range, false)
+      expect(await browser.eval('window.studySavedPlans')).toEqual([])
+      await browser.clickSelector('[data-tst="study-range-save"]')
+      await waitFor('window.studySavedModels.length > 0')
+      expect(await browser.eval('window.studySavedPlans')).toEqual([{ BTN: range }])
+      expect(await browser.eval('location.pathname')).toBe('/study/strategy')
+      const model = await browser.eval<string>('window.studySavedModels.at(-1)')
+      const lines = model.split('\n')
+      const seats = lines.flatMap((line, index) => line.startsWith('seat ') ? [index] : [])
+      const btn = seats[3]!
+      expect(Number(lines[btn]!.split(' ').at(-1))).toBe(10)
+      const hands = lines.slice(btn + 1, btn + 11).map((line) => {
+        const [, , a, b] = line.split(' ')
+        const [first, second] = cards(a! + b!)
+        return handClass(first, second)
+      })
+      expect(hands.toSorted()).toEqual([...Array(6).fill('AA'), ...Array(4).fill('AKs')])
+      expect(Number(lines[seats[5]!]!.split(' ').at(-1))).toBe(0)
+
+      const modelEvidence = `document.querySelector('[data-tst="study-full-tree-evidence"]')?.textContent`
+      await waitFor(`${modelEvidence}?.includes('BTN 10')`)
+      await setStudyStreetRange(browser, 'preflop', 'BTN', '')
+      await waitFor(`${modelEvidence}?.includes('BTN 1,326')`)
+      expect(await browser.eval('window.studySavedPlans')).toEqual([{ BTN: range }])
+    } finally {
+      await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: hook.identifier })
+      await browser.eval(`localStorage.removeItem('${settingsKey}')`)
+    }
+  }, 50_000)
 
   test('Study edits and solves custom ranges per seat on six-seat openings and multiway flops', async () => {
     const browser = cdp
@@ -4209,14 +4287,13 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await waitFor(`${source} && ${holes}.length === 2`)
       expect(await browser.eval(holes)).toEqual(['AcAh', 'AdAs'])
       const plans = await customPlans()
-      expect(plans).toHaveLength(1)
-      expect(plans[0]?.seatRanges).toMatchObject({ UTG: preflopRange, HJ: imported })
-      expect(Object.keys(plans[0]!.seatRanges).sort()).toEqual(['BB', 'BTN', 'CO', 'HJ', 'SB', 'UTG'])
+      expect(plans.at(-1)?.seatRanges).toMatchObject({ UTG: preflopRange, HJ: imported })
+      expect(Object.keys(plans.at(-1)!.seatRanges).sort()).toEqual(['BB', 'BTN', 'CO', 'HJ', 'SB', 'UTG'])
 
       await openStudyRangeSettings(browser)
       await browser.clickSelector(tst('study-return-to-library'))
-      await waitFor(`${source} && ${holes}.length > 2`)
-      expect(await customPlans()).toHaveLength(1)
+      await waitFor(`window.studyCustomSeatPlans.length > ${plans.length} && ${source} && ${holes}.length === 2`)
+      expect((await customPlans()).at(-1)?.seatRanges).toEqual({ UTG: preflopRange, HJ: imported })
 
       await browser.navigate(`${root}&preflop_actions=F-F-F-R2.5-C-C&board=5hKs6d&history_spot=0`)
       await edit()
@@ -4234,7 +4311,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await browser.clickSelector(tst('cfr_solve_btn'))
       await waitFor(`${source} && ${holes}.length === 2`)
       expect(await browser.eval(holes)).toEqual(['AcAh', 'AdAs'])
-      expect(await customPlans()).toEqual([{ board: '5hKs6d', seatRanges: flopRanges }])
+      expect((await customPlans()).at(-1)).toEqual({ board: '5hKs6d', seatRanges: flopRanges })
 
       await openStudyRangeSettings(browser)
       await setStudyStreetRange(browser, 'flop', 'SB', 'KhKs', false)
@@ -4250,7 +4327,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       for (const [seat, value] of Object.entries(headsUpRanges)) await setStudyStreetRange(browser, 'flop', seat, value)
       await browser.clickSelector(tst('cfr_solve_btn'))
       await waitFor(`${source} && ${holes}.length === 2`)
-      expect((await customPlans()).map(({ seatRanges }) => seatRanges)).toEqual([headsUpRanges])
+      expect((await customPlans()).at(-1)?.seatRanges).toEqual(headsUpRanges)
     } finally {
       await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: hook.identifier })
       await browser.eval(`localStorage.removeItem('${settingsKey}')`)
