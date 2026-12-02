@@ -3337,6 +3337,55 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     await checkCoverage(quadsBoard, 'BB', 40_000)
   }, 120_000)
 
+  test('Study shows range thumbnails below historical action nodes', async () => {
+    const browser = cdp
+    if (!browser) return
+    const settingsKey = 'riverbench.study-solver-settings.v1'
+    const historyThumbnail = '[data-tst="study-rail-range-thumbnail"]'
+    const flopBb = `${historyThumbnail}[data-street="flop"][data-seat="BB"] canvas`
+    const flopPixels = `(() => {
+      const ctx = document.querySelector('${flopBb}')?.getContext('2d');
+      return ctx && [ctx.getImageData(1, 1, 1, 1).data[1], ctx.getImageData(5, 1, 1, 1).data[1]];
+    })()`
+    const layout = `(() => {
+      const rail = document.querySelector('.rw-action-rail');
+      return [...rail.querySelectorAll('${historyThumbnail}')].map(tile => {
+        const node = tile.previousElementSibling, picture = tile.getBoundingClientRect(), controls = node.getBoundingClientRect();
+        return picture.top >= controls.bottom && picture.bottom <= rail.getBoundingClientRect().bottom
+          && Math.abs(picture.left + picture.width/2 - controls.left - controls.width/2) < 1;
+      });
+    })()`
+
+    try {
+      await browser.setViewport(1440, 900)
+      await browser.navigate(`${ctx.baseUrl}/practice/play`)
+      await browser.eval(`localStorage.setItem('${settingsKey}', JSON.stringify({turn: {cache:'only'}}))`)
+      await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-F-F-R2.5-F-C&board=Ts7h3sAd&flop_actions=X-B33-C&history_spot=3`)
+      await openStudyRangeSettings(browser)
+      expect(await browser.eval(`[...document.querySelectorAll('${historyThumbnail}')].map(tile => tile.dataset.street)`))
+        .toEqual(['preflop', 'preflop', 'preflop', 'preflop', 'preflop', 'preflop', 'flop', 'flop', 'flop'])
+      expect(await browser.eval(`document.querySelectorAll('.rw-action-rail .rw-rail-node[data-active="true"]').length`)).toBe(1)
+      expect(await browser.eval(`document.querySelectorAll('.rw-rail-step .rw-rail-node[data-active="true"]').length`)).toBe(0)
+      expect(await browser.eval(layout)).toEqual(Array(9).fill(true))
+
+      await setStudyStreetRange(browser, 'flop', 'BB', 'AdAc')
+      const deadline = Date.now() + 6_000
+      const savedPixels = `(() => { const pixels = ${flopPixels}; return pixels?.[0] > 180 && pixels?.[1] < 160; })()`
+      while (Date.now() < deadline && !(await browser.eval(savedPixels))) await sleep(40)
+      expect(await browser.eval(savedPixels)).toBe(true)
+      await browser.clickSelector('[data-tst="study-range-settings-close"]')
+
+      await browser.setViewport(390, 844)
+      expect(await browser.eval(layout)).toEqual(Array(9).fill(true))
+      expect(await browser.eval(`(() => {
+        const rail = document.querySelector('.rw-action-rail'); return rail.scrollWidth > rail.clientWidth;
+      })()`)).toBe(true)
+    } finally {
+      await browser.eval(`localStorage.removeItem('${settingsKey}')`)
+      await browser.setViewport(1440, 900)
+    }
+  }, 45_000)
+
   test('Study keeps solve progress beside range export and across the action rail', async () => {
     const browser = cdp
     if (!browser) {

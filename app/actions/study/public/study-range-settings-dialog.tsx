@@ -1,6 +1,5 @@
 import { attrs, on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
-import { cards, handClass, parseRange } from '../../../data/public/poker.js'
 import { closeTopLayerDialog, handleDialogBackdropClick } from '../../../ui/public/dialog-utils.ts'
 import { HandMatrix } from '../../../ui/public/hand-matrix.tsx'
 import { WorkbenchIcon } from '../../../ui/public/icons.tsx'
@@ -8,29 +7,9 @@ import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
 import { RangeStrategyImport, type RangeStrategySelection } from '../../../ui/public/range-strategy-import.tsx'
 import { studyCopy } from './study-copy.ts'
 import { StudyRangeOverview, type RangeSelection, type StudyRangeOverviewData } from './study-range-overview.tsx'
+import { createStudyRangeWeightResolver } from './study-range-thumbnail.tsx'
 import type { NodelockEntry } from './study-types.ts'
 import { type StudyMatrixView } from './study-url.ts'
-
-function rangeBoardCounts(board: string) {
-  const blocked = cards(board)
-  const totals = new Map<string, number>()
-  for (const { a, b } of parseRange('*', blocked)) {
-    const hand = handClass(a, b)
-    totals.set(hand, (totals.get(hand) ?? 0) + 1)
-  }
-  return { blocked, totals }
-}
-
-function previewHoldemRange(range: string, { blocked, totals }: ReturnType<typeof rangeBoardCounts>) {
-  if (range === '*') return new Map([...totals.keys()].map((hand) => [hand, 1]))
-  const weights = new Map<string, number>()
-  for (const { a, b, w } of parseRange(range, blocked)) {
-    const hand = handClass(a, b)
-    weights.set(hand, (weights.get(hand) ?? 0) + w)
-  }
-  for (const [hand, weight] of weights) weights.set(hand, weight / totals.get(hand)!)
-  return weights
-}
 
 type StudyRangeSettingsDialogProps = {
   solveUnavailable?: string
@@ -62,8 +41,7 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
   const dialogRef = ref<HTMLDialogElement>((element) => { dialog = element })
   const confirmationRef = ref<HTMLDialogElement>((element) => { confirmation = element })
   const editorRef = ref<HTMLInputElement>((element) => { editor = element })
-  const boards = new Map<string, ReturnType<typeof rangeBoardCounts>>()
-  const previews = new Map<string, ReturnType<typeof previewHoldemRange> | undefined>()
+  const getWeights = createStudyRangeWeightResolver()
 
   const open = async () => {
     if (handle.signal.aborted || dialog?.open) return
@@ -86,24 +64,6 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
     void handle.update()
     if (focus) handle.queueTask((signal) => { if (!signal.aborted) editor?.focus() })
   }
-  const getWeights = (range: string, board: string) => {
-    const key = `${board}|${range}`
-    if (!previews.has(key)) {
-      if (previews.size >= 96) {
-        previews.clear()
-        boards.clear()
-      }
-      try {
-        const counts = boards.get(board) ?? rangeBoardCounts(board)
-        boards.set(board, counts)
-        previews.set(key, previewHoldemRange(range, counts))
-      } catch {
-        previews.set(key, undefined)
-      }
-    }
-    return previews.get(key)
-  }
-
   return () => {
     if (!mounted) return null
     const locale = getUiLocale(handle)

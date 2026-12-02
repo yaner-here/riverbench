@@ -1,16 +1,13 @@
-import { on, ref, type Handle } from 'remix/component'
+import { on, type Handle } from 'remix/component'
 import { derivePreflopRangeForSeat, estimateStudyPreflopRangeForSeat, type HandProgressionState } from '../../../data/public/hand-progression.ts'
-import { grid } from '../../../data/public/poker.js'
 import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
 import { studyCopy } from './study-copy.ts'
 import { STUDY_STREETS, type StudyStreet } from './study-solver-settings.ts'
 import { StudyStreetTabs } from './study-street-tabs.tsx'
+import { StudyRangeThumbnail, studyRangeBoardSizes, type ResolveStudyRangeWeights } from './study-range-thumbnail.tsx'
 
 export type StudyRangesByStreet = Record<StudyStreet, Record<string, string>>
 export type RangeSelection = { street: StudyStreet; seat: string }
-type RangeWeights = ReadonlyMap<string, number>
-type ResolveWeights = (range: string, board: string) => RangeWeights | undefined
-const boardSizes = { preflop: 0, flop: 3, turn: 4, river: 5 }
 
 const earlyOpeningRange = '77+,ATs+,A5s,A4s,KTs+,QTs+,JTs,T9s,98s,AJo+,KQo'
 const openingRanges: Readonly<Record<string, string>> = {
@@ -44,8 +41,8 @@ export function studyRangeOverview(
     for (const seat of state[street].folded) folded.add(seat)
     return {
       street,
-      board: cards.slice(0, boardSizes[street]).map(({ code }) => code).join(''),
-      dealt: cards.length >= boardSizes[street],
+      board: cards.slice(0, studyRangeBoardSizes[street]).map(({ code }) => code).join(''),
+      dealt: cards.length >= studyRangeBoardSizes[street],
       folded: new Set(folded),
     }
   })
@@ -54,38 +51,10 @@ export function studyRangeOverview(
 
 export type StudyRangeOverviewData = ReturnType<typeof studyRangeOverview>
 
-function RangeThumbnail(handle: Handle<{ range: string; board: string; getWeights: ResolveWeights }>) {
-  let canvas: HTMLCanvasElement | undefined
-  let painted: { range: string; board: string } | undefined
-  const paint = () => {
-    const { range, board, getWeights } = handle.props
-    if (!canvas || (painted?.range === range && painted.board === board)) return
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-    const weights = getWeights(range, board)
-    ctx.clearRect(0, 0, 52, 52)
-    for (const [i, hand] of grid.entries()) {
-      const weight = weights?.get(hand) ?? 0
-      ctx.fillStyle = weight > 0 ? `rgba(96, 204, 189, ${0.22 + weight * 0.78})` : 'rgba(127, 127, 127, 0.18)'
-      ctx.fillRect((i % 13) * 4, Math.floor(i / 13) * 4, 3, 3)
-    }
-    painted = { range, board }
-  }
-  const saveCanvas = ref<HTMLCanvasElement>((node) => {
-    canvas = node
-    painted = undefined
-    paint()
-  })
-  return () => {
-    if (painted?.range !== handle.props.range || painted.board !== handle.props.board) handle.queueTask(paint)
-    return <canvas width={52} height={52} aria-hidden="true" mix={saveCanvas} />
-  }
-}
-
 export function StudyRangeOverview(handle: Handle<{
   data: StudyRangeOverviewData
   selected: RangeSelection
-  getWeights: ResolveWeights
+  getWeights: ResolveStudyRangeWeights
   onSelect: (selection: RangeSelection) => void
   onSelectStreet: (street: StudyStreet) => void
 }>) {
@@ -112,7 +81,7 @@ export function StudyRangeOverview(handle: Handle<{
                       aria-pressed={seat === selected.seat}
                       aria-label={`${copy.streets[street]} · ${seat}${current ? ` · ${copy.rangePreview.acting}` : isFolded ? ` · ${copy.rangePreview.folded}` : ''}`}
                       mix={on('click', () => onSelect({ street, seat }))}>
-                      <RangeThumbnail range={range} board={board} getWeights={getWeights} />
+                      <StudyRangeThumbnail range={range} board={board} getWeights={getWeights} />
                       <span>{seat}</span>
                       {isFolded ? <small>{copy.rangePreview.folded}</small> : null}
                     </button>

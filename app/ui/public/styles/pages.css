@@ -262,6 +262,28 @@
   box-shadow: 0 0 0 1px rgba(130,222,209, 0.25);
 }
 
+.rw-rail-step {
+  display: grid;
+  gap: 4px;
+  flex: none;
+}
+
+.rw-rail-range-thumbnail {
+  display: grid;
+  place-items: center;
+  justify-self: center;
+  padding: 4px;
+  border: 1px solid var(--palette-paper-elevation6);
+  border-radius: 5px;
+  background: var(--palette-paper-elevation2);
+}
+
+.rw-rail-range-thumbnail canvas {
+  display: block;
+  inline-size: 44px;
+  block-size: 44px;
+}
+
 .rw-rail-action-pill {
   padding: 2px 6px;
   border-radius: 4px;

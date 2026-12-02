@@ -4,8 +4,10 @@ import { on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 import { CardMini } from '../../../ui/public/icons.tsx'
 import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
-import type { CurrentStreetStatus, PostflopStreetSimulation, PreflopActionAnalysis } from '../../../data/public/hand-progression.ts'
+import { analyzePreflopActions, type CurrentStreetStatus, type PostflopStreetSimulation, type PreflopActionAnalysis } from '../../../data/public/hand-progression.ts'
 import type { RailStep, RailStepOption } from './study-types.ts'
+import { defaultStudyHoldemRange, type StudyRangesByStreet } from './study-range-overview.tsx'
+import { createStudyRangeWeightResolver, StudyRangeThumbnail, studyRangeBoardSizes } from './study-range-thumbnail.tsx'
 
 function getActionColorByKind(kind: 'fold' | 'check' | 'call' | 'bet' | 'raise' | 'allin'): string {
   if (kind === 'fold') return 'var(--clr-F)'
@@ -22,6 +24,7 @@ type StudyActionRailProps = {
   colorByCode: Record<string, string>
   boardCardsList: { rank: string; suit: 's' | 'h' | 'd' | 'c'; code: string; }[]
   preflopAnalysis: PreflopActionAnalysis
+  savedRanges: StudyRangesByStreet
   flopSteps: RailStep[]
   flopPotBb: number
   flopAnalysis: PostflopStreetSimulation
@@ -44,6 +47,8 @@ type StudyActionRailProps = {
 }
 
 export function StudyActionRail(handle: Handle<StudyActionRailProps>) {
+  const getWeights = createStudyRangeWeightResolver()
+
   return () => {
     const copy = studyCopy(getUiLocale(handle))
     const {
@@ -53,6 +58,7 @@ export function StudyActionRail(handle: Handle<StudyActionRailProps>) {
       colorByCode,
       boardCardsList,
       preflopAnalysis,
+      savedRanges,
       flopSteps,
       flopPotBb,
       flopAnalysis,
@@ -98,7 +104,7 @@ export function StudyActionRail(handle: Handle<StudyActionRailProps>) {
           {opt.freq !== undefined ? <span>{(opt.freq * 100).toFixed(0)}%</span> : null}
         </button>
       ))
-      return (
+      const node = (
         <div key={step.id} class="rw-rail-node" data-active={step.active ? 'true' : 'false'}>
           <div class="flex items-center justify-between gap-2 text-[11px]">
             <strong class="text-text-primary">{step.pos}</strong>
@@ -107,6 +113,23 @@ export function StudyActionRail(handle: Handle<StudyActionRailProps>) {
               : <span class="text-text-secondary tabular-nums">{step.stackBb}{preflop ? '' : 'bb'}</span>}
           </div>
           {preflop ? <div class="flex flex-col gap-1">{actions}</div> : actions}
+        </div>
+      )
+      if (step.active) return node
+
+      const savedRange = savedRanges[street][step.seat]?.trim()
+      const range = savedRange || defaultStudyHoldemRange(preflop
+        ? analyzePreflopActions(step.preflopActions, preflopAnalysis.seats.length, Number(spot.depth), spot.gametype)
+        : preflopAnalysis, step.seat)
+      const board = boardCardsList.slice(0, studyRangeBoardSizes[street]).map(({ code }) => code).join('')
+      const label = `${copy.streets[street]} · ${copy.seatRange(step.seat)}`
+      return (
+        <div key={step.id} class="rw-rail-step">
+          {node}
+          <div class="rw-rail-range-thumbnail" role="img" aria-label={label} title={label}
+            data-tst="study-rail-range-thumbnail" data-seat={step.seat} data-street={street}>
+            <StudyRangeThumbnail range={range} board={board} getWeights={getWeights} />
+          </div>
         </div>
       )
     }

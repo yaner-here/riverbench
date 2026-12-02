@@ -67,6 +67,7 @@ export interface RailStep {
   id: string
   street: 'preflop' | 'flop' | 'turn' | 'river'
   pos: string
+  seat: string
   stackBb: number
   potBb: number
   active: boolean
@@ -526,6 +527,7 @@ export function buildActionRailNodes(
       id: 'pf-0',
       street: 'preflop',
       pos: rootPos,
+      seat: rootPos,
       stackBb: rootStack,
       potBb: spot.potBb || pf.potBb || 1.5,
       active: true,
@@ -551,6 +553,7 @@ export function buildActionRailNodes(
         id: `pf-${s.index}`,
         street: 'preflop',
         pos: s.pos,
+        seat: s.pos,
         stackBb: s.stackBeforeBb,
         potBb: s.potBb,
         active: isCurrentPreflop,
@@ -578,6 +581,7 @@ export function buildActionRailNodes(
         id: `pf-${tokens.length}`,
         street: 'preflop',
         pos: openPos,
+        seat: openPos,
         stackBb: openStack,
         potBb: spot.potBb || pf.potBb,
         active: true,
@@ -668,6 +672,7 @@ export function buildActionRailNodes(
         id: `${streetName}-0`,
         street: streetName,
         pos: label,
+        seat,
         stackBb: stepStack,
         potBb: pf.readyForFlop ? reSim.potBb : spot.potBb,
         active: true,
@@ -695,6 +700,7 @@ export function buildActionRailNodes(
         id: `${streetName}-${i}`,
         street: streetName,
         pos: st.roleLabel,
+        seat: st.pos,
         stackBb: pf.readyForFlop ? st.stackBeforeBb : spot.stackBb,
         potBb: pf.readyForFlop ? st.potBeforeBb : spot.potBb,
         active: false,
@@ -725,6 +731,7 @@ export function buildActionRailNodes(
         id: `${streetName}-${acts.length}`,
         street: streetName,
         pos: label,
+        seat,
         stackBb: stepStack,
         potBb: pf.readyForFlop ? reSim.potBb : spot.potBb,
         active: true,

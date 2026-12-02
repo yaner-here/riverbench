@@ -2583,6 +2583,7 @@ export const StudyPage = clientEntry(
                 colorByCode={colorByCode}
                 boardCardsList={boardCardsList}
                 preflopAnalysis={preflopAnalysis}
+                savedRanges={customSeatRanges}
                 flopSteps={flopSteps}
                 flopPotBb={flopPotBb}
                 flopAnalysis={flopAnalysis}
@@ -2865,7 +2866,10 @@ export const StudyPage = clientEntry(
             getOverview={() => rangeOverview ??= studyRangeOverview(handProg, boardCardsList, customSeatRanges, (street, seat, range) => {
               if (range === undefined) delete customSeatRanges[street][seat]
               else customSeatRanges[street][seat] = range
-              if (street !== currentStreet || !handProg.currentActivePositions.includes(seat)) return
+              if (street !== currentStreet || !handProg.currentActivePositions.includes(seat)) {
+                void handle.update()
+                return
+              }
               // Confirming an unsaved edit can also start a solve in the same click.
               const seq = requestSeq
               queueMicrotask(() => {
