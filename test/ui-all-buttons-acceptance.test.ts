@@ -1,6 +1,6 @@
 /** @jsxImportSource remix/component */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -3938,6 +3938,85 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     await browser.waitForIdle()
     expect(await rangeValues()).toEqual(initialValues)
   }, 20_000)
+
+  test('Study exports raw WASM calls and results for the current spot', async () => {
+    const browser = cdp
+    if (!browser) return
+    const directory = mkdtempSync(join(tmpdir(), 'rw-study-export-'))
+    const settingsKey = 'riverbench.study-solver-settings.v1'
+    const exportButton = '[data-tst="study-export-spot"]'
+    const ready = `Boolean(document.querySelector('${exportButton}:enabled'))`
+    const status = `document.querySelector('[data-tst="study-solve-status"]')?.textContent ?? ''`
+    const waitFor = async (condition: string) => {
+      const deadline = Date.now() + 30_000
+      while (Date.now() < deadline) {
+        if (await browser.eval<boolean>(condition)) return
+        await sleep(50)
+      }
+      throw new Error(`Study never reached ${condition}: ${await browser.eval(status)}`)
+    }
+    const download = async () => {
+      await waitFor(ready)
+      const before = new Set(readdirSync(directory))
+      await browser.clickSelector(exportButton)
+      const deadline = Date.now() + 8_000
+      while (Date.now() < deadline) {
+        const file = readdirSync(directory).find((name) => name.endsWith('.json') && !before.has(name))
+        if (file) {
+          expect(file).toMatch(/^riverbench-study-flop-AsKd7c-/)
+          return JSON.parse(readFileSync(join(directory, file), 'utf8')) as {
+            schemaVersion: number
+            spot: { board: string; flopActions: string; actorPos: string }
+            solver: { status: string; runs: import('../app/actions/study/public/study-spot-export.ts').StudyWasmRun[] }
+          }
+        }
+        await sleep(50)
+      }
+      throw new Error('Study did not download a spot JSON file')
+    }
+    try {
+      await browser.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: directory })
+      await browser.navigate(`${ctx.baseUrl}/practice/play`, 20_000)
+      await browser.eval(`localStorage.setItem('${settingsKey}', JSON.stringify({
+        flop: { algorithm: 'fast', cache: 'only', wasmBudget: { iterations: 1 } },
+      }))`)
+      await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=F-F-F-R2.5-F-C&board=AsKd7c&flop_actions=X&history_spot=1`, 20_000)
+      expect(await download()).toMatchObject({
+        schemaVersion: 1, spot: { board: 'AsKd7c', flopActions: 'X', actorPos: 'BTN' },
+        solver: { status: 'no-wasm-run', runs: [] },
+      })
+
+      await configureStudySolver(browser, { 'flop-cache': 'bypass' })
+      await waitFor(`(${status}).includes('单街 CFR+') && ${ready}`)
+      const compact = await download()
+      expect(compact.solver.status).toBe('completed')
+      expect(compact.solver.runs.map((run) => run.phase)).toEqual(['range-conditioning', 'solve'])
+      const compactWasm = compact.solver.runs.at(-1)!.wasm
+      expect(compactWasm.calls.find((call) => call.function === 'gto_compact_create')?.arguments.slice(1))
+        .toEqual([Buffer.byteLength(compactWasm.input.model), compactWasm.input.flags])
+      expect(compactWasm.calls.some((call) => call.function === 'gto_compact_finalize' && call.result === 0)).toBe(true)
+      expect(JSON.parse(compactWasm.outputJson!).engine).toBe('cpp17')
+
+      await configureStudySolver(browser, { 'flop-algorithm': 'full-cfr-plus' })
+      await waitFor(`Boolean(document.querySelector('[data-tst="study-full-tree-evidence"]')) && ${ready}`)
+      const fullTree = await download()
+      expect(fullTree.solver.status).toBe('completed')
+      expect(fullTree.solver.runs.map((run) => run.phase)).toEqual(['solve'])
+      const fullTreeWasm = fullTree.solver.runs[0]!.wasm
+      const call = fullTreeWasm.calls.find((event) => event.function === 'gto_solve_full_tree')
+      expect(call?.result).toBe(0)
+      expect(call?.arguments[1]).toBe(Buffer.byteLength(fullTreeWasm.input.model))
+      expect(call?.arguments[3]).toBe(Buffer.byteLength(fullTreeWasm.input.trace!))
+      expect(JSON.parse(fullTreeWasm.outputJson!).rows.length).toBeGreaterThan(0)
+
+      await configureStudySolver(browser, { 'flop-cache': 'only' })
+      expect((await download()).solver).toMatchObject({ status: 'no-wasm-run', runs: [] })
+    } finally {
+      await browser.eval(`localStorage.removeItem('${settingsKey}')`)
+      await browser.send('Browser.setDownloadBehavior', { behavior: 'default' })
+      rmSync(directory, { recursive: true, force: true })
+    }
+  }, 100_000)
 
   test('Study uses prefilled and edited seat ranges in the browser solver', async () => {
     const browser = cdp

@@ -20,6 +20,7 @@ const zh = {
   preflopChooseBoard: '翻前 · 选择公共牌 +',
   solverSettings: '求解算法设置',
   rangeSettings: '范围设置',
+  exportSpot: '导出当前局面',
   rangePreview: {
     title: '13×13 范围预览',
     overview: '各街座位范围',
@@ -302,6 +303,7 @@ const en: typeof zh = {
   preflopChooseBoard: 'Preflop · Choose board cards +',
   solverSettings: 'Solver algorithm settings',
   rangeSettings: 'Range settings',
+  exportSpot: 'Export current spot',
   rangePreview: {
     title: '13×13 range preview',
     overview: 'Seat ranges by street',

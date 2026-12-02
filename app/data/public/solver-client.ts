@@ -5,7 +5,7 @@ import {
   type BrowserSolveRequest,
   type BrowserSolveResult,
 } from './browser-cfr.ts'
-import { preloadGtoWasm, resolveGtoWasmUrl } from './wasm-solver.ts'
+import { preloadGtoWasm, resolveGtoWasmUrl, type WasmSolveTrace, type WasmTraceReceiver } from './wasm-solver.ts'
 import type { LivePreflopOutcome, LivePreflopPlan, LivePreflopProgress } from './live-preflop.ts'
 import type { FullTreePlan, FullTreeResult } from './full-tree.ts'
 import type { CfrWorkerRequest } from './cfr-worker.ts'
@@ -17,6 +17,7 @@ type PendingTask = {
   resolve: (value: any) => void
   reject: (err: Error) => void
   onProgress?: (pct: number) => void
+  onWasmTrace?: WasmTraceReceiver
   cleanup?: () => void
 }
 
@@ -66,14 +67,15 @@ function getWorker(): Worker | null {
     sharedWorker.onmessage = (event) => {
       const msg = event.data as
         | { id: string; type: 'progress'; progress: number }
-        | { id: string; type: 'done'; ok: true; result: unknown }
-        | { id: string; type: 'done'; ok: false; aborted?: boolean; error: string }
+        | { id: string; type: 'done'; ok: true; result: unknown; wasmTrace?: WasmSolveTrace }
+        | { id: string; type: 'done'; ok: false; aborted?: boolean; error: string; wasmTrace?: WasmSolveTrace }
       if (msg.type === 'progress') {
         pending.get(msg.id)?.onProgress?.(msg.progress)
         return
       }
       const entry = takePending(msg.id)
       if (!entry) return
+      if (msg.wasmTrace) entry.onWasmTrace?.(msg.wasmTrace)
       if (msg.ok) entry.resolve(msg.result)
       else if (msg.aborted) entry.reject(createAbortError())
       else entry.reject(new Error(msg.error))
@@ -95,7 +97,7 @@ function getWorker(): Worker | null {
 export async function runBrowserCfrSolve(
   req: BrowserSolveRequest,
   onProgress?: (pct: number) => void,
-  options?: { signal?: AbortSignal },
+  options?: { signal?: AbortSignal; onWasmTrace?: WasmTraceReceiver },
 ): Promise<BrowserSolveResult> {
   const signal = options?.signal
   if (signal?.aborted) throw createAbortError()
@@ -104,7 +106,7 @@ export async function runBrowserCfrSolve(
   const wasmHref = resolveGtoWasmUrl()
   if (!worker) {
     await preloadGtoWasm(wasmHref)
-    return solveCustomSpotAsync(req, onProgress, signal)
+    return solveCustomSpotAsync(req, onProgress, signal, options?.onWasmTrace)
   }
 
   const id = `cfr-${++seq}`
@@ -126,8 +128,8 @@ export async function runBrowserCfrSolve(
       if (signal) {
         signal.addEventListener('abort', onAbort, { once: true })
       }
-      pending.set(id, { resolve, reject, onProgress, cleanup })
-      worker.postMessage({ id, kind: 'solve', payload: req, wasmHref })
+      pending.set(id, { resolve, reject, onProgress, cleanup, onWasmTrace: options?.onWasmTrace })
+      worker.postMessage({ id, kind: 'solve', payload: req, wasmHref, captureWasm: Boolean(options?.onWasmTrace) } satisfies CfrWorkerRequest)
     })
   } catch (err) {
     takePending(id)
@@ -210,7 +212,8 @@ export async function runLivePreflopSolve(
   })
 }
 
-export async function runFullTreeSolve(plan: FullTreePlan, signal: AbortSignal, onProgress?: (percent: number) => void): Promise<FullTreeResult> {
+export async function runFullTreeSolve(plan: FullTreePlan, signal: AbortSignal, onProgress?: (percent: number) => void,
+  onWasmTrace?: WasmTraceReceiver): Promise<FullTreeResult> {
   if (signal.aborted) throw createAbortError()
   if (typeof Worker === 'undefined' || typeof WebAssembly === 'undefined') throw new Error('浏览器无法启动全树求解器。')
   const worker = new Worker(resolveWorkerHref(), { type: 'module' })
@@ -235,6 +238,7 @@ export async function runFullTreeSolve(plan: FullTreePlan, signal: AbortSignal, 
         return
       }
       if (data.type !== 'done') return
+      if (data.wasmTrace) onWasmTrace?.(data.wasmTrace)
       if (data.ok) {
         close()
         resolve(data.result as FullTreeResult)
@@ -243,7 +247,9 @@ export async function runFullTreeSolve(plan: FullTreePlan, signal: AbortSignal, 
     worker.onerror = () => fail('全树求解 Worker 执行失败。')
     worker.onmessageerror = () => fail('无法读取全树求解结果。')
     try {
-      const request: CfrWorkerRequest = { id: 'full-tree', kind: 'full-tree', plan, wasmHref: resolveGtoWasmUrl() }
+      const request: CfrWorkerRequest = {
+        id: 'full-tree', kind: 'full-tree', plan, wasmHref: resolveGtoWasmUrl(), captureWasm: Boolean(onWasmTrace),
+      }
       worker.postMessage(request)
     } catch (error) {
       fail(error instanceof Error ? error.message : String(error))

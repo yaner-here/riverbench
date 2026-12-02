@@ -22,6 +22,7 @@ import { LocaleScope, watchLocale } from '../../../ui/public/locale-scope.tsx'
 import { routeHref } from '../../../ui/public/navigation.tsx'
 import { appearanceKey, parseAppearance } from '../../../ui/public/settings-model.ts'
 import { copyClassicRange, studyRangeExport } from './range-export.ts'
+import { downloadStudySpot, type StudyWasmRun } from './study-spot-export.ts'
 import {
   DEFAULT_GAME_MODES,
   PLO_SOLVED_SPOT_PRESETS,
@@ -336,6 +337,8 @@ export const StudyPage = clientEntry(
     let cachedSeats: ReturnType<typeof buildTableSeatsState> = []
 
     const spotCache = new Map<string, SpotSolutionModel>()
+    const wasmRunsByResult = new WeakMap<SpotSolutionModel, StudyWasmRun[]>()
+    let failedWasmSolve: { nodeKey: string; runs: StudyWasmRun[]; error: string } | undefined
     const cacheSpot = (key: string, val: SpotSolutionModel) => {
       if (spotCache.size >= 64) {
         const oldest = spotCache.keys().next().value
@@ -461,7 +464,7 @@ export const StudyPage = clientEntry(
     }
 
     const solveStudySpot = async (
-      solve: (onProgress: (pct: number) => void, signal: AbortSignal) => SpotSolutionModel | Promise<SpotSolutionModel>,
+      solve: (onProgress: (pct: number) => void, signal: AbortSignal, runs: StudyWasmRun[]) => SpotSolutionModel | Promise<SpotSolutionModel>,
       reason: string,
       cacheKeyToSave?: string,
       describeFailure?: (err: unknown) => string,
@@ -470,6 +473,9 @@ export const StudyPage = clientEntry(
       cancelActiveCfr()
       const seq = ++requestSeq
       const ctrl = new AbortController()
+      const nodeKey = waitingNodeKey()
+      const runs: StudyWasmRun[] = []
+      failedWasmSolve = undefined
       cfrAbortController = ctrl
       loadingSpot = false
       solvingCfr = true
@@ -482,14 +488,16 @@ export const StudyPage = clientEntry(
         const result = await solve((pct) => {
           if (seq !== requestSeq || ctrl.signal.aborted || handle.signal.aborted) return
           scheduleCfrProgressDom(pct)
-        }, ctrl.signal)
+        }, ctrl.signal, runs)
         if (seq !== requestSeq || ctrl.signal.aborted || handle.signal.aborted) return
         spot = result
+        if (runs.length) wasmRunsByResult.set(spot, runs)
         if (cacheKeyToSave) cacheSpot(cacheKeyToSave, spot)
         statusMessage = ''
       } catch (err) {
         if (seq !== requestSeq || ctrl.signal.aborted || isCfrAbortError(err)) return
         statusMessage = describeFailure?.(err) ?? studyCopy(locale()).solveStatus.failed(err instanceof Error ? err.message : String(err))
+        failedWasmSolve = { nodeKey, runs, error: err instanceof Error ? err.message : String(err) }
       } finally {
         if (seq === requestSeq) {
           if (cfrAbortController === ctrl) cfrAbortController = null
@@ -508,8 +516,9 @@ export const StudyPage = clientEntry(
       reason: string,
       options?: { cacheKey?: string; locks?: readonly NodelockEntry[]; seatRanges?: StudySeatRanges },
     ) => {
-      return solveStudySpot(async (onProgress, signal) => {
-        const solved = await solveStudyFullTree(preview, algorithm, budget, signal, onProgress, options?.locks, options?.seatRanges)
+      return solveStudySpot(async (onProgress, signal, runs) => {
+        const solved = await solveStudyFullTree(preview, algorithm, budget, signal, onProgress, options?.locks, options?.seatRanges,
+          ({ model, trace, ...workerInput }, wasm) => { runs.push({ phase: 'solve', workerInput, wasm }) })
         signal.throwIfAborted()
         if (options?.seatRanges) appliedSeatRanges.set(solved, options.seatRanges)
         if (options?.locks?.length) fullTreeLockSource = solved
@@ -624,7 +633,7 @@ export const StudyPage = clientEntry(
       const copy = studyCopy(locale())
       const methodLabel = method.compactAlgorithm
         ? copy.postflop[method.compactAlgorithm] : copy.solveStatus.fastMethod
-      return solveStudySpot(async (onProgress, signal) => {
+      return solveStudySpot(async (onProgress, signal, runs) => {
         const preflop = progression?.preflop.readyForFlop && automaticRanges ? await estimateStudyPreflopRanges(
           progression.preflop,
           request.actorPos ?? actorSeat ?? 'OOP',
@@ -648,14 +657,20 @@ export const StudyPage = clientEntry(
         const prior = preflop ? { ...request, ...preflop.ranges } : request
         const projection = progression?.preflop.readyForFlop && automaticRanges && headsUp && !progression.isMultiwayPreflop
           ? await projectStudyPostflopRanges(progression, prior,
-            (prefix) => runBrowserCfrSolve(prefix, undefined, { signal }), signal)
+            (prefix) => runBrowserCfrSolve(prefix, undefined, {
+              signal,
+              onWasmTrace: (wasm) => { runs.push({ phase: 'range-conditioning', workerInput: prefix, wasm }) },
+            }), signal)
           : undefined
         const conditioned = {
           ...prior, ...projection?.ranges,
           iterationBudget: rangeSettings.wasmBudget.iterations,
           nashConvTarget: postflopNashConvTarget(rangeSettings.wasmBudget),
         }
-        const res = await runBrowserCfrSolve(conditioned, onProgress, { signal })
+        const res = await runBrowserCfrSolve(conditioned, onProgress, {
+          signal,
+          onWasmTrace: (wasm) => { runs.push({ phase: 'solve', workerInput: conditioned, wasm }) },
+        })
         return {
           ...normalizeBrowserSolve(res, spotMeta), browserSolveRequest: conditioned,
           rangeConditioning: projection?.evidence ?? (previousRequest ? spot.rangeConditioning : undefined),
@@ -2522,6 +2537,17 @@ export const StudyPage = clientEntry(
                 waitingForSpot={!initializedBrowser || loadingSpot}
                 onOpenSolverSettings={initializedBrowser ? openSolverSettings : undefined}
                 onOpenRangeSettings={initializedBrowser ? () => showRangeSettings?.() : undefined}
+                onExportSpot={initializedBrowser ? () => {
+                  const failure = failedWasmSolve?.nodeKey === waitingNodeKey() ? failedWasmSolve : undefined
+                  downloadStudySpot({
+                    gametype, depth, playersCount: activePlayersCount, street: currentStreet, board: activeBoardStr,
+                    preflopActions: effectivePreflopActions, flopActions: effectiveFlopActions,
+                    turnActions: effectiveTurnActions, riverActions: effectiveRiverActions, historySpot,
+                    actorPos: handProg.actorPos, villainPos: handProg.villainPos, potBb: handProg.currentPotBb,
+                    facingBetBb: handProg.facingBetBb,
+                    stacksBb: handProg.remainingBySeat, activeSeats: handProg.currentActivePositions,
+                  }, currentSolveSettings, failure?.runs ?? (currentSpot && wasmRunsByResult.get(currentSpot)) ?? [], failure?.error)
+                } : undefined}
                 multiwayPreflop={multiwayPreflop}
                 displayedProgress={displayedProgress}
                 showSolveProgress={showSolveProgress}

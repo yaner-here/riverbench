@@ -14,6 +14,7 @@ import {
   type CompactSolveOutput,
   type GtoWasmExports,
   type WasmStopReason,
+  type WasmTraceReceiver,
 } from './wasm-solver.ts'
 
 export type CompactBrowserAlgorithm = CompactSolveOutput['algorithm']
@@ -1423,9 +1424,9 @@ function assembleBrowserSolveResult(
   }
 }
 
-function createCompactSolveSession(ctx: PreparedWasmContext, wasm: GtoWasmExports) {
+function createCompactSolveSession(ctx: PreparedWasmContext, wasm: GtoWasmExports, onWasmTrace?: WasmTraceReceiver) {
   const built = buildCompactModelFromContext(ctx)
-  const sess = createCompactWasmSession(built.modelText, COMPACT_FLAG_INITIAL_STREET_ONLY, wasm)
+  const sess = createCompactWasmSession(built.modelText, COMPACT_FLAG_INITIAL_STREET_ONLY, wasm, onWasmTrace)
   return { built, sess }
 }
 
@@ -1459,6 +1460,7 @@ export async function solveCustomSpotAsync(
   req: BrowserSolveRequest,
   onProgress?: (pct: number) => void,
   signal?: AbortSignal,
+  onWasmTrace?: WasmTraceReceiver,
 ): Promise<BrowserSolveResult> {
   throwIfAborted(signal)
   const wasm = await preloadGtoWasm()
@@ -1477,7 +1479,7 @@ export async function solveCustomSpotAsync(
   emitProgress(5)
   await yieldToEventLoop()
   throwIfAborted(signal)
-  const { built, sess } = createCompactSolveSession(ctx, wasm)
+  const { built, sess } = createCompactSolveSession(ctx, wasm, onWasmTrace)
   try {
     let sliceStart = nowMs()
     while (true) {
