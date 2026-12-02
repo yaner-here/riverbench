@@ -142,7 +142,10 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
             </form>
           </header>
           {overview && selected ? <StudyRangeOverview data={overview} selected={selected} useCustomRanges={useCustomRanges}
-            getWeights={getWeights} onSelect={(next) => selectRange(next, true)} /> : null}
+            getWeights={getWeights} onSelect={(next) => selectRange(next, true)}
+            onSelectStreet={(street) => {
+              if (street !== selected.street) selectRange({ street, seat: selected.seat })
+            }} /> : null}
           <div class="rw-study-range-dialog-body">
             <div class="flex min-w-0 flex-col gap-3">
               {!perSeat && onBetSizesChange ? <label class="flex flex-col gap-1">

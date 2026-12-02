@@ -735,7 +735,7 @@ dialog.rw-dialog[open]:where(:not([data-closing])) {
   }
 }
 
-.rw-solver-street-tabs {
+.rw-study-street-tabs {
   display: grid;
   grid-template-columns: repeat(4, minmax(3rem, 1fr));
   gap: 4px;
@@ -743,7 +743,7 @@ dialog.rw-dialog[open]:where(:not([data-closing])) {
   border-block-end: 1px solid var(--palette-paper-elevation4);
 }
 
-.rw-solver-street-tab {
+.rw-study-street-tab {
   position: relative;
   min-block-size: 40px;
   border-radius: 6px 6px 0 0;
@@ -752,20 +752,20 @@ dialog.rw-dialog[open]:where(:not([data-closing])) {
   font-weight: 600;
 }
 
-.rw-solver-street-tab:hover,
-.rw-solver-street-tab[aria-selected='true'] {
+.rw-study-street-tab:hover,
+.rw-study-street-tab[aria-selected='true'] {
   background: var(--palette-paper-elevation3);
   color: var(--palette-text-primary);
 }
 
-.rw-solver-street-tab[aria-selected='true']::after {
+.rw-study-street-tab[aria-selected='true']::after {
   content: '';
   position: absolute;
   inset: auto 0 0;
   border-block-end: 3px solid var(--palette-primary-main);
 }
 
-.rw-solver-street-tab:focus-visible {
+.rw-study-street-tab:focus-visible {
   outline: 2px solid var(--palette-primary-main);
   outline-offset: -3px;
 }

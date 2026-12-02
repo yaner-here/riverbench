@@ -82,7 +82,15 @@ const studyRangeTile = (street: string, seat: string) =>
   `[data-tst="study-range-tile"][data-street="${street}"][data-seat="${seat}"]`
 const studyRangeInput = '[data-tst="study-street-range-input"]'
 
+async function selectStudyRangeStreet(browser: CdpSession, street: string) {
+  const tab = `#study-range-tab-${street}`
+  if (await browser.eval(`document.querySelector('${tab}').getAttribute('aria-selected')`) !== 'true') {
+    await browser.clickSelector(tab)
+  }
+}
+
 async function setStudyStreetRange(browser: CdpSession, street: string, seat: string, range: string) {
+  await selectStudyRangeStreet(browser, street)
   await browser.clickSelector(studyRangeTile(street, seat))
   await browser.eval(`(() => {
     const input = document.querySelector('${studyRangeInput}');
@@ -3619,17 +3627,24 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       Number(document.querySelector('[data-preview-hand="' + hand + '"]').dataset.rangeWeight))`)).toEqual([1, 1, 1, 1, 1])
     expect(await browser.eval(`[...document.querySelectorAll('[data-tst="study-range-street"]')]
       .map(row => [row.dataset.street, row.querySelectorAll('button canvas').length])`))
-      .toEqual([['preflop', 6], ['flop', 6], ['turn', 6], ['river', 6]])
+      .toEqual([['preflop', 6]])
+    const rangeTabs = '[data-tst="study-range-overview"] [role="tab"]'
+    expect(await browser.eval(`[...document.querySelectorAll('${rangeTabs}')].map(tab => tab.textContent.trim())`))
+      .toEqual(['翻前', '翻牌', '转牌', '河牌'])
     await setStudyStreetRange(browser, 'preflop', 'BTN', 'AA')
     await setStudyStreetRange(browser, 'flop', 'BTN', 'AKs:0.5')
     expect(await browser.eval(`document.activeElement.matches('${studyRangeInput}')`)).toBe(true)
-    expect(await browser.eval(`document.querySelector('[data-tst="study-range-tile"][aria-current="true"]').dataset.seat`)).toBe('BB')
+    expect(await browser.eval(`document.querySelectorAll('[data-tst="study-range-tile"][aria-current="true"]').length`)).toBe(0)
     expect(await browser.eval(`document.querySelector('[data-tst="study-range-tile"][aria-pressed="true"]').dataset.street`)).toBe('flop')
-    await browser.clickSelector(studyRangeTile('preflop', 'BTN'))
+    await selectStudyRangeStreet(browser, 'preflop')
+    expect(await browser.eval(`document.querySelector('[data-tst="study-range-tile"][aria-current="true"]').dataset.seat`)).toBe('BB')
     expect(await browser.eval(`document.querySelector('${studyRangeInput}').value`)).toBe('AA')
-    await browser.clickSelector(studyRangeTile('flop', 'BTN'))
+    await browser.eval(`document.querySelector('#study-range-tab-preflop').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))`)
+    expect(await browser.eval(`document.activeElement.id`)).toBe('study-range-tab-flop')
     expect(await browser.eval(`document.querySelector('${studyRangeInput}').value`)).toBe('AKs:0.5')
     await browser.setViewport(390, 844)
+    expect(await browser.eval(`new Set([...document.querySelectorAll('[data-tst="study-range-tile"]')]
+      .map(tile => tile.getBoundingClientRect().top)).size`)).toBe(1)
     expect(await browser.eval(`document.querySelector('${custom}').scrollWidth === document.querySelector('${custom}').clientWidth`)).toBe(true)
     await browser.setViewport(1440, 900)
   }, 45_000)

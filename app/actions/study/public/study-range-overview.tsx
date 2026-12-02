@@ -4,6 +4,7 @@ import { grid } from '../../../data/public/poker.js'
 import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
 import { studyCopy } from './study-copy.ts'
 import { STUDY_STREETS, type StudyStreet } from './study-solver-settings.ts'
+import { StudyStreetTabs } from './study-street-tabs.tsx'
 
 export type StudyRangesByStreet = Record<StudyStreet, Record<string, string>>
 export type RangeSelection = { street: StudyStreet; seat: string }
@@ -68,38 +69,39 @@ export function StudyRangeOverview(handle: Handle<{
   useCustomRanges: boolean
   getWeights: ResolveWeights
   onSelect: (selection: RangeSelection) => void
+  onSelectStreet: (street: StudyStreet) => void
 }>) {
   return () => {
     const copy = studyCopy(getUiLocale(handle))
-    const { data, selected, useCustomRanges, getWeights, onSelect } = handle.props
+    const { data, selected, useCustomRanges, getWeights, onSelect, onSelectStreet } = handle.props
     return (
       <section class="rw-study-range-overview" aria-label={copy.rangePreview.overview} data-tst="study-range-overview">
+        <StudyStreetTabs idPrefix="study-range" label={copy.rangePreview.overview} selected={selected.street} onSelect={onSelectStreet} />
         {data.rows.map(({ street, board, dealt, folded }) => (
-          <div key={street} class="rw-study-range-row" data-tst="study-range-street" data-street={street}>
-            <div class="rw-study-range-row-title">
-              <h3>{copy.streets[street]}</h3>
-              {!dealt ? <span>{copy.rangePreview.undealt}</span> : null}
-            </div>
-            <div class="rw-study-range-seats" role="group" aria-label={copy.streets[street]}>
-              {data.seats.map((seat) => {
-                const draft = useCustomRanges ? data.drafts[street][seat]?.trim() : undefined
-                const current = street === data.street && seat === data.actor
-                const isFolded = folded.has(seat)
-                const range = draft || data.estimates[seat] || ''
-                return (
-                  <button key={seat} type="button" class="rw-study-range-tile"
-                    data-tst="study-range-tile" data-street={street} data-seat={seat}
-                    data-folded={isFolded || undefined} aria-current={current ? 'true' : undefined}
-                    aria-pressed={street === selected.street && seat === selected.seat}
-                    aria-label={`${copy.streets[street]} · ${seat}${current ? ` · ${copy.rangePreview.acting}` : isFolded ? ` · ${copy.rangePreview.folded}` : ''}`}
-                    mix={on('click', () => onSelect({ street, seat }))}>
-                    <RangeThumbnail range={range} board={board} getWeights={getWeights} />
-                    <span>{seat}</span>
-                    {isFolded ? <small>{copy.rangePreview.folded}</small> : null}
-                  </button>
-                )
-              })}
-            </div>
+          <div key={street} role="tabpanel" aria-labelledby={`study-range-tab-${street}`} hidden={selected.street !== street}>
+            {selected.street === street ? <div class="rw-study-range-row" data-tst="study-range-street" data-street={street}>
+              {!dealt ? <p class="rw-study-range-undealt">{copy.rangePreview.undealt}</p> : null}
+              <div class="rw-study-range-seats">
+                {data.seats.map((seat) => {
+                  const draft = useCustomRanges ? data.drafts[street][seat]?.trim() : undefined
+                  const current = street === data.street && seat === data.actor
+                  const isFolded = folded.has(seat)
+                  const range = draft || data.estimates[seat] || ''
+                  return (
+                    <button key={seat} type="button" class="rw-study-range-tile"
+                      data-tst="study-range-tile" data-street={street} data-seat={seat}
+                      data-folded={isFolded || undefined} aria-current={current ? 'true' : undefined}
+                      aria-pressed={seat === selected.seat}
+                      aria-label={`${copy.streets[street]} · ${seat}${current ? ` · ${copy.rangePreview.acting}` : isFolded ? ` · ${copy.rangePreview.folded}` : ''}`}
+                      mix={on('click', () => onSelect({ street, seat }))}>
+                      <RangeThumbnail range={range} board={board} getWeights={getWeights} />
+                      <span>{seat}</span>
+                      {isFolded ? <small>{copy.rangePreview.folded}</small> : null}
+                    </button>
+                  )
+                })}
+              </div>
+            </div> : null}
           </div>
         ))}
       </section>

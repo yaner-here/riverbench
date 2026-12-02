@@ -3,6 +3,7 @@ import { closeTopLayerDialog, handleDialogBackdropClick } from '../../../ui/publ
 import { DEFAULT_NASH_CONV_TARGET_BB, MAX_WASM_SOLVE_ITERATIONS } from '../../../data/public/wasm-solver.ts'
 import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
 import { studyCopy } from './study-copy.ts'
+import { StudyStreetTabs } from './study-street-tabs.tsx'
 import {
   DEFAULT_STUDY_ALGORITHMS, parseStudySolverSettings, STUDY_STREETS,
   type StudySolverSettings, type StudyStreet,
@@ -110,25 +111,7 @@ export function StudySolverSettingsDialog(handle: Handle<{
           }),
         ]}>
           <h2 id="study-solver-settings-title" class="font-heading text-[17px] font-bold text-text-primary">{copy.solverSettings}</h2>
-          <div class="rw-solver-street-tabs" role="tablist" aria-label={copy.solverStreet} mix={on('keydown', (event) => {
-            const count = STUDY_STREETS.length
-            const current = STUDY_STREETS.indexOf(activeStreet)
-            const index = event.key === 'Home' ? 0 : event.key === 'End' ? count - 1
-              : event.key === 'ArrowLeft' ? (current + count - 1) % count
-                : event.key === 'ArrowRight' ? (current + 1) % count : -1
-            if (index < 0) return
-            event.preventDefault()
-            selectStreet(STUDY_STREETS[index])
-            event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[index]?.focus()
-          })}>
-            {STUDY_STREETS.map((street) => (
-              <button key={street} id={`study-solver-tab-${street}`} type="button" role="tab" class="rw-solver-street-tab"
-                aria-selected={activeStreet === street} tabIndex={activeStreet === street ? 0 : -1}
-                mix={on('click', () => selectStreet(street))}>
-                {copy.streets[street]}
-              </button>
-            ))}
-          </div>
+          <StudyStreetTabs idPrefix="study-solver" label={copy.solverStreet} selected={activeStreet} onSelect={selectStreet} />
           {STUDY_STREETS.map((street) => (
             <div key={street} id={`study-solver-panel-${street}`} role="tabpanel" aria-labelledby={`study-solver-tab-${street}`}
               hidden={activeStreet !== street}>
