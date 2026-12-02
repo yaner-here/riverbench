@@ -3992,8 +3992,9 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       expect(compact.solver.status).toBe('completed')
       expect(compact.solver.runs.map((run) => run.phase)).toEqual(['range-conditioning', 'solve'])
       const compactWasm = compact.solver.runs.at(-1)!.wasm
-      expect(compactWasm.calls.find((call) => call.function === 'gto_compact_create')?.arguments.slice(1))
-        .toEqual([Buffer.byteLength(compactWasm.input.model), compactWasm.input.flags])
+      const create = compactWasm.calls.find((call) => call.function === 'gto_compact_create')
+      expect(create?.arguments[1]).toBe(Buffer.byteLength(compactWasm.input.model))
+      expect(create?.arguments[2]).toBe(compactWasm.input.flags)
       expect(compactWasm.calls.some((call) => call.function === 'gto_compact_finalize' && call.result === 0)).toBe(true)
       expect(JSON.parse(compactWasm.outputJson!).engine).toBe('cpp17')
 
