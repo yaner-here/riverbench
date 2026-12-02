@@ -443,8 +443,11 @@
   gap: 8px;
   min-inline-size: 0;
   inline-size: 100%;
-  max-inline-size: 380px;
   color: var(--palette-text-primary);
+}
+
+.rw-study-range-preview .rw-matrix-13x13--square {
+  gap: .5cqi;
 }
 
 .rw-study-range-preview .rw-matrix-cell {
@@ -461,12 +464,12 @@
   position: absolute;
   inset: auto auto 0 0;
   inline-size: calc(var(--range-weight) * 100%);
-  block-size: 2px;
+  block-size: .5cqi;
   background: var(--palette-primary-main);
 }
 
 .rw-study-range-preview .rw-matrix-13x13--square > .rw-matrix-cell > span:first-child {
-  font-size: clamp(7px, 2.7cqi, 12px);
+  font-size: max(7px, 2.7cqi);
   line-height: 1;
   white-space: nowrap;
 }

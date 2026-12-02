@@ -1388,6 +1388,33 @@ test.skipIf(!findBrowserExecutable())('Practice compares the live draft and prev
     await cdp.navigate(studyUrl.href, 15_000)
     await configureStudySolver(cdp, { 'flop-algorithm': 'fast', 'flop-cache': 'bypass', 'flop-wasm-iterations': '2' })
     await openStudyRangeSettings(cdp)
+    const previewSizes = []
+    for (const width of [1440, 760, 390]) {
+      await cdp.setViewport(width, 900)
+      const sizes = await cdp.eval<{ matrix: number; height: number; available: number; font: number; bar: number; gap: number }>(`(() => {
+        const matrix = ${control('study-range-preview')};
+        const body = matrix.closest('.rw-study-range-dialog-body');
+        const cell = matrix.firstElementChild;
+        const rect = matrix.getBoundingClientRect();
+        return {
+          matrix: rect.width,
+          height: rect.height,
+          available: body.getBoundingClientRect().right - parseFloat(getComputedStyle(body).paddingRight) - rect.left,
+          font: parseFloat(getComputedStyle(cell.firstElementChild).fontSize),
+          bar: parseFloat(getComputedStyle(cell, '::after').height),
+          gap: parseFloat(getComputedStyle(matrix).columnGap),
+        };
+      })()`)
+      expect(sizes.matrix).toBeCloseTo(sizes.height, 0)
+      expect(sizes.matrix).toBeCloseTo(sizes.available, 0)
+      expect(sizes.font / sizes.matrix).toBeCloseTo(0.027, 4)
+      expect(sizes.bar / sizes.matrix).toBeCloseTo(0.005, 4)
+      expect(sizes.gap / sizes.matrix).toBeCloseTo(0.005, 4)
+      previewSizes.push(sizes.matrix)
+    }
+    expect(previewSizes[0]!).toBeGreaterThan(previewSizes[1]!)
+    expect(previewSizes[1]!).toBeGreaterThan(previewSizes[2]!)
+    await cdp.setViewport(1440, 900)
     await cdp.clickSelector(tst('study-saved-range-import') + ' > summary')
     await cdp.clickSelector(`${tst('study-range-preset')}[data-strategy-id="preset:utg-rfi"]`)
     await waitFor(`document.querySelector('[data-preview-hand="A5s"]').dataset.rangeWeight === '0.5'`)
