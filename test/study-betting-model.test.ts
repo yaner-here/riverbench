@@ -7,7 +7,7 @@ import { studyHoldemSeatRanges } from '../app/actions/study/public/study-range-o
 import { analyzeStreetActions, ensureClosedNonFoldStreet } from '../app/data/public/hand-progression.ts'
 import { solveCustomSpotAsync } from '../app/data/public/browser-cfr.ts'
 import { solveFullTree } from '../app/data/public/full-tree.ts'
-import { getGtoWasmSync } from '../app/data/public/wasm-solver.ts'
+import { getGtoWasmSync, nativeCardToJs } from '../app/data/public/wasm-solver.ts'
 import { parseStudySearchParams } from '../app/actions/study/public/study-url.ts'
 import { parseStudySolverSettings, studyLiveMethod } from '../app/actions/study/public/study-solver-settings.ts'
 import { PROFILE_SPECS_LIST } from '../app/data/gto/profile-specs.ts'
@@ -64,13 +64,27 @@ test('river strength counts only opponents compatible with the private blockers'
 test('turn response on the reported line includes the legal minimum raise in native output', () => {
   const query = { ...headsUp, board: 'Tc9cJc7s', preflopActions: 'C-C-C-R2.5-C-F-C-C-F',
     flopActions: 'B33-F-R19-C-F', turnActions: 'X-B33', riverActions: '' }
-  const plan = prepareFullTreePlan(query, 'cfr_plus', 1)
+  const plan = prepareFullTreePlan(query, 'vanilla', undefined)
   expect(plan.conditionedActions).toBe(16)
   const effective = studyHoldemSeatRanges(simulateHandProgression(query), { preflop: {}, flop: {}, turn: {}, river: {} }, query)
-  expect(prepareFullTreePlan(query, 'cfr_plus', 1, null, effective).model === plan.model).toBe(true)
-  const custom = prepareFullTreePlan(query, 'cfr_plus', 1, null, { BTN: '*' })
+  expect(prepareFullTreePlan(query, 'vanilla', undefined, null, effective).model === plan.model).toBe(true)
+  const custom = prepareFullTreePlan(query, 'vanilla', undefined, null, { BTN: '*' })
   expect(custom.conditionedActions).toBeLessThan(plan.conditionedActions!)
-  expect(solveFullTree(plan, getGtoWasmSync()).rows[0]!.actions).toContain('raise:3560')
+  const result = solveFullTree(plan, getGtoWasmSync())
+  const board = cards(query.board) as number[]
+  const weak = result.rows.filter(row => {
+    const hole = row.information_set.split('|')[0]!.split(',').filter(Boolean).map(id => nativeCardToJs(Number(id)))
+    return hole.every(id => id % 4 !== 3) && Math.floor(score([...board, ...hole]) / 15 ** 5) === 0
+  })
+  expect(weak.length).toBeGreaterThan(0)
+  const menu = result.rows[0]!.actions
+  const min = menu.indexOf('raise:3560')
+  const shove = menu.indexOf('raise:' + result.allInTo)
+  expect(min).toBeGreaterThanOrEqual(0)
+  expect(shove).toBeGreaterThanOrEqual(0)
+  const mass = (action: number) => weak.reduce((sum, row) => sum + row.reach * row.probabilities[action]!, 0)
+  expect(mass(menu.indexOf('fold'))).toBeGreaterThan(mass(min) + mass(shove))
+  expect(mass(min)).toBeGreaterThan(mass(shove))
 }, 30000)
 
 test('rail selection and advancing the board replay raises at the original pot and stacks', () => {
