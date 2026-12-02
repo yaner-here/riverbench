@@ -197,7 +197,9 @@ describe('RiverBench APIs & multi-user auth isolation', () => {
       }
 
       const modes = await (await app.fetch(new Request('http://127.0.0.1/game-modes/'))).json()
-      expect(modes.results.length).toBe(1)
+      expect(modes.results.map((mode: { id: string }) => mode.id).sort()).toEqual([
+        'Cash6mGeneralSbComplete_6mNL25R25', 'Cash6mGeneral_6mNL50R50',
+      ])
 
       const sol = await (
         await app.fetch(
@@ -529,7 +531,7 @@ test('full-tree requests reject raw duplicate, invalid and excess cards', async 
   expect((await response.json() as { plan: { model: string } }).plan.model).toContain('\nlimits 11 1 175000 0 ')
 })
 
-test('full-tree flop plans sample unknown cards from the full legal deck', async () => {
+test('sampled Study flop plans use the legal deck and a fixed training budget', async () => {
   const query = new URLSearchParams({
     cache_policy: 'bypass', full_tree_algorithm: 'cfr_plus',
     gametype: 'Cash6mGeneral_6mNL50R50', depth: '100', preflop_actions: 'F-F-F-R2.5-F-C', board: 'AsKd7c',
@@ -538,8 +540,10 @@ test('full-tree flop plans sample unknown cards from the full legal deck', async
   const response = await request()
   expect(response.status).toBe(200)
   const result = await response.json() as { plan: { trace: string; nashConvTarget?: number } }
-  expect(result.plan.trace.split(' ').slice(-5)).toEqual(['0', 'checkdown_samples', '32', 'target_nash_conv', '0.05'])
-  expect(result.plan.nashConvTarget).toBe(0.05)
+  expect(result.plan).toMatchObject({ sampledStudy: true })
+  expect(result.plan.trace.split(' ').slice(-2)).toEqual(['0', 'sampled_study'])
+  expect(result.plan.trace).not.toContain('target_nash_conv')
+  expect(result.plan.nashConvTarget).toBeUndefined()
   expect(result.plan).not.toHaveProperty('deck')
   query.set('full_tree_deck', 'complete')
   expect(await (await request()).json()).toEqual(result)
@@ -552,18 +556,18 @@ test('full-tree flop plans sample unknown cards from the full legal deck', async
   expect(disabled.status).toBe(200)
   const { plan: disabledPlan } = await disabled.json() as typeof result
   expect(disabledPlan.nashConvTarget).toBeUndefined()
-  expect(disabledPlan.trace.split(' ').slice(-3)).toEqual(['0', 'checkdown_samples', '32'])
+  expect(disabledPlan.trace).toBe(result.plan.trace)
   for (const target of ['0.2', '0']) {
     query.set('full_tree_nash_conv_target', target)
     const withTarget = await request()
     expect(withTarget.status).toBe(200)
     const { plan } = await withTarget.json() as typeof result
-    expect(plan.nashConvTarget).toBe(Number(target))
-    expect(plan.trace).toBe(`${disabledPlan.trace} target_nash_conv ${target}`)
+    expect(plan.nashConvTarget).toBeUndefined()
+    expect(plan.trace).toBe(disabledPlan.trace)
   }
 })
 
-test('full-tree ICM plans accept a custom NashConv goal in prize pool points', async () => {
+test('sampled Study plans preserve ICM utility with NashConv early stopping disabled', async () => {
   const query = new URLSearchParams({
     cache_policy: 'bypass', full_tree_algorithm: 'vanilla', gametype: 'Spins3mGeneral_NoLimp', depth: '20',
   })
@@ -578,6 +582,7 @@ test('full-tree ICM plans accept a custom NashConv goal in prize pool points', a
   const custom = await request()
   expect(custom.status).toBe(200)
   const { plan } = await custom.json() as typeof result
-  expect(plan.nashConvTarget).toBe(0.2)
-  expect(plan.trace).toBe(`${result.plan.trace} target_nash_conv 0.2`)
+  expect(plan).toMatchObject({ sampledStudy: true, model: result.plan.model, trace: result.plan.trace })
+  expect(plan.trace.endsWith(' 0 sampled_study')).toBe(true)
+  expect(plan.nashConvTarget).toBeUndefined()
 })

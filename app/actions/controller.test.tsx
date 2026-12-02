@@ -55,9 +55,9 @@ test('server document bootstraps the Remix client runtime entry with CSP nonce',
 
 test('each Guide deep link renders standalone help and same-origin next steps', async () => {
   const groups = {
-    study: ['研究指南', '/study/strategy', '选择局面、读取范围'],
-    practice: ['训练指南', '/practice/trainer', '给范围里的牌型填写频率'],
-    analyze: ['牌谱分析指南', '/analyze/hands', '导入牌谱并选择分析模型'],
+    study: ['研究指南', '/study/reports', '选择局面、读取范围'],
+    practice: ['训练指南', '/practice/play', '给范围里的牌型填写频率'],
+    analyze: ['牌谱分析指南', '/analyze/uploads', '导入牌谱并选择分析模型'],
   } as const
   for (const page of Object.keys(groups) as Array<keyof typeof groups>) {
     const [title, backlink, step] = groups[page]
@@ -71,7 +71,8 @@ test('each Guide deep link renders standalone help and same-origin next steps', 
     const article = html.match(
       new RegExp(`<article[^>]*data-guide-group="${page}"[\\s\\S]+?</article>`),
     )?.[0]
-    expect(article).toContain(`data-guide-route="true" href="${backlink}"`)
+    const guideLinks = article?.match(/<a\b[^>]*>/g) ?? []
+    expect(guideLinks.some(link => /\sdata-guide-route(?:[=\s>])/.test(link) && link.includes(` href="${backlink}"`))).toBe(true)
     expect(article).toContain(step)
     if (page === 'practice') {
       expect(article).toContain('data-tst="guide-concepts"')

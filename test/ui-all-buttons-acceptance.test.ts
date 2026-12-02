@@ -2681,7 +2681,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       const prefix = `RiverBench GTO (WASM) · 采样 MCCFR · `
       await waitForStatus(prefix)
       const summary = (await browser.eval<string>(status)).trim()
-      expect(summary.slice(prefix.length)).toMatch(/^\d+\.\d{3}s · .+下注模型$/)
+      expect(summary.slice(prefix.length)).toMatch(/^\d+\.\d{3}s$/)
       expect(await browser.eval(`Boolean(${stop})`)).toBe(false)
       expect(await browser.eval(`!!document.querySelector('[data-tst^="matrix-action-frequency-"]')`)).toBe(true)
     }
@@ -2787,21 +2787,35 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     const browser = cdp
     if (!browser) return
     try {
-      const q = 'gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-C-C-R2.5-C-F-C-C' +
-        '&board=5sKs6c7d&flop_actions=B33-C-C-C&history_spot=0'
-      await browser.navigate(`${ctx.baseUrl}/study/strategy?${q}`)
-      await configureStudySolver(browser, { 'turn-algorithm': 'full-vanilla', 'turn-cache': 'bypass', 'turn-wasm-iterations': '1' })
-      const summary = () => browser.eval<string>(`document.querySelector('[data-tst="study-solve-status"]')?.textContent ?? ''`)
-      const deadline = Date.now() + 45_000
-      let label = await summary()
-      while (!label.includes('RiverBench GTO (WASM) · 采样 MCCFR') && Date.now() < deadline) {
-        await sleep(50)
-        label = await summary()
+      const path = ctx.baseUrl + '/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30' +
+        '&preflop_actions=F-C-C-R2.5-C-F-C-C&flop_actions=B33-C-C-C'
+      await browser.navigate(path + '&board=5sKs6c7d')
+      await configureStudySolver(browser, {
+        'turn-algorithm': 'full-vanilla', 'turn-cache': 'bypass', 'turn-wasm-iterations': '1',
+        'river-algorithm': 'full-vanilla', 'river-cache': 'bypass', 'river-wasm-iterations': '1',
+      })
+      const readSolve = async () => {
+        const selector = '[data-tst="study-full-tree-evidence"]'
+        const deadline = Date.now() + 20_000
+        while (Date.now() < deadline) {
+          const details = await browser.eval<string>(`document.querySelector('${selector}')?.textContent ?? ''`)
+          if (details.includes('采样 MCCFR（Vanilla CFR）')) return details
+          await sleep(50)
+        }
+        throw new Error('Timed out waiting for the sampled Vanilla CFR result')
       }
-      expect(label).toContain('河牌下注模型')
-      const details = await browser.eval<string>(`document.querySelector('[data-tst="study-full-tree-evidence"]').textContent`)
-      expect(details).not.toContain('范围更新')
-      expect(details).toMatch(/SB 1,128/)
+      const turn = await readSolve()
+      expect(turn).toContain('后续街策略分组')
+      await browser.navigate(path + '&board=5sKs6c7d2h&turn_actions=X-X-X-X')
+      const river = await readSolve()
+      expect(river).not.toContain('后续街策略分组')
+      for (const seat of ['HJ', 'CO', 'BTN', 'SB']) {
+        const pattern = new RegExp(`\\b${seat} ([0-9,]+)`)
+        const count = (details: string) => Number(details.match(pattern)?.[1]?.replaceAll(',', ''))
+        expect(count(turn)).toBeLessThan(1128) // C(48, 2) before conditioning on the betting line.
+        expect(count(river)).toBeGreaterThan(0)
+        expect(count(river)).toBeLessThan(count(turn))
+      }
     } finally {
       await browser.eval(`localStorage.removeItem('riverbench.study-solver-settings.v1')`)
     }

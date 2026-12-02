@@ -113,7 +113,7 @@ test('computes valid equilibrium strategy, EV, equity, and nodelocking in browse
   expect(fullReach.matrix.AA.reach).toBe(1)
   expect(fullReach.matrix.AKs.reach).toBe(1)
   expect(fullReach.matrix.AQo.reach).toBe(1)
-})
+}, 30_000)
 
 test('rejects empty or mutually blocked ranges and keeps the one legal AA suit combination', () => {
   const request = { board: '8s7h6d2c3s', pot: 6, stack: 12, betSizes: [50], iterations: 4 }

@@ -105,7 +105,7 @@ test('Study aliases, strategy and reports preserve the signed-out login redirect
 })
 
 test('each mega-menu disclosure button exposes accessibility attributes', async () => {
-  const html = await renderHtml(<WorkbenchNavigation page="practice" />)
+  const html = await renderHtml(<WorkbenchNavigation page="practice" initialLocale="en" />)
   for (const [name, href] of [
     ['Study', '/study/strategy'],
     ['Practice', '/practice/play'],

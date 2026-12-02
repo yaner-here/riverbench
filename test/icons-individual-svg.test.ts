@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { readdirSync, readFileSync } from 'node:fs'
+import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { jsx } from 'remix/component/jsx-runtime'
 import { renderToStream } from 'remix/component/server'
@@ -58,13 +58,14 @@ describe('Individual @tabler/icons SVGs & original SVG art assets', () => {
     }
   })
 
-  test('every art SVG referenced by the dashboard exists and serves 200 image/svg+xml', async () => {
-    const dashboardSrc = ['dashboard-view.tsx', 'dashboard-panels.tsx']
-      .map((file) => readFileSync(join(ROOT_DIR, 'app/actions/public', file), 'utf8'))
-      .join('\n')
-    const dashboardArtRefs = [...dashboardSrc.matchAll(/\/svg\/art\/[a-z0-9-]+\.svg/g)].map((m) => m[0])
-    const allRefs = Array.from(new Set(dashboardArtRefs))
-    expect(allRefs.length).toBeGreaterThanOrEqual(14)
+  test('SVGs referenced by the rendered dashboard serve valid standalone images', async () => {
+    const response = await router.fetch(new Request('http://127.0.0.1/'))
+    expect(response.status).toBe(200)
+    const html = await response.text()
+    expect(html).toContain('data-view="dashboard"')
+    const allRefs = new Set(html.match(/\/svg\/[a-zA-Z0-9_./-]+\.svg/g))
+    expect(allRefs.has('/svg/logo-river-wordmark.svg')).toBe(true)
+    expect(allRefs.has('/svg/icon-study.svg')).toBe(true)
 
     for (const urlPath of allRefs) {
       await fetchSvgAsset(urlPath)

@@ -21,7 +21,8 @@ test.each([
   ['raise and call', 'B75-R225-C', 'B75-R225-C', true, 'call'],
   ['all-in raise and call', 'RAI-C', 'RAI-C', true, 'call'],
   ['actions after an all-in call', 'X-AI-C-X', 'X-AI-C', true, 'call'],
-  ['immediate fold', 'F', 'F', false, 'fold'],
+  ['fold with nothing to call', 'F', '', false, null],
+  ['fold facing a bet', 'B33-F', 'B33-F', true, 'fold'],
   ['actions after a fold', 'X-B33-F-C-X', 'X-B33-F', true, 'fold'],
 ] as const)('postflop closure handles %s', (_scenario, input, normalized, hasAggression, reason) => {
   expect(analyzeStreetActions(input)).toEqual({
