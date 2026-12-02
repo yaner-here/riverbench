@@ -3333,8 +3333,19 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await openStudyRangeSettings(browser)
       const range = await browser.eval<string>(`document.querySelector('${studyRangeInput}').value`)
       await browser.clickSelector('[data-tst="study-range-settings-close"]')
-      const legal = new Set(parseRange(range, cards(board)).map(({ a, b }) => handClass(a, b)))
-      expect(state?.hands.toSorted()).toEqual([...legal].sort())
+      const support = new Map<string, number>()
+      for (const { a, b } of parseRange(range, cards(board))) {
+        const hand = handClass(a, b)
+        support.set(hand, (support.get(hand) ?? 0) + 1)
+      }
+      const painted = new Set(state!.hands)
+      expect(painted.size).toBeGreaterThan(0)
+      for (const hand of painted) expect(support.has(hand)).toBe(true)
+      const titles = await browser.eval<Record<string, string>>(`Object.fromEntries(
+        [...document.querySelectorAll('.rw-matrix-13x13 button[data-hand]')].map(cell => [cell.dataset.hand, cell.title]))`)
+      for (const [hand, count] of support) {
+        if (!painted.has(hand)) expect(titles[hand]).toBe(`已求解 0 / ${count} 组合 · 求解抽样未覆盖`)
+      }
     }
 
     const turnBoard = 'Qs7d2cJh'

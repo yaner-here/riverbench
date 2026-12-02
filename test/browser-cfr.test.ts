@@ -242,11 +242,12 @@ test('solveCustomSpotAsync matches sync math, yields to event loop, and aborts c
   expect(asyncRes.avgEq).toBe(syncRes.avgEq)
   expect(asyncProgress.length).toBeGreaterThan(1)
 
-  // Verify cooperative event-loop yielding on heavy wildcard solve
+  // Queue a runnable task before the solve. An interval due in 5 ms can
+  // legitimately remain pending when a native slice completes faster.
   let timerTicks = 0
-  const timer = setInterval(() => {
+  const timer = setTimeout(() => {
     timerTicks++
-  }, 5)
+  }, 0)
   try {
     await solveCustomSpotAsync({
       board: 'Ts 7h 3s',
@@ -260,7 +261,7 @@ test('solveCustomSpotAsync matches sync math, yields to event loop, and aborts c
     })
     expect(timerTicks).toBeGreaterThan(0)
   } finally {
-    clearInterval(timer)
+    clearTimeout(timer)
   }
 
   // Verify cancellation via AbortController does not fall back to main thread
