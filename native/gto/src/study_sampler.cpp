@@ -11,6 +11,7 @@ namespace riverbench::solver::impl {
 namespace {
 constexpr unsigned max_seats = 10;
 constexpr unsigned max_actions = 8;
+constexpr double response_confidence = .95;
 using Policy = std::array<double, max_actions>;
 using Weights = std::array<float, max_actions>;
 using Payoffs = std::array<double, max_seats>;
@@ -396,7 +397,42 @@ public:
         return {};
     }
 
+    std::optional<double> response_upper_bound(const std::vector<unsigned>& players,
+        std::uint64_t deals, unsigned seed, std::size_t runs) {
+        constexpr std::size_t max_nodes = 64;
+        if (start != 0 || final_street != 0 || problem.variant != Variant::nlhe ||
+            !std::holds_alternative<ChipEv>(problem.utility) || options.budget.max_work ||
+            nodes.size() > max_nodes || !locked.empty()) return {};
+        try {
+            ResponseSearch search(0);
+            std::vector<ResponseBoundNode> tree;
+            tree.reserve(max_nodes);
+            if (!build_response_bound_tree(0, search, tree, max_nodes)) return {};
+            return evaluate_response_bound(players, deals, seed, runs, tree);
+        } catch (const Error& error) {
+            if (error.code != ErrorCode::budget_exceeded && error.code != ErrorCode::no_legal_deal) throw;
+        } catch (const std::bad_alloc&) {
+            // This display-only diagnostic may be omitted if the solver exhausts its memory.
+        }
+        return {};
+    }
+
 private:
+    struct ResponseBoundNode {
+        std::size_t id;
+        const Node* node;
+        const Terminal* terminal = nullptr;
+        std::vector<std::size_t> children;
+        std::unordered_map<Mask, Payoffs> extra_payoffs;
+    };
+
+    static constexpr std::size_t holdem_combos = 1326;
+    using ResponseBoundTable = std::array<std::array<double, holdem_combos>, max_seats>;
+
+    struct ResponseBoundValues {
+        Payoffs baseline{}, minimum{}, maximum{};
+    };
+
     const Problem& problem;
     const SolveOptions& options;
     unsigned n, start;
@@ -569,12 +605,137 @@ private:
         return edge->second;
     }
 
+    const Terminal& response_terminal(const Node& node, const ResponseSearch& search) const {
+        return node.terminal < terminals.size()
+            ? terminals[node.terminal] : search.terminals[node.terminal - terminals.size()];
+    }
+
     Payoffs response_payoffs(std::size_t id, const Deal& deal, const ResponseSearch& search) const {
         const auto& node = response_node(id, search);
-        const auto& terminal = node.terminal < terminals.size()
-            ? terminals[node.terminal] : search.terminals[node.terminal - terminals.size()];
+        const auto& terminal = response_terminal(node, search);
         const auto known = terminal.cache.find(payoff_key(node, terminal, deal));
         return known == terminal.cache.end() ? settle_terminal(node, terminal, deal) : known->second;
+    }
+
+    bool build_response_bound_tree(std::size_t id, ResponseSearch& search,
+        std::vector<ResponseBoundNode>& tree, std::size_t max_nodes) {
+        if (tree.size() == max_nodes) return false;
+        const auto& node = response_node(id, search);
+        const auto index = tree.size();
+        tree.push_back({id, &node});
+        if (node.actor == max_seats) {
+            tree[index].terminal = &response_terminal(node, search);
+            return true;
+        }
+        for (unsigned a = 0; a < node.children.size(); ++a) {
+            tree[index].children.push_back(tree.size());
+            if (!build_response_bound_tree(response_child(id, a, search), search, tree, max_nodes)) return false;
+        }
+        return true;
+    }
+
+    ResponseBoundValues accumulate_response_deal(std::size_t id, const Deal& deal,
+        const std::vector<unsigned>& players, const std::array<std::size_t, max_seats>& combos,
+        const Payoffs& reach, std::vector<ResponseBoundNode>& tree, std::vector<ResponseBoundTable>& sums) {
+        auto& entry = tree[id];
+        const auto& node = *entry.node;
+        ResponseBoundValues result;
+        if (entry.terminal) {
+            const auto& terminal = *entry.terminal;
+            const auto key = payoff_key(node, terminal, deal);
+            const auto known = terminal.cache.find(key);
+            if (known != terminal.cache.end()) {
+                result.baseline = known->second;
+            } else {
+                auto [extra, inserted] = entry.extra_payoffs.try_emplace(key);
+                if (inserted) extra->second = settle_terminal(node, terminal, deal);
+                result.baseline = extra->second;
+            }
+            result.minimum = result.maximum = result.baseline;
+            for (auto s : players) sums[id][s][combos[s]] += reach[s] * result.baseline[s];
+            return result;
+        }
+
+        const auto actor = node.actor;
+        const auto frozen = policy(entry.id, dealer.policy_key(deal, actor, 0, 0), entry.children.size(), true);
+        result.minimum[actor] = std::numeric_limits<double>::infinity();
+        result.maximum[actor] = -std::numeric_limits<double>::infinity();
+        for (unsigned a = 0; a < entry.children.size(); ++a) {
+            auto next_reach = reach;
+            for (auto s : players) if (s != actor) next_reach[s] *= frozen[a];
+            const auto child = accumulate_response_deal(entry.children[a], deal, players, combos, next_reach, tree, sums);
+            for (auto s : players) {
+                result.baseline[s] += frozen[a] * child.baseline[s];
+                if (s == actor) {
+                    result.minimum[s] = std::min(result.minimum[s], child.minimum[s]);
+                    result.maximum[s] = std::max(result.maximum[s], child.maximum[s]);
+                } else {
+                    result.minimum[s] += frozen[a] * child.minimum[s];
+                    result.maximum[s] += frozen[a] * child.maximum[s];
+                }
+            }
+        }
+        return result;
+    }
+
+    double evaluate_response_bound(const std::vector<unsigned>& players, std::uint64_t deals,
+        unsigned seed, std::size_t runs, std::vector<ResponseBoundNode>& tree) {
+        std::vector<ResponseBoundTable> sums(tree.size());
+        Payoffs baseline{}, squares{}, minimum{}, maximum{}, root_reach;
+        root_reach.fill(1.);
+        for (const auto& entry : tree) if (entry.terminal) {
+            const bool showdown = (entry.node->live_mask & (entry.node->live_mask - 1)) != 0;
+            for (auto s : players) {
+                // Cash utility is monotone in a seat's own rank, including side pots.
+                Ranks ranks(n, 1);
+                ranks[s] = 0;
+                minimum[s] = std::min(minimum[s], settle(problem, entry.terminal->table, ranks, showdown)[s]);
+                ranks[s] = 2;
+                maximum[s] = std::max(maximum[s], settle(problem, entry.terminal->table, ranks, showdown)[s]);
+            }
+        }
+        Random validation(seed + 7091);
+        for (std::uint64_t i = 0; i < deals; ++i) {
+            const auto deal = dealer.draw(validation, final_street);
+            std::array<std::size_t, max_seats> combos{};
+            for (auto s : players) {
+                const auto& cards = deal.hands[s].cards;
+                // Sorted concrete combos preserve suit-specific user ranges.
+                combos[s] = std::size_t(cards[1] * (cards[1] - 1) / 2 + cards[0]);
+            }
+            const auto values = accumulate_response_deal(0, deal, players, combos, root_reach, tree, sums);
+            for (auto s : players) {
+                baseline[s] += values.baseline[s];
+                const auto envelope = std::max(values.baseline[s] - values.minimum[s], values.maximum[s] - values.baseline[s]);
+                squares[s] += envelope * envelope;
+            }
+        }
+        // Terminal sums already include opponents' reach, so only the deviating seat maximizes.
+        for (std::size_t id = tree.size(); id-- > 0;) {
+            const auto& entry = tree[id];
+            if (entry.terminal) continue;
+            for (auto s : players) for (std::size_t h = 0; h < holdem_combos; ++h) {
+                const bool best_response = s == entry.node->actor;
+                double value = best_response ? -std::numeric_limits<double>::infinity() : 0.;
+                for (auto child : entry.children)
+                    value = best_response ? std::max(value, sums[child][s][h]) : value + sums[child][s][h];
+                sums[id][s][h] = value;
+            }
+        }
+        // Apply the one-sided empirical Bernstein inequality to the fixed true best response.
+        // Its sample mean and variance are bounded by the empirical maximum and envelope.
+        const double log_confidence = std::log(2. * players.size() * runs / (1. - response_confidence));
+        const double observations = double(deals);
+        double upper = 0.;
+        for (auto s : players) {
+            const auto& root = sums.front()[s];
+            const auto gain = (std::accumulate(root.begin(), root.end(), 0.) - baseline[s]) / observations;
+            const auto width = 2. * (maximum[s] - minimum[s]);
+            const auto bonus = std::sqrt(2. * squares[s] * log_confidence / (observations * (observations - 1.)))
+                + 7. * width * log_confidence / (3. * (observations - 1.));
+            upper = std::max(upper, gain + bonus);
+        }
+        return upper;
     }
 
     double fit_response(std::size_t id, unsigned seat, const Deal& deal, std::uint64_t draw, ResponseSearch& search) {
@@ -725,6 +886,8 @@ SampledPreflopResult sample_study(const Problem& problem, const SolveOptions& op
     const auto& root = game.nodes.front();
     std::array<std::map<int, Evaluation>, 2> runs;
     std::array<ResponseValidation, 2> validation;
+    std::array<std::optional<double>, 2> response_bounds;
+    const auto bound_deals = std::min<std::uint64_t>(training / 4, 131'072);
     static constexpr std::array<unsigned, 2> seeds{{41, 97}};
     for (unsigned run = 0; run < runs.size(); ++run) {
         game.reset_policy();
@@ -742,11 +905,17 @@ SampledPreflopResult sample_study(const Problem& problem, const SolveOptions& op
             if (const auto result = game.estimate_response(players, training, seeds[run]))
                 validation[run] = *result;
         }
+        if (run == 0 || response_bounds.front())
+            response_bounds[run] = game.response_upper_bound(players, bound_deals, seeds[run], runs.size());
     }
 
     SampledPreflopResult result{{}, game.nodes.size(), training, evaluation, 0, 0};
     result.last_strategy_street = game.final_street;
     result.nash_conv_estimate = combine_response_validation(validation, variant == Variant::nlhe);
+    if (response_bounds[0] && response_bounds[1]) {
+        result.response_upper_bound = SampledResponseUpperBound{
+            std::max(*response_bounds[0], *response_bounds[1]), response_confidence, bound_deals};
+    }
     const Evaluation missing{};
     std::set<int> seen;
     for (const auto& run : runs) for (const auto& [key, row] : run) seen.insert(key);

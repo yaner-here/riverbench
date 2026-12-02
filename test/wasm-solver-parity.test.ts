@@ -119,6 +119,21 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
     expect(progress).toEqual([...progress].sort((a, b) => a - b))
   }, 30_000)
 
+  test('Study WASM reports a separate best-response upper bound for a small NLHE preflop tree', () => {
+    const plan = prepareFullTreePlan({
+      gametype: 'Cash6mGeneral_6mNL25R25', depth: '30', preflopActions: 'F-F-F-R2.5-F', historySpot: 5,
+    }, 'cfr_plus', 4)
+    const result = solveFullTree(plan, getGtoWasmSync())
+    expect(result).toMatchObject({
+      iterations: 4, nodes: 12, nashConv: null, stopReason: 'iteration_limit',
+      sampledStudy: { responseUpperBound: { confidence: .95, validationDealsPerSeed: 4096 } },
+    })
+    const { maxGain } = result.sampledStudy!.responseUpperBound!
+    expect(Number.isFinite(maxGain)).toBe(true)
+    expect(maxGain).toBeGreaterThan(0)
+    expect(maxGain / result.chipsPerBb).toBeLessThan(10)
+  })
+
   test('Study retains the full input support in three- and four-way postflop pots', () => {
     const query = { gametype: 'Cash6mGeneral_6mNL25R25', depth: '30', historySpot: 0, board: '5sKs6c' }
     const wasm = getGtoWasmSync()
@@ -131,6 +146,7 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
       for (const opponent of opponents) expect(plan.combinationsBySeat[opponent]).toBe(1176)
       const result = solveFullTree(plan, wasm)
       expect(result.sampledStudy?.lastStrategyStreet).toBe(3)
+      expect(result.sampledStudy?.responseUpperBound).toBeUndefined()
       expect(result.rows.length).toBeGreaterThan(169)
       expect(result.iterations).toBe(5)
       expect(result.stopReason).toBe('iteration_limit')

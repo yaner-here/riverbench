@@ -19,6 +19,7 @@ interface SampledOpeningEvidence {
   unstableClasses: number
   lastStrategyStreet: number
   nashConvEstimate?: { gain: number; standardError?: number; validationDealsPerSeed: number }
+  responseUpperBound?: { maxGain: number; confidence: number; validationDealsPerSeed: number }
 }
 
 export interface FullTreeEvidence {

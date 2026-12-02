@@ -517,6 +517,38 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     }
   }, 20_000)
 
+  test('Study shows the best-response upper bound from WASM in the badge and solve details', async () => {
+    const settingsKey = 'riverbench.study-solver-settings.v1'
+    const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('${settingsKey}', JSON.stringify({
+      preflop: { algorithm: 'full-cfr-plus', cache: 'bypass', wasmBudget: { iterations: 4 } },
+    }))` })
+    const path = '/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-F-F-R2.5-F&history_spot=5'
+    try {
+      for (const [locale, label, details] of [
+        ['zh', '最佳应对收益上界', '95% 置信度 · 每个种子 4,096 次独立发牌'],
+        ['en', 'Best response gain upper bound', '95% confidence · 4,096 independent deals per seed'],
+      ]) {
+        const badge = '[data-tst="study-nash-conv"][data-state="response-upper-bound"]'
+        await send('Network.setCookie', { name: 'rw_locale', value: locale, url: origin })
+        await send('Page.navigate', { url: origin + path + '&test_response_bound=' + locale })
+        await evaluateUntil(`location.search.endsWith('test_response_bound=${locale}') && ${exists(badge)}`, 'Study response upper bound')
+        expect(await evaluate(`document.querySelector('${badge} strong').textContent`)).toBe(label)
+        const value = await evaluate(`document.querySelector('${badge} span').textContent`)
+        expect(value).toMatch(/^[0-9](\.\d{1,3})? BB$/)
+        await click('[data-tst="study-full-tree-source"]')
+        const row = '[data-tst="study-full-tree-evidence"]:not([hidden]) [data-tst="study-response-upper-bound"]'
+        await evaluateUntil(exists(row), 'Study response upper-bound details')
+        expect(await evaluate(`document.querySelector('${row}').firstChild.textContent`)).toBe(value)
+        expect(await evaluate(`document.querySelector('${row} span').textContent`)).toBe(details)
+        expect(await evaluate(`Boolean(document.querySelector('[data-tst="study-response-gain"]'))`)).toBe(true)
+      }
+    } finally {
+      await send('Page.removeScriptToEvaluateOnNewDocument', { identifier })
+      await evaluate(`localStorage.removeItem('${settingsKey}')`)
+      await send('Network.setCookie', { name: 'rw_locale', value: 'zh', url: origin })
+    }
+  }, 25_000)
+
   test('Study explains sampled NashConv availability and preserves saved targets', async () => {
     const settingsKey = 'riverbench.study-solver-settings.v1'
     const path = '/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=C-C-C-R2.5&history_spot=4'

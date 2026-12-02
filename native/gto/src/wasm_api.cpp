@@ -633,6 +633,11 @@ int gto_solve_full_tree(const char* model_data, std::uint32_t model_len, const c
                     out << ",\"standardError\":" << *estimate->standard_error;
                 out << '}';
             }
+            if (const auto& bound = sampled.response_upper_bound) {
+                out << ",\"responseUpperBound\":{\"maxGain\":" << bound->max_gain
+                    << ",\"confidence\":" << bound->confidence
+                    << ",\"validationDealsPerSeed\":" << bound->validation_deals_per_seed << '}';
+            }
             out << '}';
         } else {
             auto result = solve_with_progress(p, o, gto_full_tree_progress);

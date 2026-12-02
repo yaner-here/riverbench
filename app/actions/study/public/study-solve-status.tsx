@@ -12,11 +12,17 @@ function studyNashConv(spot: SpotSolutionModel | undefined, prizePoolPoints: str
     nashConvTarget: evidence ? evidence.nashConvTarget : spot?.browserConvergence?.nashConvTarget,
     nashConvUnit: evidence?.evUnit === '奖金池百分点' ? prizePoolPoints : 'BB',
     estimate: evidence?.sampledPreflop?.nashConvEstimate ?? evidence?.sampledStudy?.nashConvEstimate,
+    responseUpperBound: evidence?.sampledStudy?.responseUpperBound,
   }
 }
 
 function formatNashConv(value: number | null | undefined, unit: string) {
   return value == null || !Number.isFinite(value) ? undefined : `${Number(value.toPrecision(4))} ${unit}`
+}
+
+function formatResponseUpperBound(value: number, unit: string, locale: string) {
+  const roundedUp = Math.ceil(value * 1_000) / 1_000
+  return `${roundedUp.toLocaleString(locale, { maximumFractionDigits: 3 })} ${unit}`
 }
 
 function offlineNashConv(spot: SpotSolutionModel | undefined, { sampling }: ReturnType<typeof studyCopy>) {
@@ -29,23 +35,26 @@ function offlineNashConv(spot: SpotSolutionModel | undefined, { sampling }: Retu
 
 export function StudyNashConvStatus(handle: Handle<{ spot?: SpotSolutionModel; pending: boolean }>) {
   return () => {
-    const copy = studyCopy(getUiLocale(handle))
+    const locale = getUiLocale(handle)
+    const copy = studyCopy(locale)
     const { spot, pending } = handle.props
-    const { nashConv, nashConvUnit } = studyNashConv(spot, copy.prizePoolPoints)
+    const { nashConv, nashConvUnit, responseUpperBound } = studyNashConv(spot, copy.prizePoolPoints)
     const value = formatNashConv(nashConv, nashConvUnit)
     const offline = offlineNashConv(spot, copy)
     const sampled = spot?.fullTreeEvidence?.algorithm === 'mccfr' || spot?.solverBackend === 'wasm_sampled_mccfr' || spot?.livePreflopEvidence
     const cached = spot?.gtoLibrarySource || spot?.exactPrecomputed
     const state = pending ? 'pending' : value !== undefined ? 'measured'
+      : responseUpperBound ? 'response-upper-bound'
       : offline !== undefined ? 'offline-estimated' : sampled ? 'sampled' : cached ? 'cache' : 'uncomputed'
     const text = {
       pending: copy.nashConvPending, measured: value, sampled: copy.sampledNashConvUnavailable,
       'offline-estimated': `${copy.nashConvOfflineEstimate} ${offline}`,
+      'response-upper-bound': responseUpperBound ? formatResponseUpperBound(responseUpperBound.maxGain, nashConvUnit, locale) : undefined,
       cache: copy.nashConvCacheUnavailable, uncomputed: copy.notCalculated,
     }[state]
     return (
       <span class="rw-study-nash-conv" data-tst="study-nash-conv" data-state={state} role="status">
-        <strong>NashConv</strong>{' '}<span>{text}</span>
+        <strong>{state === 'response-upper-bound' ? copy.responseUpperBound : 'NashConv'}</strong>{' '}<span>{text}</span>
       </span>
     )
   }
@@ -94,7 +103,7 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
       : spot.browserConvergence?.iterationBudget ?? spot.browserSolveRequest?.iterationBudget
     const stopReason = evidence ? evidence.stopReason : spot.browserConvergence?.stopReason
     const coverage = evidence?.actorClassCoverage
-    const { nashConv, nashConvTarget, nashConvUnit, estimate } = studyNashConv(spot, copy.prizePoolPoints)
+    const { nashConv, nashConvTarget, nashConvUnit, estimate, responseUpperBound } = studyNashConv(spot, copy.prizePoolPoints)
     const exact = formatNashConv(nashConv, nashConvUnit)
     const responseGain = formatNashConv(estimate?.gain, nashConvUnit)
     const standardError = formatNashConv(estimate?.standardError, nashConvUnit)
@@ -162,6 +171,16 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
               {exact ?? copy.notCalculated} / {formatNashConv(nashConvTarget, nashConvUnit) ?? copy.inactive}
               {sampled ? ` · ${copy.nashConvSampledEarlyStopUnavailable}` : null}
             </dd>
+            {responseUpperBound ? <>
+              <dt>{copy.responseUpperBound}</dt>
+              <dd data-tst="study-response-upper-bound" aria-describedby={`${cardId}-response-upper-bound-help`}>
+                {formatResponseUpperBound(responseUpperBound.maxGain, nashConvUnit, locale)}
+                <span class="block text-text-secondary">{copy.responseUpperBoundDetails(
+                  responseUpperBound.confidence.toLocaleString(locale, { style: 'percent' }),
+                  responseUpperBound.validationDealsPerSeed.toLocaleString(locale),
+                )}</span>
+              </dd>
+            </> : null}
             {responseGain === undefined ? null : <>
               <dt>{copy.sampledResponseGain}</dt>
               <dd data-tst="study-response-gain" aria-describedby={`${cardId}-response-gain-help`}>
@@ -195,6 +214,7 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
               </>}
             </> : <StudyBrowserSolveEvidence spot={spot} />}
           </dl>
+          {responseUpperBound ? <p id={`${cardId}-response-upper-bound-help`} class="mt-2 text-text-secondary">{copy.responseUpperBoundHelp}</p> : null}
           {responseGain === undefined ? null : <p id={`${cardId}-response-gain-help`} class="mt-2 text-text-secondary">{copy.sampledResponseGainHelp}</p>}
         </div>
       </div>

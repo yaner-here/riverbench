@@ -73,15 +73,21 @@ function expandSampledPreflopRows(rows: CompactSolveRow[], holes: ReturnType<typ
 }
 
 function scaleSampledEvidence(evidence: FullTreeResult['sampledPreflop'], evScale: number) {
-  if (!evidence?.nashConvEstimate) return evidence
-  const { gain: rawGain, standardError: rawError, validationDealsPerSeed } = evidence.nashConvEstimate
-  const gain = rawGain * evScale
+  if (!evidence) return evidence
+  const { gain: rawGain, standardError: rawError, validationDealsPerSeed } = evidence.nashConvEstimate ?? {}
+  const gain = typeof rawGain === 'number' ? rawGain * evScale : undefined
   const standardError = typeof rawError === 'number' ? rawError * evScale : undefined
-  const nashConvEstimate = Number.isFinite(gain) && Number.isSafeInteger(validationDealsPerSeed) && validationDealsPerSeed > 0 ? {
+  const nashConvEstimate = gain !== undefined && Number.isFinite(gain) && validationDealsPerSeed !== undefined &&
+    Number.isSafeInteger(validationDealsPerSeed) && validationDealsPerSeed > 0 ? {
     gain, validationDealsPerSeed,
     standardError: standardError !== undefined && Number.isFinite(standardError) && standardError >= 0 ? standardError : undefined,
   } : undefined
-  return { ...evidence, nashConvEstimate }
+  const bound = evidence.responseUpperBound
+  const maxGain = bound ? bound.maxGain * evScale : undefined
+  const responseUpperBound = bound && maxGain !== undefined && Number.isFinite(maxGain) && maxGain >= 0 &&
+    bound.confidence > 0 && bound.confidence < 1 && Number.isSafeInteger(bound.validationDealsPerSeed) &&
+    bound.validationDealsPerSeed >= 2 ? { ...bound, maxGain } : undefined
+  return { ...evidence, nashConvEstimate, responseUpperBound }
 }
 
 export async function solveStudyFullTree(
