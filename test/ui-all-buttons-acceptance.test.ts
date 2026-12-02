@@ -73,9 +73,13 @@ async function sleep(ms: number): Promise<void> {
 }
 
 async function openStudyRangeSettings(browser: CdpSession) {
-  if (!(await browser.eval(`Boolean(document.querySelector('[data-tst="study-range-settings-dialog"][open]'))`))) {
-    await browser.clickSelector('[data-tst="study-range-settings-open"]')
-  }
+  const dialog = '[data-tst="study-range-settings-dialog"][open]'
+  if (await browser.eval(`Boolean(document.querySelector('${dialog}'))`)) return
+  const opener = '[data-tst="study-range-settings-open"]:enabled'
+  const deadline = Date.now() + 8_000
+  while (Date.now() < deadline && !(await browser.eval(`Boolean(document.querySelector('${opener}'))`))) await sleep(50)
+  await browser.clickSelector(opener)
+  expect(await browser.eval(`Boolean(document.querySelector('${dialog}'))`)).toBe(true)
 }
 
 const studyRangeTile = (street: string, seat: string) =>
@@ -1307,9 +1311,12 @@ test.skipIf(!findBrowserExecutable())('Practice compares the live draft and prev
     await configureStudySolver(cdp, { 'flop-algorithm': 'fast', 'flop-cache': 'bypass', 'flop-wasm-iterations': '2' })
     await openStudyRangeSettings(cdp)
     await cdp.clickSelector(tst('study-saved-range-import') + ' > summary')
-    await waitForOption('study-range-strategy', strategy.id)
+    const importCard = `${tst('study-range-strategy')}[data-strategy-id="${strategy.id}"]`
+    await checkThumbnail(importCard, 'AKs', editedPreview)
+    expect(await cdp.eval(`document.querySelectorAll('${tst('study-range-strategy')} canvas').length`)).toBe(2)
     expect(await cdp.eval(control('study-saved-range-import') + '.innerText')).not.toMatch(/\p{Script=Han}/u)
-    await setControl('study-range-strategy', strategy.id, 'change')
+    await cdp.clickSelector(importCard)
+    expect(await cdp.eval(`document.querySelector('${importCard}').getAttribute('aria-pressed')`)).toBe('true')
     expect(await cdp.eval(`document.querySelectorAll('[data-tst="study-range-preview"] [data-preview-hand]').length`)).toBe(169)
     await waitForOption('study-range-action', 'call')
     await setControl('study-range-action', 'call', 'change')
@@ -3915,8 +3922,9 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       expect(await browser.eval<string[]>(`[...document.querySelectorAll('[data-tst="study-range-tile"][data-street="preflop"]')].map(tile => tile.dataset.seat).sort()`))
         .toEqual(['BB', 'BTN', 'CO', 'HJ', 'SB', 'UTG'])
       await browser.clickSelector(`${tst('study-saved-range-import')} > summary`)
-      await waitFor(`[...(${control('study-range-strategy')}?.options ?? [])].some(option => option.value === ${JSON.stringify(String(strategy.id))})`)
-      await setField(tst('study-range-strategy'), String(strategy.id), 'change')
+      const importCard = `${tst('study-range-strategy')}[data-strategy-id="${strategy.id}"]`
+      await waitFor(`Boolean(document.querySelector('${importCard} canvas'))`)
+      await browser.clickSelector(importCard)
       await setField(tst('study-range-side'), 'HJ', 'change')
       await browser.clickSelector(tst('study-range-apply'))
       const imported = await browser.eval<string>(`document.querySelector('${seatField('HJ')}').value`)

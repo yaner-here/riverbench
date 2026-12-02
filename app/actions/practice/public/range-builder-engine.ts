@@ -1,11 +1,11 @@
 import { grid } from '../../../data/public/poker.js'
-import { rangeStrategyActionKind, type RangeStrategyGrid } from '../../../data/public/range-strategies.ts'
+import { rangeCellBoundaries, rangeStrategyActionKind, type RangeStrategyGrid } from '../../../data/public/range-strategies.ts'
+import { rangeCellColorTokens } from '../../../ui/public/range-strategy-card.tsx'
 
 export type RangeBrush = 'Raise' | 'Call' | 'Check' | 'Fold'
 export type RangeDifficulty = 'easy' | 'medium' | 'hard'
 export type RangeGridState = RangeStrategyGrid
 
-export const rangeCellColorTokens = ['--clr-R1', '--clr-C', '--clr-blue', '--palette-paper-elevation4'] as const
 const rangeCellColors = rangeCellColorTokens.map((token) => `var(${token})`)
 
 export const rangeBrushColors: Record<RangeBrush, string> = {
@@ -19,19 +19,6 @@ export interface RangeBuilderHistory {
   past: RangeGridState[]
   present: RangeGridState
   future: RangeGridState[]
-}
-
-export function rangeCellBoundaries(cell: Record<string, number> | undefined) {
-  const weights = { raise: 0, call: 0, check: 0 }
-  for (const [action, weight] of Object.entries(cell ?? {})) {
-    const kind = rangeStrategyActionKind(action)
-    if (kind && kind !== 'fold') weights[kind] += weight
-  }
-
-  const raise = Math.min(1, Math.max(0, weights.raise))
-  const call = Math.min(1, raise + Math.max(0, weights.call))
-  const check = Math.min(1, call + Math.max(0, weights.check))
-  return [raise, call, check] as const
 }
 
 export function rangeCellAppearance(cell: Record<string, number> | undefined) {

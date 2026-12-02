@@ -3,6 +3,7 @@ import { cards, parseRange } from '../../../data/public/poker.js'
 import { strategyRangeActions, strategyRangeText, type RangeStrategyAction, type RangeStrategyRecord } from '../../../data/public/range-strategies.ts'
 import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
 import { listRangeStrategies } from '../../../ui/public/range-strategies-api.ts'
+import { RangeStrategyCard, watchRangeStrategyPalette } from '../../../ui/public/range-strategy-card.tsx'
 import { routes } from '../../../routes.ts'
 import { normalizeStudyCustomBoard } from './study-url.ts'
 
@@ -33,6 +34,7 @@ export function StudySavedRangeImport(handle: Handle<{
   let status: ImportStatus | undefined
   let importedTarget = ''
   let expanded = false
+  const readPalette = watchRangeStrategyPalette(handle)
 
   const publishPreview = () => {
     const strategy = strategies.find(({ id }) => id === selectedId)
@@ -85,6 +87,7 @@ export function StudySavedRangeImport(handle: Handle<{
   return () => {
     const zh = getUiLocale(handle) === 'zh'
     const text = (cn: string, en: string) => zh ? cn : en
+    const palette = readPalette()
     const selected = strategies.find(({ id }) => id === selectedId)
     const actions = selected ? strategyRangeActions(selected.grid) : []
     const { targets, preferredTarget } = handle.props
@@ -129,24 +132,24 @@ export function StudySavedRangeImport(handle: Handle<{
             </a>
           ) : (
             <>
-              <label class="flex min-w-0 flex-col gap-1">
-                <span class="text-text-secondary">{text('策略', 'Strategy')}</span>
-                <select
-                  class={selectClass}
-                  data-tst="study-range-strategy"
-                  value={selectedId}
-                  mix={on('change', ({ currentTarget }) => {
-                    selectedId = currentTarget.value
-                    selectedAction = 'continue'
-                    status = undefined
-                    publishPreview()
-                    void handle.update()
-                  })}
-                >
-                  <option value="">{text('请选择策略', 'Choose a strategy')}</option>
-                  {strategies.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-                </select>
-              </label>
+              <div class="min-w-0">
+                <span id="study-range-strategy-label" class="text-text-secondary">{text('策略', 'Strategy')}</span>
+                <div class="rw-range-library-cards" role="group" aria-labelledby="study-range-strategy-label">
+                  {strategies.map(({ id, name, depth, grid }) => (
+                    <RangeStrategyCard key={id} name={name} depth={depth} grid={grid} palette={palette}
+                      testId="study-range-strategy" strategyId={id} selected={selectedId === id}
+                      onLoad={() => {
+                        if (selectedId === id) return
+                        selectedId = id
+                        selectedAction = 'continue'
+                        status = undefined
+                        publishPreview()
+                        void handle.update()
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
               <label class="flex min-w-0 flex-col gap-1">
                 <span class="text-text-secondary">{text('按行动频率加权', 'Weight by action frequency')}</span>
                 <select

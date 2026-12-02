@@ -31,6 +31,19 @@ export function rangeStrategyActionKind(code: string): RangeStrategyActionKind |
   if (Number.isFinite(size) && size > 0) return 'raise'
 }
 
+export function rangeCellBoundaries(cell: Record<string, number> | undefined) {
+  const weights = { raise: 0, call: 0, check: 0 }
+  for (const [action, weight] of Object.entries(cell ?? {})) {
+    const kind = rangeStrategyActionKind(action)
+    if (kind && kind !== 'fold') weights[kind] += weight
+  }
+
+  const raise = Math.min(1, Math.max(0, weights.raise))
+  const call = Math.min(1, raise + Math.max(0, weights.call))
+  const check = Math.min(1, call + Math.max(0, weights.check))
+  return [raise, call, check] as const
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
