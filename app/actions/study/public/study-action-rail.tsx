@@ -4,7 +4,7 @@ import { on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 import { CardMini } from '../../../ui/public/icons.tsx'
 import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
-import { analyzePreflopActions, type CurrentStreetStatus, type PostflopStreetSimulation, type PreflopActionAnalysis } from '../../../data/public/hand-progression.ts'
+import { simulateHandProgression, type CurrentStreetStatus, type PostflopStreetSimulation, type PreflopActionAnalysis } from '../../../data/public/hand-progression.ts'
 import type { RailStep, RailStepOption } from './study-types.ts'
 import { studyHoldemRange, type StudyRangesByStreet } from './study-range-overview.tsx'
 import { createStudyRangeWeightResolver, StudyRangeThumbnail, studyRangeBoardSizes } from './study-range-thumbnail.tsx'
@@ -119,10 +119,10 @@ export function StudyActionRail(handle: Handle<StudyActionRailProps>) {
       )
       if (step.active && !solvingCfr) return node
 
-      const range = studyHoldemRange(preflop
-        ? analyzePreflopActions(step.preflopActions, preflopAnalysis.seats.length, Number(spot.depth), spot.gametype)
-        : preflopAnalysis, savedRanges, street, step.seat, spot)
       const board = boardCardsList.slice(0, studyRangeBoardSizes[street]).map(({ code }) => code).join('')
+      const prefix = simulateHandProgression({ ...step, board, gametype: spot.gametype, depth: spot.depth,
+        playersCount: preflopAnalysis.seats.length })
+      const range = studyHoldemRange(prefix, savedRanges, street, step.seat, spot)
       const label = `${copy.streets[street]} · ${copy.seatRange(step.seat)}${step.active ? ` · ${copy.rangePreview.acting}` : ''}`
       return (
         <div key={step.id} class="rw-rail-step">

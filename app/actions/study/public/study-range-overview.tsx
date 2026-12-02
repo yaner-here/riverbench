@@ -1,6 +1,7 @@
+import { conditionStudyHoldemRange } from '../../../data/public/study-range-conditioning.ts'
 import { on, type Handle } from 'remix/component'
 import { cash6Max100BbChart } from '../../../data/public/cash-6max-100bb-reference.ts'
-import { derivePreflopRangeForSeat, type HandProgressionState, type PreflopActionAnalysis } from '../../../data/public/hand-progression.ts'
+import { analyzePreflopActions, derivePreflopRangeForSeat, type HandProgressionState, type PreflopActionAnalysis } from '../../../data/public/hand-progression.ts'
 import type { StudySeatRanges } from '../../../data/public/full-tree.ts'
 import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
 import { studyCopy } from './study-copy.ts'
@@ -37,6 +38,17 @@ function referenceStudyRange(preflop: PreflopActionAnalysis, seat: string, { gam
 function defaultStudyHoldemRange(preflop: PreflopActionAnalysis, seat: string, context: StudyRangeContext): string {
   const reference = referenceStudyRange(preflop, seat, context)
   if (reference) return reference
+  // A pending defender has not taken the call yet. Use their range at
+  // the last action they actually took, including traps in a limping range.
+  const raise = preflop.steps.findLast(step => step.kind === 'raise' || step.kind === 'allin')
+  if (raise && !preflop.closed && !preflop.steps.slice(raise.index).some(step => step.pos === seat)) {
+    const last = preflop.steps.findLast(step => step.pos === seat)
+    if (!last) return '*'
+    const prefix = analyzePreflopActions(preflop.tokens.slice(0, last.index + 1).join('-'),
+      preflop.seats.length, Number(context.depth), context.gametype)
+    return prefix.raisesCount === 0 ? `JJ+:0.1,AKs:0.1,AKo:0.1,${derivePreflopRangeForSeat(prefix, seat)}`
+      : derivePreflopRangeForSeat(prefix, seat)
+  }
   if (preflop.steps.some((step) => step.pos === seat)) return derivePreflopRangeForSeat(preflop, seat)
   if (preflop.raisesCount > 0 || preflop.steps.some(({ kind }) => kind === 'call') || seat === 'BB') {
     return `JJ+,AJs+,AQo+,${derivePreflopRangeForSeat(preflop, seat)}`
@@ -45,14 +57,14 @@ function defaultStudyHoldemRange(preflop: PreflopActionAnalysis, seat: string, c
 }
 
 export function studyHoldemRange(
-  preflop: PreflopActionAnalysis, ranges: StudyRangesByStreet, street: StudyStreet, seat: string, context: StudyRangeContext,
+  state: HandProgressionState, ranges: StudyRangesByStreet, street: StudyStreet, seat: string, context: StudyRangeContext,
 ): string {
-  return ranges[street][seat]?.trim() || defaultStudyHoldemRange(preflop, seat, context)
+  return ranges[street][seat]?.trim() || conditionStudyHoldemRange(defaultStudyHoldemRange(state.preflop, seat, context), state, street, seat)
 }
 
 export function studyHoldemSeatRanges(state: HandProgressionState, ranges: StudyRangesByStreet, context: StudyRangeContext): StudySeatRanges {
   return Object.fromEntries(state.currentActivePositions.map((seat) =>
-    [seat, studyHoldemRange(state.preflop, ranges, state.street, seat, context)]))
+    [seat, studyHoldemRange(state, ranges, state.street, seat, context)]))
 }
 
 export function studyRangeOverview(
@@ -74,8 +86,14 @@ export function studyRangeOverview(
       folded: new Set(folded),
     }
   })
-  return { street: state.street, actor: state.actorPos, seats, rows, defaults, drafts, onEdit,
-    getRange: (street: StudyStreet, seat: string) => drafts[street][seat]?.trim() || defaults[seat]! }
+  const memo = new Map<string, string>()
+  const getDefaultRange = (street: StudyStreet, seat: string) => {
+    const key = street + seat
+    if (!memo.has(key)) memo.set(key, conditionStudyHoldemRange(defaults[seat]!, state, street, seat))
+    return memo.get(key)!
+  }
+  return { street: state.street, actor: state.actorPos, seats, rows, getDefaultRange, drafts, onEdit,
+    getRange: (street: StudyStreet, seat: string) => drafts[street][seat]?.trim() || getDefaultRange(street, seat) }
 }
 
 export type StudyRangeOverviewData = ReturnType<typeof studyRangeOverview>

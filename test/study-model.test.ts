@@ -1,10 +1,11 @@
+import { studyHoldemSeatRanges } from '../app/actions/study/public/study-range-overview.tsx'
 import { expect, test } from 'bun:test'
 import { getProfileSpec, PROFILE_SPECS_LIST } from '../app/data/gto/profile-specs.ts'
 import { analyzePreflopActions, simulateHandProgression, simulatePostflopStreet } from '../app/data/public/hand-progression.ts'
 import { solveFullTree } from '../app/data/public/full-tree.ts'
-import { getGtoWasmSync, jsCardToNative } from '../app/data/public/wasm-solver.ts'
+import { getGtoWasmSync, jsCardToNative, nativeCardToJs } from '../app/data/public/wasm-solver.ts'
 import { solveCustomSpotInBrowser } from '../app/data/public/browser-cfr.ts'
-import { deck } from '../app/data/public/poker.js'
+import { cards, deck, handClass, parseRange } from '../app/data/public/poker.js'
 import { cashStudyRake } from '../app/data/public/cash-study-rake.ts'
 import { prepareFullTreePlan } from '../app/services/implementations/full-tree-plan.ts'
 import { studyRanges } from '../app/services/implementations/study-ranges.ts'
@@ -195,3 +196,38 @@ test('node locks use the same sampled river model', () => {
     row.information_set.startsWith(key))
   expect(locked).toBeDefined()
 }, 25_000)
+
+test('NL100 limp line keeps pending ranges, prices the 4-bet and follows the flop raiser into the river', () => {
+  const query = { gametype: 'Cash6mGeneral_6mNL100R100', depth: '100', preflopActions: 'C-C-C-R2.5-C-F-C-C-F',
+    flopActions: 'B33-F-R19-C-F', turnActions: 'X-B33-C', riverActions: 'X-B33-RAI-F', board: 'Tc9cJc7s4h' }
+  const drafts = { preflop: {}, flop: {}, turn: {}, river: {} }
+  const ranges = (spot: typeof query) => studyHoldemSeatRanges(simulateHandProgression(spot), drafts, spot)
+  const preflop = { ...query, preflopActions: 'C-C-C-R2.5', board: '', flopActions: '', turnActions: '', riverActions: '' }
+  expect(ranges(preflop).SB).toBe('*')
+  const sb = solveFullTree(prepareFullTreePlan(preflop, 'cfr_plus', undefined, undefined, ranges(preflop)), getGtoWasmSync())
+  const sixFive = sb.rows.find(row => {
+    const [a, b] = row.information_set.split('|')[0]!.split(',').map(Number)
+    return handClass(nativeCardToJs(a!), nativeCardToJs(b!)) === '65s'
+  })!
+  const reraise = sixFive.actions.reduce((sum, action, i) =>
+    sum + (action.startsWith('raise:') ? sixFive.probabilities[i]! : 0), 0)
+  expect(reraise).toBeLessThan(.15)
+  const fourBet = { ...preflop, preflopActions: preflop.preflopActions + '-R9.25' }
+  const response = solveFullTree(prepareFullTreePlan(fourBet, 'cfr_plus', 1, undefined, ranges(fourBet)), getGtoWasmSync())
+  expect(response.rows[0]!.actions.some(a => a.startsWith('raise:'))).toBe(true)
+
+  const flop = { ...query, board: 'Tc9cJc', flopActions: 'B33-F-R19', turnActions: '', riverActions: '' }
+  const state = simulateHandProgression(flop)
+  expect([state.actorPos, state.currentPotBb, state.facingBetBb]).toEqual(['BTN', 35, 19])
+  const start = ranges({ ...flop, flopActions: '' })
+  const facing = ranges(flop)
+  const handWeights = (text: string) => new Map(parseRange(text, cards(flop.board)).map(({ a, b, w }) => [deck[a]! + deck[b]!, w]))
+  const after = handWeights(facing.HJ!), before = handWeights(start.HJ!)
+  expect(after.get('AcKc')! / before.get('AcKc')!).toBeGreaterThan(after.get('AsKs')! / before.get('AsKs')!)
+  expect(facing.BTN).toBe(start.BTN)
+  expect(studyHoldemSeatRanges(state, { ...drafts, flop: { HJ: 'AsKs' } }, flop).HJ).toBe('AsKs')
+
+  const river = simulateHandProgression({ ...query, riverActions: 'X-B33-RAI' })
+  expect([river.actorPos, river.currentPotBb, river.facingBetBb]).toEqual(['BTN', 179.9, 31.1])
+  expect(simulateHandProgression(query).river.reason).toBe('fold')
+}, 60_000)

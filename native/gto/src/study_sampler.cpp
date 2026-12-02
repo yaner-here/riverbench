@@ -53,6 +53,8 @@ struct Holding {
 struct Deal {
     std::array<Holding, max_seats> hands{};
     std::array<RankBySeat, 4> ranks{};
+    std::array<RankBySeat, 7> extra_showdowns{};
+    unsigned extra_count = 0;
 };
 
 int omaha_class(const Hole& hand, int count) {
@@ -121,7 +123,7 @@ public:
         return result;
     }
 
-    Deal draw(Random& random, unsigned final_strategy_street) const {
+    Deal draw(Random& random, unsigned final_strategy_street, bool average_checkdown = false) const {
         Deal dealt;
         Mask used = blocked;
         if (variant != Variant::nlhe && weighted.size() > 2) {
@@ -184,6 +186,7 @@ public:
             for (int i = 0; i < hole; ++i) hand.suits |= suit_bit(hand.cards[i]);
         }
 
+        const auto dealt_cards = used;
         Cards board = original_board;
         while (board.size() < 5) board.push_back(code(draw_card()));
         const auto start = std::max(1, street(original_board.size()));
@@ -197,6 +200,18 @@ public:
                     ? holdem_rank(board_mask | hand.suits)
                     : rank(variant, prefix, card_names(hand));
             }
+        }
+        // In a preflop checkdown tree every action sees the same hole cards
+        // and no player acts on the runout. Integrate several legal boards
+        // before updating regret for size-sensitive calls and shoves.
+        if (average_checkdown) {
+            for (auto& ranks : dealt.extra_showdowns) {
+                used = dealt_cards;
+                Mask public_suits = 0;
+                for (unsigned i = 0; i < 5; ++i) public_suits |= suit_bit(draw_card());
+                for (auto seat : alive) ranks[seat] = holdem_rank(public_suits | dealt.hands[seat].suits);
+            }
+            dealt.extra_count = dealt.extra_showdowns.size();
         }
         return dealt;
     }
@@ -326,7 +341,9 @@ public:
     }
 
     void sample_train(unsigned seat, Random& random, Random& averaging, double weight) {
-        const auto deal = dealer.draw(random, final_street);
+        const bool preflop_response = final_street == 0 && problem.variant == Variant::nlhe &&
+            problem.state.raises_this_street > 0;
+        const auto deal = dealer.draw(random, final_street, preflop_response);
         accumulate_average(deal, averaging, weight);
         train(0, seat, deal, random);
     }
@@ -525,8 +542,7 @@ private:
         return child(nodes[id], action_index);
     }
 
-    Mask payoff_key(const Node& node, const Terminal& terminal, const Deal& deal) const {
-        const auto& ranks = deal.ranks[3];
+    Mask payoff_key(const Node& node, const Terminal& terminal, const RankBySeat& ranks) const {
         Mask key = 0;
         if (terminal.single_winner_set) {
             int best = -1;
@@ -545,8 +561,7 @@ private:
         return key;
     }
 
-    Payoffs settle_terminal(const Node& node, const Terminal& terminal, const Deal& deal) const {
-        const auto& ranks = deal.ranks[3];
+    Payoffs settle_terminal(const Node& node, const Terminal& terminal, const RankBySeat& ranks) const {
         const Ranks actual(ranks.begin(), ranks.begin() + n);
         const bool showdown = (node.live_mask & (node.live_mask - 1)) != 0;
         const auto result = settle(problem, terminal.table, actual, showdown);
@@ -557,9 +572,15 @@ private:
 
     double payoff(const Node& node, const Deal& deal, unsigned seat) {
         auto& terminal = terminals[node.terminal];
-        auto [it, inserted] = terminal.cache.try_emplace(payoff_key(node, terminal, deal));
-        if (inserted) it->second = settle_terminal(node, terminal, deal);
-        return it->second[seat];
+        const auto value = [&](const RankBySeat& ranks) {
+            auto [it, inserted] = terminal.cache.try_emplace(payoff_key(node, terminal, ranks));
+            if (inserted) it->second = settle_terminal(node, terminal, ranks);
+            return it->second[seat];
+        };
+        double sum = value(deal.ranks[3]);
+        if (deal.extra_count == 0 || !(node.live_mask & (node.live_mask - 1))) return sum;
+        for (unsigned i = 0; i < deal.extra_count; ++i) sum += value(deal.extra_showdowns[i]);
+        return sum / (1 + deal.extra_count);
     }
 
     static std::uint64_t info_key(std::size_t node, int hand) {
@@ -613,8 +634,8 @@ private:
     Payoffs response_payoffs(std::size_t id, const Deal& deal, const ResponseSearch& search) const {
         const auto& node = response_node(id, search);
         const auto& terminal = response_terminal(node, search);
-        const auto known = terminal.cache.find(payoff_key(node, terminal, deal));
-        return known == terminal.cache.end() ? settle_terminal(node, terminal, deal) : known->second;
+        const auto known = terminal.cache.find(payoff_key(node, terminal, deal.ranks[3]));
+        return known == terminal.cache.end() ? settle_terminal(node, terminal, deal.ranks[3]) : known->second;
     }
 
     bool build_response_bound_tree(std::size_t id, ResponseSearch& search,
@@ -642,13 +663,13 @@ private:
         ResponseBoundValues result;
         if (entry.terminal) {
             const auto& terminal = *entry.terminal;
-            const auto key = payoff_key(node, terminal, deal);
+            const auto key = payoff_key(node, terminal, deal.ranks[3]);
             const auto known = terminal.cache.find(key);
             if (known != terminal.cache.end()) {
                 result.baseline = known->second;
             } else {
                 auto [extra, inserted] = entry.extra_payoffs.try_emplace(key);
-                if (inserted) extra->second = settle_terminal(node, terminal, deal);
+                if (inserted) extra->second = settle_terminal(node, terminal, deal.ranks[3]);
                 result.baseline = extra->second;
             }
             result.minimum = result.maximum = result.baseline;

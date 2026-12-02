@@ -93,7 +93,7 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
     })
     const selectedBoard = overview?.rows.find(({ street }) => street === selected?.street)?.board ?? ''
     const savedRange = selected && overview?.drafts[selected.street][selected.seat]
-    const defaultRange = selected && overview?.defaults[selected.seat]
+    const defaultRange = selected && overview?.getDefaultRange(selected.street, selected.seat)
     const editedRange = draft?.value.trim() || undefined
     const dirty = draft !== undefined && editedRange !== savedRange && (savedRange !== undefined || editedRange !== defaultRange)
     const manualRange = draft ? editedRange : savedRange

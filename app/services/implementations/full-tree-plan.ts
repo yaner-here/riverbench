@@ -84,8 +84,10 @@ export function prepareFullTreePlan(
   const forced = createInitialForcedSeats(profile, depthBb, CHIPS_PER_BB)
   const ranges = studyRanges(profile, position, board, overrides)
   const seats = forced.seats.map((seat, i) => ({ ...seat, hands: ranges.hands[i]! }))
+  const sixMaxHoldem = profile.variant === 'nlhe' && profile.seats.length === 6
   const preflopMenu: StreetTreeSpec = {
-    maxRaises: nl25Limp || profile.seats.length < 6 ? 3 : 2,
+    // A six-handed Hold’em 3-bet must account for a possible 4-bet.
+    maxRaises: nl25Limp || profile.seats.length < 6 || sixMaxHoldem ? 3 : 2,
     bets: [],
     raises: nl25Limp ? [{ kind: 'bb', bb: 8 }, ALL_IN]
       : [{ kind: 'pot', fraction: .75 }, ...(profile.seats.length >= 8 ? [] : [ALL_IN])],
@@ -107,7 +109,8 @@ export function prepareFullTreePlan(
     raises: [{ kind: 'pot', fraction: .75 }, ...(holdEm && (street === 3 || shortTable) ? [ALL_IN] : [])],
   }
   const continuation: StreetTreeSpec = { maxRaises: 1, bets: [{ kind: 'pot', fraction: .66 }], raises: [] }
-  const defaultIterations = calibratedOpening ? 64 : !holdEm ? 32 : street === 1 && (current?.seats.length ?? 0) >= 3 ? 16 : 48
+  const facingPreflopRaise = !street && sixMaxHoldem && position.preflop.raisesCount > 0 && position.currentActivePositions.length > 2
+  const defaultIterations = facingPreflopRaise ? 96 : calibratedOpening ? 64 : !holdEm ? 32 : street === 1 && (current?.seats.length ?? 0) >= 3 ? 16 : 48
   const maxNodes = !street && holdEm && profile.seats.length === 9 ? 500_000 : 175_000
   const sizing = (index: number) => index === street ? streetMenu
     : street > 0 && index > street && shortTable ? continuation : CHECKDOWN

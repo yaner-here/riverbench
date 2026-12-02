@@ -1,3 +1,4 @@
+import { chanceOfAction, postflopObservation, strengthPercentiles, type Observation } from '../../data/public/study-range-conditioning.ts'
 import type { StudySeatRanges } from '../../data/public/full-tree.ts'
 import { cards, cardText, deck, parseRange, score } from '../../data/public/poker.js'
 import type { HandProgressionState } from '../../data/public/hand-progression.ts'
@@ -5,28 +6,6 @@ import type { ProfileSpec } from '../../data/gto/profile-specs.ts'
 import { StudySeatRangeError } from '../solutions.ts'
 
 type Hand = { cards: string[]; weight: number }
-type Observation = {
-  kind: 'fold' | 'check' | 'call' | 'bet' | 'raise' | 'allin'
-  pressure: number
-  facedAggression: boolean
-  position: number
-  board: number[]
-}
-
-function chanceOfAction(observation: Observation, strength: number) {
-  const { kind, pressure, position, facedAggression } = observation
-  const threshold = observation.board.length
-    ? Math.min(.9, .35 + pressure * .35)
-    : Math.min(.95, .73 - position * .19 + (facedAggression ? .12 : 0) + pressure * .035)
-  const strong = 1 / (1 + Math.exp(-10 * (strength - threshold)))
-  switch (kind) {
-    case 'fold': return .07 + .86 * (1 - strong)
-    case 'check': return .32 + .55 * (1 - strong)
-    case 'call': return .10 + .83 * strong * (1 - .38 * Math.max(0, 2 * strength - 1))
-    default: return .04 + .84 * strong * (observation.board.length ? Math.min(1, strength + .35) : 1)
-  }
-}
-
 function preflopStrength(hole: number[]) {
   const ranks = hole.map((id) => 12 - (id >> 2)).sort((a, b) => b - a)
   let best = 0
@@ -182,27 +161,12 @@ export function studyRanges(profile: ProfileSpec, state: HandProgressionState, p
   }
   for (const [index, street] of (['flop', 'turn', 'river'] as const).entries()) {
     for (const step of state[street].steps) {
-      const pressure = Math.max(step.toCallBeforeBb, step.potAfterBb - step.potBeforeBb) / Math.max(1, step.potBeforeBb)
-      observations.get(step.pos)?.push({ kind: step.kind, facedAggression: step.toCallBeforeBb > 0,
-        position: 0, pressure, board: board.slice(0, index + 3) })
+      observations.get(step.pos)?.push(postflopObservation(step, board.slice(0, index + 3)))
     }
   }
   const holeCount = profile.variant === 'plo5' ? 5 : profile.variant === 'plo4' ? 4 : 2
   const holdem = holeCount === 2 ? parseRange('*', []).map(({ a, b }) => [a, b]) : undefined
   const strengthCache = new Map<string, Map<number[], number>>()
-  function calculate(hands: number[][], known: number[]) {
-    const values = hands.filter((hand) => hand.every((card) => !known.includes(card)))
-      .map((hand) => ({ hand, rank: madeStrength(hand, known) })).sort((a, b) => a.rank - b.rank)
-    const out = new Map<number[], number>()
-    for (let start = 0; start < values.length;) {
-      let end = start + 1
-      while (end < values.length && values[end]!.rank === values[start]!.rank) end++
-      const percentile = (start + end) / (2 * values.length)
-      for (let i = start; i < end; i++) out.set(values[i]!.hand, percentile)
-      start = end
-    }
-    return out
-  }
   const hands = profile.seats.map((pos, seat): Hand[] => {
     // A card present in every holding of a manual range can never appear at
     // another seat, including a folded seat with an estimated range.
@@ -226,7 +190,7 @@ export function studyRanges(profile: ProfileSpec, state: HandProgressionState, p
       const key = known.join(',')
       const cached = cache.get(key)
       if (cached) return cached
-      const values = calculate(candidates, known)
+      const values = strengthPercentiles(candidates, known, madeStrength)
       cache.set(key, values)
       return values
     })

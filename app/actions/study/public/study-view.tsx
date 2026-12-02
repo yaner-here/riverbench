@@ -573,8 +573,8 @@ export const StudyPage = clientEntry(
       const [oopSeat, ipSeat] = actorSeat && villainSeat && actorSeat !== villainSeat
         ? req.actor === 'OOP' ? [actorSeat, villainSeat] : [villainSeat, actorSeat]
         : [first ?? 'OOP', last ?? 'IP']
-      const oopRange = studyHoldemRange(progression.preflop, customSeatRanges, street, oopSeat, spotMeta)
-      const ipRange = studyHoldemRange(progression.preflop, customSeatRanges, street, ipSeat, spotMeta)
+      const oopRange = studyHoldemRange(progression, customSeatRanges, street, oopSeat, spotMeta)
+      const ipRange = studyHoldemRange(progression, customSeatRanges, street, ipSeat, spotMeta)
       const headsUp = (previousRequest?.numOpponents ?? numOpponents ?? 1) === 1
       const tooManyOpponents = !headsUp
       const cacheOnly = rangeSettings.cache === 'only'

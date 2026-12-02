@@ -99,6 +99,7 @@ export interface PostflopStreetSimulation {
 }
 
 export interface HandProgressionState {
+  board: string
   preflop: PreflopActionAnalysis
   isMultiwayPreflop: boolean
   flopStartSeats: string[]
@@ -793,6 +794,7 @@ export function simulateHandProgression(params: {
     const actorIdx = actor ? preflop.seats.indexOf(actor) : -1
     const actorRemaining = actor ? (preflop.remainingBySeat[actor] ?? depthVal) : depthVal
     return {
+      board: params.board ?? '',
       preflop,
       isMultiwayPreflop,
       flopStartSeats,
@@ -873,6 +875,7 @@ export function simulateHandProgression(params: {
     activeList.length >= 3 ? `${activeList.length}人底池 · ${basePotType}` : basePotType
 
   return {
+    board: params.board ?? '',
     preflop,
     isMultiwayPreflop,
     flopStartSeats,
