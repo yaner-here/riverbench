@@ -44,16 +44,27 @@ function arrowKeysPreference(key: string, target: string, change: string) {
   return { load, save, current, apply }
 }
 
-export const {
+const {
   load: loadReplayArrowKeys,
   save: saveReplayArrowKeys,
   current: currentReplayArrowKeys,
   apply: applyReplayArrowKeys,
 } = arrowKeysPreference(replayArrowKeysKey, '[data-analyze-replay-arrow-keys]', replayArrowKeysChange)
 
-export const {
+const {
   load: loadStudyActionRailKeys,
   save: saveStudyActionRailKeys,
   current: currentStudyActionRailKeys,
   apply: applyStudyActionRailKeys,
 } = arrowKeysPreference(studyActionRailKeysKey, '#actionRail', studyActionRailKeysChange)
+
+export {
+  loadReplayArrowKeys,
+  saveReplayArrowKeys,
+  currentReplayArrowKeys,
+  applyReplayArrowKeys,
+  loadStudyActionRailKeys,
+  saveStudyActionRailKeys,
+  currentStudyActionRailKeys,
+  applyStudyActionRailKeys,
+}

@@ -1,6 +1,8 @@
 /** @jsxImportSource remix/component */
 import { expect, test } from 'bun:test'
+import { createAssetServer } from 'remix/assets'
 import { renderToStream } from 'remix/component/server'
+import { rootDir } from '../app/assets.ts'
 import { router } from '../app/router.ts'
 import { WorkbenchNavigation } from '../app/ui/public/navigation.tsx'
 import { defaultAppearance, parseAppearance } from '../app/ui/public/settings-model.ts'
@@ -73,6 +75,23 @@ test('replay arrow preference alone persists in local storage, defaults on, and 
   expect(loadReplayArrowKeys(storage)).toBe(true)
   values.set(replayArrowKeysKey, 'invalid')
   expect(loadReplayArrowKeys(storage)).toBe(true)
+})
+
+test('production browser asset preserves the named hotkey exports', async () => {
+  const source = 'app/ui/public/settings-hotkeys.ts'
+  const assets = createAssetServer({ rootDir, basePath: '/assets', allowFiles: [source], minify: true, fingerprint: true, watch: false })
+  try {
+    const href = await assets.getHref(source)
+    const res = await assets.fetch(new Request(new URL(href, 'http://127.0.0.1')))
+    if (!res) throw new Error(`Missing browser asset ${href}`)
+    expect(res.status).toBe(200)
+    const compiled = await res.text()
+    const output = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
+    const original = await import('../app/ui/public/settings-hotkeys.ts')
+    expect(Object.keys(output).sort()).toEqual(Object.keys(original).sort())
+  } finally {
+    await assets.close()
+  }
 })
 
 test('Classic action-line setting persists independently of Analyze and defaults enabled', async () => {
