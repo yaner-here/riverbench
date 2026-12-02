@@ -34,8 +34,6 @@ export interface NodelockEntry {
 }
 
 export interface CustomSolveDraft {
-  oopRange: string
-  ipRange: string
   betSizes: number[]
   iterations: number
   locks: NodelockEntry[]
@@ -175,7 +173,7 @@ export function studyHandCoverageNote(spot: SpotSolutionModel, hand: string, boa
   if (coverage) return copy.solved(coverage.solved, coverage.input)
   if ((spot.matrix[hand]?.combos ?? 0) > 0) return undefined
   if (boardBlocked) return copy.boardBlocked
-  if (spot.fullTreeEvidence) return copy.fullTreeMissing
+  if (spot.fullTreeEvidence) return spot.handCoverage ? copy.outsideInput : copy.fullTreeMissing
   if (spot.gtoLibrarySource) return copy.libraryMissing
   if (spot.handCoverage) return copy.rangeBlocked
   return copy.noData

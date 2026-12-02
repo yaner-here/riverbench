@@ -1,5 +1,5 @@
 import type { BrowserSolveRequest } from '../../../data/public/solver-client.ts'
-import type { FullTreePlan } from '../../../data/public/full-tree.ts'
+import type { FullTreePlan, StudySeatRanges } from '../../../data/public/full-tree.ts'
 import { resolveGtoWasmUrl, type WasmSolveTrace } from '../../../data/public/wasm-solver.ts'
 import type { GtoSpotQuery } from '../../../data/public/gto-library-types.ts'
 import type { StudySolverSettings, StudyStreet } from './study-solver-settings.ts'
@@ -7,6 +7,7 @@ import type { StudySolverSettings, StudyStreet } from './study-solver-settings.t
 export type StudyWasmRun = {
   phase: 'range-conditioning' | 'solve'
   workerInput: BrowserSolveRequest | Omit<FullTreePlan, 'model' | 'trace'>
+  seatRanges?: StudySeatRanges
   wasm: WasmSolveTrace
 }
 

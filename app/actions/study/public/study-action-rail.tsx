@@ -6,7 +6,7 @@ import { CardMini } from '../../../ui/public/icons.tsx'
 import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 import { analyzePreflopActions, type CurrentStreetStatus, type PostflopStreetSimulation, type PreflopActionAnalysis } from '../../../data/public/hand-progression.ts'
 import type { RailStep, RailStepOption } from './study-types.ts'
-import { defaultStudyHoldemRange, type StudyRangesByStreet } from './study-range-overview.tsx'
+import { studyHoldemRange, type StudyRangesByStreet } from './study-range-overview.tsx'
 import { createStudyRangeWeightResolver, StudyRangeThumbnail, studyRangeBoardSizes } from './study-range-thumbnail.tsx'
 
 function getActionColorByKind(kind: 'fold' | 'check' | 'call' | 'bet' | 'raise' | 'allin'): string {
@@ -119,10 +119,9 @@ export function StudyActionRail(handle: Handle<StudyActionRailProps>) {
       )
       if (step.active && !solvingCfr) return node
 
-      const savedRange = savedRanges[street][step.seat]?.trim()
-      const range = savedRange || defaultStudyHoldemRange(preflop
+      const range = studyHoldemRange(preflop
         ? analyzePreflopActions(step.preflopActions, preflopAnalysis.seats.length, Number(spot.depth), spot.gametype)
-        : preflopAnalysis, step.seat)
+        : preflopAnalysis, savedRanges, street, step.seat)
       const board = boardCardsList.slice(0, studyRangeBoardSizes[street]).map(({ code }) => code).join('')
       const label = `${copy.streets[street]} · ${copy.seatRange(step.seat)}${step.active ? ` · ${copy.rangePreview.acting}` : ''}`
       return (

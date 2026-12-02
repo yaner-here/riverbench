@@ -11,6 +11,8 @@ import { DEFAULT_SOLVED_NLH_SPOT as DEFAULT_OFFLINE_SPOT } from '../app/actions/
 import { solveCustomSpotInBrowser } from '../app/data/public/browser-cfr.ts'
 import { cards, cardText, grid as handClasses, handClass, parseRange } from '../app/data/public/poker.js'
 import type { BrowserSolveRequest } from '../app/data/public/solver-client.ts'
+import { nativeCardToJs } from '../app/data/public/wasm-solver.ts'
+import type { StudyWasmRun } from '../app/actions/study/public/study-spot-export.ts'
 import { openGtoLibrarySqlite } from '../app/data/storage/drizzle/connection.ts'
 import { gtoFlopReports, gtoGameModes, gtoNodes } from '../app/data/storage/drizzle/gto-schema.ts'
 import { createDrizzleStorageContext } from '../app/data/storage/index.ts'
@@ -2557,7 +2559,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       window.multiwayPlanRequests = 0;
       window.fetch = (input, options) => {
         const url = new URL(typeof input === 'string' ? input : input.url ?? input, location.href);
-        if (url.pathname === '/solutions/spot-solution/' && url.searchParams.has('full_tree_algorithm')) {
+        if (url.pathname === '/solutions/full-tree-plan/' && options?.method === 'POST') {
           window.multiwayPlanRequests++;
           if (sessionStorage.getItem('force-study-budget-error') === 'yes') {
             return Promise.resolve(Response.json({ error: '全树求解超出模型预算' }, { status: 422 }));
@@ -2576,11 +2578,16 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     }
     try {
       await browser.navigate(path, 20_000)
-      await waitFor('采样 MCCFR')
-      expect(await browser.eval<string>(status)).toContain('河牌下注模型')
-      const evidence = await browser.eval<string>(`document.querySelector('[data-tst="study-full-tree-evidence"]').textContent`)
-      for (const seat of ['HJ', 'CO', 'BTN']) expect(evidence).toContain(seat + ' 1,176')
+      await waitFor('RiverBench GTO (WASM)')
       expect(await browser.eval('window.multiwayPlanRequests')).toBe(1)
+      await openStudyRangeSettings(browser)
+      await setStudyStreetRange(browser, 'flop', 'SB', 'AA,72o')
+      await browser.clickSelector('[data-tst="study-range-settings-close"]')
+      await waitFor('RiverBench GTO (WASM)')
+      const evidence = await browser.eval<string>(`document.querySelector('[data-tst="study-full-tree-evidence"]').textContent`)
+      expect(evidence).toContain('SB 18')
+      for (const seat of ['HJ', 'CO', 'BTN']) expect(evidence).toMatch(new RegExp(seat + ' [0-9]{2,3}(?: |·|$)'))
+      expect(await browser.eval('window.multiwayPlanRequests')).toBe(2)
       await browser.clickSelector('button[data-hand="72o"]')
       expect(await browser.eval(`document.querySelector('[data-tst="matrix-frequency-scope"]').textContent`)).toBe('72o')
 
@@ -2596,41 +2603,40 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     }
   }, 120_000)
 
-  test('Study preserves low-reach Hold’em hands through the reported postflop paths', async () => {
+  test('Study shows explicitly included weak hands on the reported postflop paths', async () => {
     const browser = cdp
     if (!browser) return
     const settingsKey = 'riverbench.study-solver-settings.v1'
     await browser.navigate(`${ctx.baseUrl}/study/strategy`)
-    await browser.eval(`localStorage.setItem(${JSON.stringify(settingsKey)}, JSON.stringify({turn:{algorithm:'auto',cache:'bypass'}}))`)
+    await browser.eval(`localStorage.setItem(${JSON.stringify(settingsKey)}, JSON.stringify({
+      flop: { algorithm: 'fast', cache: 'bypass', wasmBudget: { iterations: 1 } },
+      turn: { algorithm: 'fast', cache: 'bypass', wasmBudget: { iterations: 1 } },
+    }))`)
     try {
       const status = `document.querySelector('[data-tst="study-solve-status"]')?.textContent ?? ''`
       const base = `${ctx.baseUrl}/study/strategy?strategy_view=strategy&gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-F-F-R2.5-F-C`
-      for (const [path, hand, maxCombos] of [
-        ['board=Ts7h3s8h&flop_actions=B75-R8.2-C&turn_actions=X&history_spot=4', 'A9o', 12],
-        ['board=Jc8d3h&flop_actions=X&history_spot=1', 'Q3s', 3],
-        ['board=Jc5d4d&flop_actions=X&history_spot=1', '32o', 12],
+      for (const [path, street, hand] of [
+        ['board=Ts7h3s8h&flop_actions=B75-R8.2-C&turn_actions=X&history_spot=4', 'turn', 'A9o'],
+        ['board=Jc8d3h&flop_actions=X&history_spot=1', 'flop', 'Q3s'],
+        ['board=Jc5d4d&flop_actions=X&history_spot=1', 'flop', '32o'],
       ] as const) {
         await browser.navigate(`${base}&${path}`)
+        await openStudyRangeSettings(browser)
+        await setStudyStreetRange(browser, street, 'BB', 'QQ')
+        await setStudyStreetRange(browser, street, 'BTN', `AA,${hand}:0.01`)
+        await browser.clickSelector('[data-tst="study-range-settings-close"]')
         const deadline = Date.now() + 30_000
         let result = await browser.eval<string>(status)
-        while (!result.includes('NashConv') && Date.now() < deadline) {
+        while (!result.includes('RiverBench GTO (WASM)') && Date.now() < deadline) {
           await sleep(50)
           result = await browser.eval<string>(status)
         }
         expect(result).toContain('单街 CFR+')
-        expect(result).toContain('翻前动作匹配')
-        expect(result).toContain('组合覆盖 BTN')
-        expect(result).toContain('预算结束')
-        expect(await browser.eval<number>(`Array.from(document.querySelectorAll('.rw-matrix-13x13 button[data-hand]'))
-          .filter(cell => getComputedStyle(cell).backgroundImage.includes('linear-gradient')).length`)).toBe(169)
-        if (hand === 'A9o') expect(result).toMatch(/按行动估算范围 [1-4]\/4/)
+        expect(await browser.eval<string[]>(`Array.from(document.querySelectorAll('.rw-matrix-13x13 button[data-hand]'))
+          .filter(cell => cell.style.opacity === '1').map(cell => cell.dataset.hand).sort()`)).toEqual(['AA', hand].sort())
         const scope = `document.querySelector('[data-tst="matrix-frequency-scope"]')?.textContent`
         expect(await browser.eval(scope)).toBe('整体范围')
         const cell = `.rw-matrix-cell[data-hand="${hand}"]`
-        const coverage = await browser.eval<string>(`document.querySelector('${cell}')?.title ?? ''`)
-        const counts = coverage.match(/已求解 (\d+) \/ (\d+) 组合/)
-        expect(Number(counts?.[1])).toBeGreaterThan(0)
-        expect(Number(counts?.[2])).toBeLessThanOrEqual(maxCombos)
         await browser.clickSelector(cell)
         expect(await browser.eval(scope)).toBe(hand)
       }
@@ -2934,7 +2940,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     }
   }, 35_000)
 
-  test('Study solves the 30 BB UTG opener with full-range preflop sampling', async () => {
+  test('Study solves the 30 BB UTG opener with the configured preflop range', async () => {
     const browser = cdp
     if (!browser) return
     const query = 'strategy_view=strategy&gametype=Cash6mGeneral_6mNL25R25&depth=30&history_spot=0'
@@ -2942,7 +2948,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     try {
       await browser.navigate(`${ctx.baseUrl}/study/strategy?${query}`)
       await configureStudySolver(browser, {
-        'preflop-algorithm': 'full-cfr-plus', 'preflop-cache': 'bypass', 'preflop-wasm-iterations': '64',
+        'preflop-algorithm': 'full-cfr-plus', 'preflop-cache': 'bypass', 'preflop-wasm-iterations': '1',
         'preflop-wasm-nash-conv-target': '0.01',
       })
       const deadline = Date.now() + 180_000
@@ -2952,22 +2958,23 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
         text = await browser.eval<string>(status)
       }
       expect(text).toContain('WASM) · 采样 MCCFR')
+      await openStudyRangeSettings(browser)
+      const range = await browser.eval<string>(`document.querySelector('${studyRangeInput}').value`)
+      await browser.clickSelector('[data-tst="study-range-settings-close"]')
       const details = await browser.eval<string>(`document.querySelector('[data-tst="study-full-tree-evidence"]').textContent`)
-      expect(details).toContain('全部 1,326 种组合等权发牌')
-      expect(details).toContain('封顶 4 BB')
+      expect(details).toContain(`UTG ${parseRange(range).length}`)
       expect(details).toContain('NashConv/NashConv早停阈值未计算 / 未启用')
       expect(await browser.eval(`document.querySelectorAll('button.rw-matrix-cell[data-hand]').length`)).toBe(169)
 
-      const raise = () => browser.eval<number>(`parseFloat(document.querySelector('[data-tst="matrix-action-frequency-R2.5"]').textContent)`)
-      expect(await raise()).toBeLessThan(15)
-      await browser.clickSelector('button.rw-matrix-cell[data-hand="K6o"]')
-      expect(await raise()).toBeLessThan(5)
+      const hands = [...new Set(parseRange(range).map(({ a, b }) => handClass(a, b)))].sort()
+      expect(await browser.eval(`[...document.querySelectorAll('button.rw-matrix-cell[data-hand]')]
+        .filter(cell => cell.style.opacity === '1').map(cell => cell.dataset.hand).sort()`)).toEqual(hands)
     } finally {
       await browser.eval(`localStorage.removeItem('riverbench.study-solver-settings.v1')`)
     }
   }, 195_000)
 
-  test('Study solves all BTN hand classes after two limps and a CO raise', async () => {
+  test('Study solves the configured BTN hand classes after two limps and a CO raise', async () => {
     const browser = cdp
     if (!browser) return
     try {
@@ -2985,8 +2992,12 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
         result = await read()
       }
       expect(result.status).toContain('RiverBench GTO (WASM) · 采样 MCCFR')
-      expect(await browser.eval(`document.querySelector('[data-tst="study-full-tree-evidence"]').textContent`)).toContain('169/169')
-      expect(result.cells).toBe(169)
+      await openStudyRangeSettings(browser)
+      const range = await browser.eval<string>(`document.querySelector('${studyRangeInput}').value`)
+      await browser.clickSelector('[data-tst="study-range-settings-close"]')
+      const classCount = new Set(parseRange(range).map(({ a, b }) => handClass(a, b))).size
+      expect(await browser.eval(`document.querySelector('[data-tst="study-full-tree-evidence"]').textContent`)).toContain(`${classCount}/${classCount}`)
+      expect(result.cells).toBe(classCount)
       expect(result.scope).toBe('模型范围')
       for (const hand of ['AA', 'AKs']) {
         await browser.clickSelector(`button.rw-matrix-cell[data-hand="${hand}"]`)
@@ -3282,12 +3293,13 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     }
   }, 85_000)
 
-  test('Study preserves automatic coverage through turn reraises and river all-ins', async () => {
+  test('Study uses the current seat range through a turn raise and river all-ins', async () => {
     const browser = cdp
     if (!browser) return
     const query = 'gametype=Cash6mGeneral_6mNL25R25&preflop_actions=C-C-R4.5-C-C-C-C-C'
     const activeNode = '.rw-rail-node[data-active="true"]'
     const act = (code: string) => browser.clickSelector(`${activeNode} [data-action-code="${code}"]`)
+    const raise = () => browser.clickSelector(`${activeNode} [data-action-code^="R"]:not([data-action-code="RAI"])`)
     const status = `document.querySelector('[data-tst="study-solve-status"]')?.textContent ?? ''`
     const checkCoverage = async (board: string, seat: string, timeoutMs = 15_000) => {
       const deadline = Date.now() + timeoutMs
@@ -3304,18 +3316,22 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       }
       expect(state?.seat).toBe(seat)
       expect(state?.status).toContain('RiverBench GTO (WASM)')
-      const legal = new Set(parseRange('*', cards(board)).map(({ a, b }) => handClass(a, b)))
+      await openStudyRangeSettings(browser)
+      const range = await browser.eval<string>(`document.querySelector('${studyRangeInput}').value`)
+      await browser.clickSelector('[data-tst="study-range-settings-close"]')
+      const legal = new Set(parseRange(range, cards(board)).map(({ a, b }) => handClass(a, b)))
       expect(state?.hands.toSorted()).toEqual([...legal].sort())
     }
 
     const turnBoard = 'Qs7d2cJh'
     const riverBoard = `${turnBoard}9s`
-    await browser.navigate(`${ctx.baseUrl}/study/strategy?${query}&depth=200&board=${turnBoard}&flop_actions=B33-C-F-F-F-F&history_spot=6`)
+    const deepQuery = query.replace('Cash6mGeneral_6mNL25R25', 'Cash6mGeneral_6mNL50R50')
+    await browser.navigate(`${ctx.baseUrl}/study/strategy?${deepQuery}&depth=200&board=${turnBoard}&flop_actions=B33-C-F-F-F-F&history_spot=6`)
     await checkCoverage(turnBoard, 'SB')
-    for (const [code, seat] of [['B33', 'BB'], ['R29.6', 'SB'], ['R78', 'BB']] as const) {
-      await act(code)
-      await checkCoverage(turnBoard, seat)
-    }
+    await act('B33')
+    await checkCoverage(turnBoard, 'BB')
+    await raise()
+    await checkCoverage(turnBoard, 'SB')
     await act('C')
     await browser.clickSelector('[data-tst="btn-pick-river-card"]')
     await browser.clickSelector('[data-tst="board-picker-card-9s"]')
@@ -3332,7 +3348,6 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     const quadsBoard = 'KcKd7sKhKs'
     await browser.navigate(`${ctx.baseUrl}/study/strategy?${query}&depth=30&board=${quadsBoard}&flop_actions=X-X-X-X-X-X&turn_actions=X-X-X-X-X-X&history_spot=12`)
     await checkCoverage(quadsBoard, 'SB', 40_000)
-    expect(await browser.eval(status)).toContain('代表范围')
     await act('RAI')
     await checkCoverage(quadsBoard, 'BB', 40_000)
   }, 120_000)
@@ -4056,7 +4071,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       return JSON.parse(await browser.eval<string>('window.studyClipboard.text')) as {
         schemaVersion: number
         spot: { board: string; flopActions: string; actorPos: string }
-        solver: { status: string; runs: import('../app/actions/study/public/study-spot-export.ts').StudyWasmRun[] }
+        solver: { status: string; runs: StudyWasmRun[] }
       }
     }
     try {
@@ -4099,7 +4114,8 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await waitFor(`(${status}).includes('单街 CFR+') && ${ready}`)
       const compact = await copySpot()
       expect(compact.solver.status).toBe('completed')
-      expect(compact.solver.runs.map((run) => run.phase)).toEqual(['range-conditioning', 'solve'])
+      expect(compact.solver.runs.map((run) => run.phase)).toEqual(['solve'])
+      expect(Object.keys(compact.solver.runs[0]!.seatRanges!).sort()).toEqual(['BB', 'BTN'])
       const compactWasm = compact.solver.runs.at(-1)!.wasm
       const create = compactWasm.calls.find((call) => call.function === 'gto_compact_create')
       expect(create?.arguments[1]).toBe(Buffer.byteLength(compactWasm.input.model))
@@ -4112,6 +4128,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       const fullTree = await copySpot()
       expect(fullTree.solver.status).toBe('completed')
       expect(fullTree.solver.runs.map((run) => run.phase)).toEqual(['solve'])
+      expect(fullTree.solver.runs[0]!.seatRanges).toEqual(compact.solver.runs[0]!.seatRanges)
       const fullTreeWasm = fullTree.solver.runs[0]!.wasm
       const call = fullTreeWasm.calls.find((event) => event.function === 'gto_solve_full_tree')
       expect(call?.result).toBe(0)
@@ -4127,6 +4144,79 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await browser.eval('window.studyClipboard?.restore()')
     }
   }, 100_000)
+
+  test('Study flop BB uses the range editor as the source for WASM input and matrix hands', async () => {
+    const browser = cdp
+    if (!browser) return
+    const settingsKey = 'riverbench.study-solver-settings.v1'
+    const board = '7s4c5h'
+    const copyButton = '[data-tst="study-copy-spot"]'
+    const closeRanges = '[data-tst="study-range-settings-close"]'
+    const readRange = () => browser.eval<string>(`document.querySelector('${studyRangeInput}').value`)
+    const paintedHands = () => browser.eval<string[]>(
+      `[...document.querySelectorAll('button.rw-matrix-cell')].filter(cell => cell.style.opacity === '1').map(cell => cell.dataset.hand).sort()`,
+    )
+    const readSolve = async () => {
+      const deadline = Date.now() + 25_000
+      while (Date.now() < deadline) {
+        if (await browser.eval(`Boolean(document.querySelector('${copyButton}:enabled')) && document.querySelector('[data-tst="study-solve-status"]')?.textContent.includes('RiverBench GTO (WASM)')`)) {
+          await browser.eval('window.studyRangeExport = null')
+          await browser.clickSelector(copyButton)
+          const text = await browser.eval<string>('window.studyRangeExport')
+          if (text) {
+            const run = (JSON.parse(text).solver.runs as StudyWasmRun[]).at(-1)
+            if (run?.wasm.outputJson) return run
+          }
+        }
+        await sleep(50)
+      }
+      throw new Error('Study did not complete the BB flop solve')
+    }
+    const inputClassNames = (run: StudyWasmRun) => {
+      const lines = run.wasm.input.model.split('\n')
+      const seats = lines.flatMap((line, index) => line.startsWith('seat ') ? [index] : [])
+      const bb = seats[5]!
+      const count = Number(lines[bb]!.split(' ').at(-1))
+      return { count, hands: [...new Set(lines.slice(bb + 1, bb + 1 + count).map((line) => {
+        const [, , a, b] = line.split(' ')
+        const [first, second] = cards(a! + b!)
+        return handClass(first!, second!)
+      }))].sort() }
+    }
+    try {
+      await browser.navigate(`${ctx.baseUrl}/practice/play`)
+      await browser.eval(`localStorage.setItem('${settingsKey}', JSON.stringify({ flop: { algorithm: 'full-vanilla', cache: 'bypass', wasmBudget: { iterations: 16 } } }))`)
+      await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-F-F-R2.5-F-C&board=${board}&history_spot=0`)
+      await browser.eval(`Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { async writeText(text) { window.studyRangeExport = text } } })`)
+      await openStudyRangeSettings(browser)
+      const bb = await readRange()
+      await browser.clickSelector(studyRangeTile('flop', 'BTN'))
+      const btn = await readRange()
+      await setStudyStreetRange(browser, 'preflop', 'BB', '72o')
+      await browser.clickSelector(closeRanges)
+      const initial = await readSolve()
+      expect(initial.seatRanges).toEqual({ BB: bb, BTN: btn })
+      expect(bb.includes('*')).toBe(false)
+      expect(inputClassNames(initial)).toMatchObject({ count: 273 })
+      expect(await paintedHands()).toEqual(inputClassNames(initial).hands)
+      expect(await paintedHands()).not.toContain('72o')
+      expect(await browser.eval(`document.querySelector('button.rw-matrix-cell[data-hand="72o"]').title`)).toBe('不在当前输入范围内')
+
+      await openStudyRangeSettings(browser)
+      const strict = 'AhAc:0.5,AdAc,7s7h,72o:0'
+      await setStudyStreetRange(browser, 'flop', 'BB', strict)
+      await browser.clickSelector(closeRanges)
+      const edited = await readSolve()
+      expect(edited.seatRanges).toEqual({ BB: strict, BTN: btn })
+      expect(inputClassNames(edited)).toEqual({ count: 2, hands: ['AA'] })
+      const output = JSON.parse(edited.wasm.outputJson!) as { rows: { information_set: string }[] }
+      expect(output.rows.map(({ information_set }) => information_set.split('|')[0]!.split(',').filter(Boolean)
+        .map((card) => cardText(nativeCardToJs(Number(card)))).sort().join('')).sort()).toEqual(['AcAd', 'AcAh'])
+      expect(await paintedHands()).toEqual(['AA'])
+    } finally {
+      await browser.eval(`localStorage.removeItem('${settingsKey}'); delete navigator.clipboard`)
+    }
+  }, 75_000)
 
   test('Study uses prefilled and edited seat ranges in the browser solver', async () => {
     const browser = cdp
@@ -4279,13 +4369,16 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       }))`)
       await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-F-F-R2.5-F&history_spot=5`)
       await waitFor('window.studyAutomaticLookups > 0')
+      await waitFor('window.studySavedModels.length > 0')
       await openStudyRangeSettings(browser)
       const range = 'AA,AKs,72o:0'
       await setStudyStreetRange(browser, 'preflop', 'BTN', range, false)
-      expect(await browser.eval('window.studySavedPlans')).toEqual([])
+      const defaultPlans = await browser.eval<Record<string, string>[]>('window.studySavedPlans')
+      expect(defaultPlans).toHaveLength(1)
+      expect(Object.keys(defaultPlans[0]!).sort()).toEqual(['BB', 'BTN'])
       await browser.clickSelector('[data-tst="study-range-save"]')
-      await waitFor('window.studySavedModels.length > 0')
-      expect(await browser.eval('window.studySavedPlans')).toEqual([{ BTN: range }])
+      await waitFor('window.studySavedModels.length > 1')
+      expect(await browser.eval('window.studySavedPlans')).toEqual([...defaultPlans, { ...defaultPlans[0], BTN: range }])
       expect(await browser.eval('location.pathname')).toBe('/study/strategy')
       const model = await browser.eval<string>('window.studySavedModels.at(-1)')
       const lines = model.split('\n')
@@ -4298,13 +4391,13 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
         return handClass(first, second)
       })
       expect(hands.toSorted()).toEqual([...Array(6).fill('AA'), ...Array(4).fill('AKs')])
-      expect(Number(lines[seats[5]!]!.split(' ').at(-1))).toBe(0)
+      expect(Number(lines[seats[5]!]!.split(' ').at(-1))).toBeGreaterThan(0)
 
       const modelEvidence = `document.querySelector('[data-tst="study-full-tree-evidence"]')?.textContent`
       await waitFor(`${modelEvidence}?.includes('BTN 10')`)
       await setStudyStreetRange(browser, 'preflop', 'BTN', '')
-      await waitFor(`${modelEvidence}?.includes('BTN 1,326')`)
-      expect(await browser.eval('window.studySavedPlans')).toEqual([{ BTN: range }])
+      const defaultCount = new Intl.NumberFormat('en').format(parseRange(defaultPlans[0]!.BTN!).length)
+      await waitFor(`${modelEvidence}?.includes('BTN ${defaultCount}')`)
     } finally {
       await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: hook.identifier })
       await browser.eval(`localStorage.removeItem('${settingsKey}')`)
@@ -4386,7 +4479,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await openStudyRangeSettings(browser)
       await browser.clickSelector(tst('study-return-to-library'))
       await waitFor(`window.studyCustomSeatPlans.length > ${plans.length} && ${source} && ${holes}.length === 2`)
-      expect((await customPlans()).at(-1)?.seatRanges).toEqual({ UTG: preflopRange, HJ: imported })
+      expect((await customPlans()).at(-1)?.seatRanges).toEqual(plans.at(-1)?.seatRanges)
 
       await browser.navigate(`${root}&preflop_actions=F-F-F-R2.5-C-C&board=5hKs6d&history_spot=0`)
       await edit()
