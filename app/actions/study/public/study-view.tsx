@@ -3,7 +3,7 @@ import type { RailStep, RailStepOption } from './study-types.ts'
  * Remix 3 client entry for RiverBench Study Solution Browser, Custom AI CFR,
  * Aggregated Flop Reports, and PLO.
  *
- * Uses read-only precomputed /game-modes/, /solutions/spot-solution/,
+ * Uses a built-in game mode catalog, optional offline data from /game-modes/, /solutions/spot-solution/,
  * /solutions/aggregated-reports/, /solutions/saved-spots/
  * and client-side Web Worker CFR (`runBrowserCfrSolve`) for Custom AI, fallback spots, and Nodelocking.
  */
@@ -25,6 +25,7 @@ import { copyClassicRange, studyRangeExport } from './range-export.ts'
 import {
   DEFAULT_GAME_MODES,
   PLO_SOLVED_SPOT_PRESETS,
+  withOfflineGameModes,
 } from './study-gmf.ts'
 import { PloStudyView } from './study-subpages.tsx'
 import { formatStrategySource, studyCopy, studySampledProgressLabel } from './study-copy.ts'
@@ -1121,8 +1122,8 @@ export const StudyPage = clientEntry(
         ])
         if (gmRes.ok) {
           const gmJson = (await gmRes.json()) as { results?: GtoGameMode[] }
-          if (Array.isArray(gmJson.results) && gmJson.results.length > 0) {
-            gameModes = gmJson.results
+          if (Array.isArray(gmJson.results)) {
+            gameModes = withOfflineGameModes(gmJson.results)
           }
         }
         if (spRes.ok) {
@@ -1276,9 +1277,14 @@ export const StudyPage = clientEntry(
 
     const selectGameMode = (mode: GtoGameMode) => {
       const location = getStudyGameModeDestination(studyLocation(), mode, gmfResetHistory)
+      const targetTab = location.variant === 'nlholdem' ? activeTab : 'plo'
       if (gmfOpenWindow) {
-        window.open(studyLocationHref(activeTab, location), '_blank', 'noopener')
+        window.open(studyLocationHref(targetTab, location), '_blank', 'noopener')
         if (!gmfPinned) closeTopLayerDialog(gmfDialog)
+        return
+      }
+      if (targetTab === 'plo') {
+        window.location.assign(studyLocationHref(targetTab, location))
         return
       }
       ;({ gametype, depth, variant, preflopActions, flopActions, turnActions, riverActions, historySpot } = location)
@@ -2813,7 +2819,7 @@ export const StudyPage = clientEntry(
             </aside>
           </div>
 
-          {/* Local solver catalog */}
+          {/* Game mode selector */}
           <StudyGameModeDialog
             gmfPinned={gmfPinned}
             initializedBrowser={initializedBrowser}

@@ -102,7 +102,7 @@ export function StudyGameModeDialog(handle: Handle<StudyGameModeDialogProps>) {
         <div class="w-[min(980px,96vw)] max-h-[88vh] overflow-y-auto p-5 flex flex-col gap-3.5">
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
             <div class="flex items-center gap-2">
-              <strong class="text-[14px] font-bold text-text-primary">{copy.browse}</strong>
+              <strong class="text-[14px] font-bold text-text-primary">{copy.choose}</strong>
               <button type="button" class="rw-icon-btn shrink-0" aria-label={study.close} mix={on('click', (e) => closeTopLayerDialog(e.currentTarget.closest('dialog') ?? undefined))}>
                 <WorkbenchIcon name="close" />
               </button>
@@ -284,7 +284,7 @@ export function StudyGameModeDialog(handle: Handle<StudyGameModeDialogProps>) {
                     style={gmfFilters.stackBb === 'all' ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
                     mix={on('click', () => onFiltersChange({ stackBb: 'all' }))}
                   >
-                    {copy.any}
+                    {copy.all}
                   </button>
                   {(gmfFilters.format === 'Mtt' ? GMF_MTT_STACKS : GMF_CASH_STACKS).map((bb) => (
                     <button
@@ -330,7 +330,7 @@ export function StudyGameModeDialog(handle: Handle<StudyGameModeDialogProps>) {
                         style={gmfFilters.stakes === st ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
                         mix={on('click', () => onFiltersChange({ stakes: st }))}
                       >
-                        {st === 'all' ? copy.any : st}
+                        {st === 'all' ? copy.all : st}
                       </button>
                     ))}
                   </div>
@@ -347,7 +347,7 @@ export function StudyGameModeDialog(handle: Handle<StudyGameModeDialogProps>) {
                         style={gmfFilters.openSize === op ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
                         mix={on('click', () => onFiltersChange({ openSize: op }))}
                       >
-                        {op === 'all' ? copy.any : op}
+                        {op === 'all' ? copy.all : op}
                       </button>
                     ))}
                   </div>
