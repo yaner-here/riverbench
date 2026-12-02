@@ -36,7 +36,6 @@ import {
   SUITS,
   analyzePreflopActions,
   analyzeStreetActions,
-  UNMODELED_HOLDEM_COMBO_WEIGHT,
   ensureClosedNonFoldStreet,
   formatBoardCompact,
   getCurrentStreetStatus,
@@ -97,7 +96,7 @@ import {
   StudyHandFilters,
 } from './study-strategy-matrix.tsx'
 import { StudyRangeSettingsDialog } from './study-range-settings-dialog.tsx'
-import { studyRangeOverview, type StudyRangesByStreet } from './study-range-overview.tsx'
+import { defaultStudyHoldemRange, studyRangeOverview, type StudyRangesByStreet } from './study-range-overview.tsx'
 import { StudyBreakdown, StudyHandInspector } from './study-inspector-panels.tsx'
 import { StudyFlopReports, type StudyFlopReportSortKey } from './study-flop-reports.tsx'
 import { StudyGameModeDialog, type GameModeOption } from './study-game-mode-dialog.tsx'
@@ -264,16 +263,13 @@ export const StudyPage = clientEntry(
     const customSeatRanges: StudyRangesByStreet = { preflop: {}, flop: {}, turn: {}, river: {} }
     const appliedSeatRanges = new WeakMap<SpotSolutionModel, StudySeatRanges>()
     let fullTreeLockSource: SpotSolutionModel | undefined
-    const customRangeSettings = { enabled: false }
     let betSizesText = '33, 75, 125'
     let inlineLockDraft: { spot: SpotSolutionModel; hand: string; probs: Record<string, number> } | undefined
     let lockEditHand = 'AKs'
     let lockEditProbs: Record<string, number> = {}
 
-    const holdemHeadsUpRanges = ({ currentActivePositions, street }: HandProgressionState) => ({
-      oopRange: customSeatRanges[street][currentActivePositions[0] ?? 'OOP']?.trim(),
-      ipRange: customSeatRanges[street][currentActivePositions[1] ?? 'IP']?.trim(),
-    })
+    const holdemSeatRange = (progression: HandProgressionState, seat: string) =>
+      customSeatRanges[progression.street][seat]?.trim() || defaultStudyHoldemRange(progression.preflop, seat)
 
     // Saved spots & export state
     let savedSpots: SavedSpotItem[] = []
@@ -575,9 +571,9 @@ export const StudyPage = clientEntry(
       const numOpponents = meta?.numOpponents ?? (progression?.preflop.readyForFlop && progression.street !== 'preflop'
         ? Math.max(1, progression.currentActivePositions.length - 1)
         : undefined)
-      const manual = progression && activeTab === 'custom' && customRangeSettings.enabled ? holdemHeadsUpRanges(progression) : undefined
-      const estimateRanges = activeTab === 'custom' ? !manual?.oopRange || !manual?.ipRange : meta?.estimateRanges
-      const automaticRanges = Boolean(progression && estimateRanges)
+      const custom = activeTab === 'custom'
+      const [oopSeat, ipSeat] = progression?.currentActivePositions ?? []
+      const automaticRanges = Boolean(progression && !custom && meta?.estimateRanges)
       const headsUp = (previousRequest?.numOpponents ?? numOpponents ?? 1) === 1
       const tooManyOpponents = !headsUp
       const cacheOnly = rangeSettings.cache === 'only'
@@ -596,13 +592,15 @@ export const StudyPage = clientEntry(
         canRaise: matchesNodeActor && facingBetBb > 0 && facingBetBb === postflop.facingBetBb
           ? postflop.canRaise
           : undefined,
-        oopRange: automaticRanges ? '*' : normalizeRangeTextForCfr(req.oopRange),
-        ipRange: automaticRanges ? '*' : normalizeRangeTextForCfr(req.ipRange),
+        oopRange: automaticRanges ? '*' : normalizeRangeTextForCfr(
+          custom && progression && oopSeat ? holdemSeatRange(progression, oopSeat) : req.oopRange),
+        ipRange: automaticRanges ? '*' : normalizeRangeTextForCfr(
+          custom && progression && ipSeat ? holdemSeatRange(progression, ipSeat) : req.ipRange),
         betSizes: req.betSizes,
         iterations: req.iterations,
         locks: req.locks,
         customActions: meta?.customActions,
-        preserveHeroClasses: (automaticRanges && !(req.actor === 'IP' ? manual?.ipRange : manual?.oopRange)) || undefined,
+        preserveHeroClasses: automaticRanges || undefined,
       }), precisionMode: method.precisionMode, compactAlgorithm: method.compactAlgorithm }
       if (spot.gametype !== gametype || spot.depth !== depth || spot.board !== request.board ||
         spot.preflopActions !== preflopActions || spot.flopActions !== flopActions || spot.turnActions !== turnActions ||
@@ -654,8 +652,6 @@ export const StudyPage = clientEntry(
           : undefined
         const conditioned = {
           ...prior, ...projection?.ranges,
-          ...(manual?.oopRange ? { oopRange: normalizeRangeTextForCfr(manual.oopRange) } : {}),
-          ...(manual?.ipRange ? { ipRange: normalizeRangeTextForCfr(manual.ipRange) } : {}),
           iterationBudget: rangeSettings.wasmBudget.iterations,
           nashConvTarget: postflopNashConvTarget(rangeSettings.wasmBudget),
         }
@@ -914,12 +910,7 @@ export const StudyPage = clientEntry(
           spot = createCurrentNodePreview()
           showUnavailable(unavailable)
         } else if (fullTree) {
-          const overrides = customRangeSettings.enabled
-            ? Object.fromEntries(handProg.currentActivePositions.flatMap((seat) => {
-              const range = customSeatRanges[street][seat]?.trim()
-              return range ? [[seat, range]] : []
-            }))
-            : undefined
+          const overrides = Object.fromEntries(handProg.currentActivePositions.map((seat) => [seat, holdemSeatRange(handProg, seat)]))
           await solveFullTreeNode(fullTree, overrides)
         } else {
           spot = createCurrentNodePreview()
@@ -2833,14 +2824,13 @@ export const StudyPage = clientEntry(
           <StudyRangeSettingsDialog
             solveUnavailable={customSolveUnavailable}
             getOverview={() => rangeOverview ??= studyRangeOverview(handProg, boardCardsList, customSeatRanges, (street, seat, range) => {
-              customSeatRanges[street][seat] = range
+              if (range === undefined) delete customSeatRanges[street][seat]
+              else customSeatRanges[street][seat] = range
             })}
             setOpen={(open) => { showRangeSettings = open }}
             perSeat={customRangesBySeat}
             locks={customDraft.locks}
             betSizesText={betSizesText}
-            unmodeledComboWeight={UNMODELED_HOLDEM_COMBO_WEIGHT}
-            customRanges={customRangeSettings}
             removeNodelock={removeNodelock}
             solvingCfr={solvingCfr}
             solveProgress={solveProgress}
