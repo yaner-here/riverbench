@@ -3386,6 +3386,50 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     }
   }, 45_000)
 
+  test('Study shows the current seat range below the action node while solving', async () => {
+    const browser = cdp
+    if (!browser) return
+    const settingsKey = 'riverbench.study-solver-settings.v1'
+    const thumbnail = '.rw-rail-node[data-active="true"] + [data-tst="study-rail-range-thumbnail"]'
+    const stop = '[data-tst="study-stop-solve"]'
+    try {
+      await browser.navigate(`${ctx.baseUrl}/practice/play`)
+      await browser.eval(`localStorage.setItem('${settingsKey}', JSON.stringify({
+        preflop: { algorithm: 'full-cfr-plus', cache: 'only', wasmBudget: { iterations: 1 } },
+      }))`)
+      await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=&board=&history_spot=0`)
+      await openStudyRangeSettings(browser)
+      await setStudyStreetRange(browser, 'preflop', 'UTG', 'AA')
+      expect(await browser.eval(`Boolean(document.querySelector('${thumbnail}'))`)).toBe(false)
+      await browser.eval(`(() => {
+        const postMessage = Worker.prototype.postMessage;
+        window.restoreRailWorker = () => { Worker.prototype.postMessage = postMessage; };
+        Worker.prototype.postMessage = function(message, ...args) {
+          if (message.kind === 'full-tree') return;
+          return postMessage.call(this, message, ...args);
+        };
+      })()`)
+      await configureStudySolver(browser, { 'preflop-cache': 'bypass' })
+      const current = `document.querySelector('${thumbnail}[data-seat="UTG"][data-street="preflop"]')`
+      const deadline = Date.now() + 8_000
+      while (Date.now() < deadline && !await browser.eval(`Boolean(${current}?.querySelector('canvas'))`)) await sleep(40)
+      expect(await browser.eval(`(() => {
+        const tile = ${current};
+        const ctx = tile?.querySelector('canvas')?.getContext('2d');
+        if (!ctx) return false;
+        const aa = ctx.getImageData(1, 1, 1, 1).data[1];
+        const aks = ctx.getImageData(5, 1, 1, 1).data[1];
+        return document.querySelector('${stop}') && tile.getAttribute('aria-label').includes('UTG')
+          && aa > 180 && aks < 160
+          && tile.getBoundingClientRect().top >= tile.previousElementSibling.getBoundingClientRect().bottom;
+      })()`)).toBe(true)
+      await browser.clickSelector(stop)
+      expect(await browser.eval(`Boolean(document.querySelector('${thumbnail}'))`)).toBe(false)
+    } finally {
+      await browser.eval(`window.restoreRailWorker?.(); localStorage.removeItem('${settingsKey}')`)
+    }
+  }, 30_000)
+
   test('Study keeps solve progress beside range export and across the action rail', async () => {
     const browser = cdp
     if (!browser) {

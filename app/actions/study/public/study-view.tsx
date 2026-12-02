@@ -2584,6 +2584,7 @@ export const StudyPage = clientEntry(
                 boardCardsList={boardCardsList}
                 preflopAnalysis={preflopAnalysis}
                 savedRanges={customSeatRanges}
+                solvingCfr={solvingCfr}
                 flopSteps={flopSteps}
                 flopPotBb={flopPotBb}
                 flopAnalysis={flopAnalysis}
