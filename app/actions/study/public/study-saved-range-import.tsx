@@ -21,6 +21,7 @@ export function StudySavedRangeImport(handle: Handle<{
   board: string
   targets: readonly string[]
   onImport: (target: string, range: string) => void
+  onPreview: (selection?: { label: string; range: string }) => void
 }>) {
   let strategies: RangeStrategyRecord[] = []
   let loadState: 'idle' | 'loading' | 'ready' | 'error' = 'idle'
@@ -29,6 +30,14 @@ export function StudySavedRangeImport(handle: Handle<{
   let target = ''
   let status: ImportStatus | undefined
   let importedTarget = ''
+  let expanded = false
+
+  const publishPreview = () => {
+    const strategy = strategies.find(({ id }) => id === selectedId)
+    const range = strategy ? strategyRangeText(strategy.grid, selectedAction) : ''
+    const action = actionLabels[selectedAction][getUiLocale(handle) === 'zh' ? 0 : 1]
+    handle.props.onPreview(strategy && range ? { label: `${strategy.name} · ${action}`, range } : undefined)
+  }
 
   const loadStrategies = async () => {
     if (loadState === 'loading') return
@@ -42,6 +51,7 @@ export function StudySavedRangeImport(handle: Handle<{
       if (!selected) selectedId = ''
       if (!selected || !strategyRangeActions(selected.grid).includes(selectedAction)) selectedAction = 'continue'
       loadState = 'ready'
+      if (expanded) publishPreview()
     } catch {
       if (handle.signal.aborted) return
       loadState = 'error'
@@ -88,7 +98,9 @@ export function StudySavedRangeImport(handle: Handle<{
         class="min-w-0 rounded-md border border-white/10 bg-paper-elevation2"
         data-tst="study-saved-range-import"
         mix={on('toggle', ({ currentTarget }) => {
-          if (currentTarget.open) void loadStrategies()
+          expanded = currentTarget.open
+          if (expanded) void loadStrategies()
+          else handle.props.onPreview()
         })}
       >
         <summary class="cursor-pointer p-2 text-text-primary">
@@ -120,6 +132,7 @@ export function StudySavedRangeImport(handle: Handle<{
                     selectedId = currentTarget.value
                     selectedAction = 'continue'
                     status = undefined
+                    publishPreview()
                     void handle.update()
                   })}
                 >
@@ -139,6 +152,7 @@ export function StudySavedRangeImport(handle: Handle<{
                     if (!picked) return
                     selectedAction = picked
                     status = undefined
+                    publishPreview()
                     void handle.update()
                   })}
                 >

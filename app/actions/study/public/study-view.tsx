@@ -36,6 +36,7 @@ import {
   SUITS,
   analyzePreflopActions,
   analyzeStreetActions,
+  derivePreflopRangeForSeat,
   UNMODELED_HOLDEM_COMBO_WEIGHT,
   ensureClosedNonFoldStreet,
   formatBoardCompact,
@@ -96,7 +97,7 @@ import {
   StudyInlineNodelock,
   StudyHandFilters,
 } from './study-strategy-matrix.tsx'
-import { StudyCustomSettings } from './study-custom-settings.tsx'
+import { StudyRangeSettingsDialog } from './study-range-settings-dialog.tsx'
 import { StudyBreakdown, StudyHandInspector } from './study-inspector-panels.tsx'
 import { StudyFlopReports, type StudyFlopReportSortKey } from './study-flop-reports.tsx'
 import { StudyGameModeDialog, type GameModeOption } from './study-game-mode-dialog.tsx'
@@ -192,6 +193,7 @@ export const StudyPage = clientEntry(
     let exportDialog: HTMLDialogElement | undefined
     let nodelockDialog: HTMLDialogElement | undefined
     let solverSettingsDialog: HTMLDialogElement | undefined
+    let rangeSettingsDialog: HTMLDialogElement | undefined
     let railEl: HTMLElement | undefined
 
     // Primary Study Solution state
@@ -2081,6 +2083,10 @@ export const StudyPage = clientEntry(
       const customRangeFields = customRangesBySeat
         ? Object.fromEntries(handProg.currentActivePositions.map((seat) => [seat, customSeatRanges[seat] ?? '']))
         : { OOP: headsUpRanges.oopRange, IP: headsUpRanges.ipRange }
+      const estimatedRangeFields = Object.fromEntries(Object.keys(customRangeFields).map((target, index) => {
+        const seat = customRangesBySeat ? target : handProg.currentActivePositions[index]
+        return [target, seat ? derivePreflopRangeForSeat(handProg.preflop, seat) : '']
+      }))
       const previousStrategy = currentStreetStatus.needsNextStreetCard && waitingStrategy?.key === waitingNodeKey()
         ? waitingStrategy.spot
         : undefined
@@ -2337,7 +2343,10 @@ export const StudyPage = clientEntry(
       }
       const updateCustomRange = (target: string, range: string) => {
         const seat = customRangesBySeat ? target : handProg.currentActivePositions[target === 'OOP' ? 0 : 1]
-        if (seat) customSeatRanges[seat] = range
+        if (seat) {
+          customSeatRanges[seat] = range
+          void handle.update()
+        }
       }
       const onSolve = () => {
         if (customSolveUnavailable) return
@@ -2529,6 +2538,7 @@ export const StudyPage = clientEntry(
                 currentSpot={currentSpot}
                 waitingForSpot={!initializedBrowser || loadingSpot}
                 onOpenSolverSettings={initializedBrowser ? openSolverSettings : undefined}
+                onOpenRangeSettings={initializedBrowser ? () => rangeSettingsDialog?.showModal() : undefined}
                 multiwayPreflop={multiwayPreflop}
                 displayedProgress={displayedProgress}
                 showSolveProgress={showSolveProgress}
@@ -2699,36 +2709,6 @@ export const StudyPage = clientEntry(
                         onResetLockDraft={onResetLockDraft}
                         onRemoveLock={onRemoveLock}
                       />
-                      <StudyCustomSettings
-                        solveUnavailable={customSolveUnavailable}
-                        board={activeBoardStr}
-                        ranges={customRangeFields}
-                        perSeat={customRangesBySeat}
-                        locks={customDraft.locks}
-                        betSizesText={betSizesText}
-                        unmodeledComboWeight={UNMODELED_HOLDEM_COMBO_WEIGHT}
-                        useCustomRanges={useCustomRanges}
-                        removeNodelock={removeNodelock}
-                        solvingCfr={solvingCfr}
-                        solveProgress={solveProgress}
-                        view={view}
-                        onRangeChange={updateCustomRange}
-                        onBetSizesChange={(value) => {
-                          betSizesText = value
-                          void handle.update()
-                        }}
-                        onUseCustomRangesClick={onUseCustomRangesClick}
-                        onImportRange={(target, range) => {
-                          useCustomRanges = true
-                          updateCustomRange(target, range)
-                          void handle.update()
-                        }}
-                        onSolve={onSolve}
-                        setSolveButtonLabelRef={(el) => {
-                          cfrSolveBtnLabelEl = el
-                        }}
-                        onReturnToStrategy={onReturnToStrategy}
-                      />
                     </div>
                   </div>
                 </div>
@@ -2858,6 +2838,37 @@ export const StudyPage = clientEntry(
 
           {renderBoardPicker(false)}
           {renderSolverSettings(currentStreet, handProg)}
+          <StudyRangeSettingsDialog
+            solveUnavailable={customSolveUnavailable}
+            board={activeBoardStr}
+            ranges={customRangeFields}
+            estimatedRanges={estimatedRangeFields}
+            setDialogRef={(dialog) => { rangeSettingsDialog = dialog }}
+            perSeat={customRangesBySeat}
+            locks={customDraft.locks}
+            betSizesText={betSizesText}
+            unmodeledComboWeight={UNMODELED_HOLDEM_COMBO_WEIGHT}
+            useCustomRanges={useCustomRanges}
+            removeNodelock={removeNodelock}
+            solvingCfr={solvingCfr}
+            solveProgress={solveProgress}
+            view={view}
+            onRangeChange={updateCustomRange}
+            onBetSizesChange={(value) => {
+              betSizesText = value
+              void handle.update()
+            }}
+            onUseCustomRangesClick={onUseCustomRangesClick}
+            onImportRange={(target, range) => {
+              useCustomRanges = true
+              updateCustomRange(target, range)
+            }}
+            onSolve={onSolve}
+            setSolveButtonLabelRef={(el) => {
+              cfrSolveBtnLabelEl = el
+            }}
+            onReturnToStrategy={onReturnToStrategy}
+          />
 
           {/* ==================== SAVED SPOTS MODAL ==================== */}
           <StudySavedSpotsDialog

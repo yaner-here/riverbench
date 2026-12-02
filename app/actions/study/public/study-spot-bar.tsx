@@ -25,6 +25,7 @@ type StudySpotBarProps = {
   currentSpot?: SpotSolutionModel
   waitingForSpot: boolean
   onOpenSolverSettings?: () => void
+  onOpenRangeSettings?: () => void
   multiwayPreflop: boolean
   displayedProgress: number
   showSolveProgress: boolean
@@ -59,6 +60,7 @@ export function StudySpotBar(handle: Handle<StudySpotBarProps>) {
       currentSpot,
       waitingForSpot,
       onOpenSolverSettings,
+      onOpenRangeSettings,
       multiwayPreflop,
       displayedProgress,
       showSolveProgress,
@@ -134,6 +136,11 @@ export function StudySpotBar(handle: Handle<StudySpotBarProps>) {
             aria-haspopup="dialog" aria-controls="study-solver-settings-dialog" disabled={!onOpenSolverSettings}
             mix={on('click', () => onOpenSolverSettings?.())}>
             {copy.solverSettings}
+          </button>
+          <button type="button" class="rw-btn rw-btn-sm rw-btn-outline" data-tst="study-range-settings-open"
+            aria-haspopup="dialog" aria-controls="study-range-settings-dialog" disabled={!onOpenRangeSettings}
+            mix={on('click', () => onOpenRangeSettings?.())}>
+            {copy.rangeSettings}
           </button>
 
           <button

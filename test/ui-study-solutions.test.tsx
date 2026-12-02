@@ -39,7 +39,8 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
           'data-tst="matrix-display-ranges"',
           'data-tst="tab_breakdown"',
           'data-tst="tab_reports"',
-          'data-tst="study-custom-settings"',
+          'data-tst="study-range-settings-open"',
+          'data-tst="study-range-settings-dialog"',
           'data-tst="study-right-inspector"',
           '当前节点暂无策略数据。',
           'data-tst="study-section-filters"',
@@ -108,11 +109,13 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
     expect(html.match(/data-hand="[2-9TJQKA]{2}[so]?"/g)).toHaveLength(169)
     expect(html).toContain('data-tst="study-poker-table"')
     expect(html).toContain('data-action-code="C"')
-    const cards = [...html.matchAll(/data-tst="(study-matrix-display|study-section-filters|study-inline-nodelock|study-custom-settings)"/g)]
-    expect(cards.map(([, id]) => id)).toEqual(['study-matrix-display', 'study-section-filters', 'study-inline-nodelock', 'study-custom-settings'])
+    const cards = [...html.matchAll(/data-tst="(study-matrix-display|study-section-filters|study-inline-nodelock)"/g)]
+    expect(cards.map(([, id]) => id)).toEqual(['study-matrix-display', 'study-section-filters', 'study-inline-nodelock'])
     expect(html).toMatch(/<button\b(?=[^>]*data-tst="matrix-display-strategy")(?=[^>]*\bdisabled(?:[\s=>]))/)
     expect(html).toMatch(/<fieldset\b(?=[^>]*rw-study-hand-filters)(?=[^>]*\bdisabled(?:[\s=>]))/)
-    expect(html).toMatch(/<details\b[^>]*data-tst="study-custom-settings"[^>]*>/)
+    expect(html).not.toContain('data-tst="study-custom-settings"')
+    expect(html).toMatch(/<dialog\b[^>]*data-tst="study-range-settings-dialog"[^>]*>/)
+    expect(html.match(/data-preview-hand="/g)).toHaveLength(169)
     expect(html).toContain('data-tst="study-custom-ranges-toggle"')
     expect(html).not.toContain('多人翻前暂不支持')
     expect(html).not.toContain('data-tst="study-apply-nodelock"')

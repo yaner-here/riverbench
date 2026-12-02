@@ -90,7 +90,7 @@ export function solveFullTree(plan: FullTreePlan, wasm: GtoWasmExports, onProgre
       if (status !== 2) throw new Error(reason)
       const limit = reason === 'poker tree exceeds the node, work or depth budget' ? '达到节点、训练工作量或深度上限'
         : reason === 'std::bad_alloc' ? '内存不足' : reason
-      throw new Error(`全树求解超出预算（${limit}）。可在求解设置中选择其他算法。`)
+      throw new Error(`全树求解超出预算（${limit}）。可在求解算法设置中选择其他算法。`)
     }
     const result = JSON.parse(readWasmOutputString(wasm)) as Omit<FullTreeResult, 'elapsedMs'>
     const algorithm = plan.sampledOpening || plan.sampledStudy ? 'mccfr' : plan.algorithm
