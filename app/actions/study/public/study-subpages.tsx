@@ -16,6 +16,8 @@ import { studyLiveMethod, type StudySolverSettings } from './study-solver-settin
 import { actionColorMap, buildMatrixGradient } from './study-types.ts'
 import { buildPracticeTrainerHref } from './study-url.ts'
 
+const DEFAULT_PLO_SEAT_RANGE = '*'
+
 export function PloStudyView(
   handle: Handle<{
     ploMode: 'plo4' | 'plo5'
@@ -36,10 +38,7 @@ export function PloStudyView(
     onRemoveLock?: (hand: string) => void
   }>,
 ) {
-  const drafts: Record<'plo4' | 'plo5', { enabled: boolean; ranges: Record<string, string> }> = {
-    plo4: { enabled: false, ranges: {} },
-    plo5: { enabled: false, ranges: {} },
-  }
+  const drafts: Record<'plo4' | 'plo5', Record<string, string>> = { plo4: {}, plo5: {} }
   let showRangeSettings: (() => void) | undefined
 
   return () => {
@@ -151,21 +150,17 @@ export function PloStudyView(
 
         <StudyRangeSettingsDialog
           setOpen={(open) => { showRangeSettings = open }}
-          seatInputs={{ seats: progression.currentActivePositions, drafts: draft.ranges }}
+          seatInputs={{ seats: progression.currentActivePositions, drafts: draft, defaultRange: DEFAULT_PLO_SEAT_RANGE }}
           perSeat
           rangeHelp={copy.seatRangeHelp(holeCardCount)}
-          customRanges={draft}
           locks={[]}
           removeNodelock={(hand) => onRemoveLock?.(hand)}
           solvingCfr={loading && customRangesApplied}
           view={customRangesApplied ? 'custom' : 'strategy'}
           solveUnavailable={solveUnavailable}
           onSolve={() => {
-            const seatRanges = Object.fromEntries(progression.currentActivePositions
-              .map((seat) => [seat, draft.ranges[seat]?.trim() ?? ''])
-              .filter(([, range]) => range !== ''))
-            if (draft.enabled && Object.keys(seatRanges).length > 0) onSolveCustomRanges(seatRanges)
-            else onReturnToDefaultRanges()
+            onSolveCustomRanges(Object.fromEntries(progression.currentActivePositions
+              .map((seat) => [seat, draft[seat]?.trim() || DEFAULT_PLO_SEAT_RANGE])))
           }}
           onReturnToStrategy={onReturnToDefaultRanges}
         />

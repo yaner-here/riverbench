@@ -34,15 +34,13 @@ function previewHoldemRange(range: string, { blocked, totals }: ReturnType<typeo
 
 type StudyRangeSettingsDialogProps = {
   solveUnavailable?: string
-  seatInputs?: { seats: readonly string[]; drafts: Record<string, string> }
+  seatInputs?: { seats: readonly string[]; drafts: Record<string, string>; defaultRange: string }
   getOverview?: () => StudyRangeOverviewData
   setOpen: (open: () => void) => void
   perSeat: boolean
   rangeHelp?: string
   locks: readonly NodelockEntry[]
   betSizesText?: string
-  unmodeledComboWeight?: number
-  customRanges: { enabled: boolean }
   removeNodelock: (hand: string) => void | Promise<void>
   solvingCfr: boolean
   solveProgress?: number
@@ -112,8 +110,6 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
       rangeHelp = copy.seatRangeHelp,
       locks,
       betSizesText,
-      unmodeledComboWeight = 0,
-      customRanges,
       removeNodelock,
       solvingCfr,
       solveProgress,
@@ -124,28 +120,23 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
       onReturnToStrategy,
     } = handle.props
     const overview = getOverview?.()
-    const useCustomRanges = customRanges.enabled
     const solveLabel = !solvingCfr ? copy.solve
       : solveProgress === undefined ? copy.solveStatus.running : copy.solving(solveProgress)
     const selected = overview && (selection && overview.seats.includes(selection.seat) ? selection : {
       street: overview.street, seat: overview.actor ?? overview.seats[0]!,
     })
     const selectedBoard = overview?.rows.find(({ street }) => street === selected?.street)?.board ?? ''
-    const editRange = (seat: string, range: string) => {
+    const editRange = (seat: string, range?: string) => {
       if (!overview || !selected) return
       importedPreview = undefined
       overview.onEdit(selected.street, seat, range)
-      customRanges.enabled = true
       void handle.update()
     }
-    const fieldLabel = (seat: string) => perSeat ? copy.seatRange(seat) : seat === 'OOP' ? copy.oopRange : copy.ipRange
-    const draft = selected ? overview?.drafts[selected.street][selected.seat] ?? '' : ''
-    const manualRange = draft.trim()
-    const estimate = selected ? overview?.estimates[selected.seat] ?? '' : ''
-    const range = importedPreview?.range ?? (manualRange || estimate)
-    const estimatedSource = estimate === '*' ? copy.rangePreview.unacted : copy.rangePreview.estimated
-    const manualSource = useCustomRanges ? copy.rangePreview.manual : copy.rangePreview.manualOff
-    const previewSource = importedPreview?.label ?? (manualRange ? manualSource : estimatedSource)
+    const draft = selected && overview?.drafts[selected.street][selected.seat]
+    const defaultRange = selected && overview?.defaults[selected.seat]
+    const manualRange = draft?.trim()
+    const range = importedPreview?.range ?? (manualRange || defaultRange || '')
+    const previewSource = importedPreview?.label ?? (manualRange ? copy.rangePreview.manual : copy.rangePreview.default)
     const preview = selected ? getWeights(range, selectedBoard) : undefined
     const cellPercent = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 })
     const percentages = new Map<number, string>()
@@ -174,7 +165,7 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
               </button>
             </form>
           </header>
-          {overview && selected ? <StudyRangeOverview data={overview} selected={selected} useCustomRanges={useCustomRanges}
+          {overview && selected ? <StudyRangeOverview data={overview} selected={selected}
             getWeights={getWeights} onSelect={(next) => selectRange(next, true)}
             onSelectStreet={(street) => {
               if (street !== selected.street) selectRange({ street, seat: selected.seat })
@@ -191,33 +182,21 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
                 />
               </label> : null}
 
-              <button
-                type="button"
-                role="switch"
-                aria-checked={useCustomRanges}
-                data-tst="study-custom-ranges-toggle"
-                class="flex items-center gap-2 self-start text-text-primary"
-                mix={[attrs({ autofocus: true }), on('click', () => {
-                  customRanges.enabled = !customRanges.enabled
-                  void handle.update()
-                })]}
-              >
-                <span class="rw-study-range-switch" aria-hidden="true" />
-                {copy.customRanges}
-              </button>
               {overview && selected ? (
                 <>
                   <label class="flex flex-col gap-1">
                     <span class="text-text-secondary">{copy.streets[selected.street]} · {copy.seatRange(selected.seat)}</span>
                     <input type="text" data-tst="study-street-range-input" data-street={selected.street} data-seat={selected.seat}
-                      value={draft} placeholder={copy.automaticSeatRange}
+                      value={draft ?? defaultRange} spellcheck={false} aria-describedby="study-seat-range-help"
                       class="h-8 min-w-0 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
-                      mix={[editorRef, on('input', (event) => {
+                      mix={[attrs({ autofocus: true }), editorRef, on('input', (event) => {
                         editRange(selected.seat, event.currentTarget.value)
+                      }), on('focusout', (event) => {
+                        if (!event.currentTarget.value.trim()) editRange(selected.seat)
                       })]}
                     />
                   </label>
-                  <p class="text-text-secondary">{copy.seatRangeHelp}</p>
+                  <p id="study-seat-range-help" class="text-text-secondary">{rangeHelp}</p>
                   <StudySavedRangeImport board={selectedBoard} targets={overview.seats} preferredTarget={selected.seat}
                     onImport={(seat, importedRange) => {
                       selectRange({ street: selected.street, seat })
@@ -229,31 +208,34 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
                     }}
                   />
                 </>
-              ) : useCustomRanges ? (
+              ) : seatInputs ? (
                 <div class="grid grid-cols-1 gap-2" data-tst="study-custom-range-fields">
-                  {perSeat ? <p class="text-text-secondary">{rangeHelp}</p> : null}
-                  {seatInputs?.seats.map((target) => (
+                  <p id="study-seat-range-help" class="text-text-secondary">{rangeHelp}</p>
+                  {seatInputs.seats.map((target, index) => (
                     <label key={target} class="flex flex-col gap-1">
                       <span class="text-text-secondary">
-                        {fieldLabel(target)}
+                        {copy.seatRange(target)}
                       </span>
                       <input
                         type="text"
-                        data-tst={perSeat ? 'study-custom-seat-range' : `study-custom-${target.toLowerCase()}-range`}
-                        data-seat={perSeat ? target : undefined}
-                        placeholder={perSeat ? copy.automaticSeatRange : undefined}
-                        value={seatInputs.drafts[target] ?? ''}
+                        data-tst="study-custom-seat-range"
+                        data-seat={target}
+                        value={seatInputs.drafts[target] ?? seatInputs.defaultRange}
+                        spellcheck={false}
+                        aria-describedby="study-seat-range-help"
                         class="h-8 min-w-0 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
-                        mix={on('input', (e) => { seatInputs.drafts[target] = e.currentTarget.value })}
+                        mix={[attrs({ autofocus: index === 0 }), on('input', (e) => {
+                          seatInputs.drafts[target] = e.currentTarget.value
+                        }), on('focusout', (e) => {
+                          if (e.currentTarget.value.trim()) return
+                          delete seatInputs.drafts[target]
+                          void handle.update()
+                        })]}
                       />
                     </label>
                   ))}
                 </div>
-              ) : (
-                <span class="text-text-secondary">
-                  {perSeat ? copy.estimatedSeatRanges : copy.estimatedRange(unmodeledComboWeight * 100)}
-                </span>
-              )}
+              ) : null}
 
               {locks.length > 0 ? (
                 <div class="flex flex-wrap items-center gap-1.5 text-[11px]">

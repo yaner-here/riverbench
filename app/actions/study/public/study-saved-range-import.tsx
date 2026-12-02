@@ -134,7 +134,7 @@ export function StudySavedRangeImport(handle: Handle<{
             <>
               <div class="min-w-0">
                 <span id="study-range-strategy-label" class="text-text-secondary">{text('策略', 'Strategy')}</span>
-                <div class="rw-range-library-cards" role="group" aria-labelledby="study-range-strategy-label">
+                <div class="rw-range-library-cards rw-study-import-cards" role="group" aria-labelledby="study-range-strategy-label">
                   {strategies.map(({ id, name, depth, grid }) => (
                     <RangeStrategyCard key={id} name={name} depth={depth} grid={grid} palette={palette}
                       testId="study-range-strategy" strategyId={id} selected={selectedId === id}

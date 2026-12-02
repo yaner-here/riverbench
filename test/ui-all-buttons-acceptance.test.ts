@@ -1315,8 +1315,20 @@ test.skipIf(!findBrowserExecutable())('Practice compares the live draft and prev
     await checkThumbnail(importCard, 'AKs', editedPreview)
     expect(await cdp.eval(`document.querySelectorAll('${tst('study-range-strategy')} canvas').length`)).toBe(2)
     expect(await cdp.eval(control('study-saved-range-import') + '.innerText')).not.toMatch(/\p{Script=Han}/u)
-    await cdp.clickSelector(importCard)
-    expect(await cdp.eval(`document.querySelector('${importCard}').getAttribute('aria-pressed')`)).toBe('true')
+    expect(await cdp.eval(`(() => {
+      const card = document.querySelector('${importCard}');
+      const thumbnail = card.querySelector('canvas').getBoundingClientRect();
+      const name = card.querySelector('strong').getBoundingClientRect();
+      card.focus();
+      return thumbnail.bottom <= name.top;
+    })()`)).toBe(true)
+    await cdp.send('Input.dispatchKeyEvent', {
+      type: 'keyDown', key: 'Enter', code: 'Enter', text: '\r', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13,
+    })
+    await cdp.send('Input.dispatchKeyEvent', {
+      type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13,
+    })
+    await waitFor(`document.querySelector('${importCard}').getAttribute('aria-pressed') === 'true'`)
     expect(await cdp.eval(`document.querySelectorAll('[data-tst="study-range-preview"] [data-preview-hand]').length`)).toBe(169)
     await waitForOption('study-range-action', 'call')
     await setControl('study-range-action', 'call', 'change')
@@ -2121,7 +2133,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       )).toMatchObject({ actions: expect.arrayContaining(['Fold', 'Call']), hands: 169, neutralMatrix: true, frequencies: false,
         train: false, exportRange: false, lockEditor: false, workerProgress: false })
       await openStudyRangeSettings(browser)
-      expect(await browser.eval(`Boolean(document.querySelector('dialog[data-tst="study-range-settings-dialog"][open] [data-tst="study-custom-ranges-toggle"]'))`)).toBe(true)
+      expect(await browser.eval(`Boolean(document.querySelector('dialog[data-tst="study-range-settings-dialog"][open] ${studyRangeInput}:enabled'))`)).toBe(true)
       await browser.clickSelector('[data-tst="study-range-settings-close"]')
       await browser.clickSelector('[data-tst="study-stop-solve"]')
       expect(await browser.eval<string>("document.querySelector('" + status + "')?.textContent ?? ''")).toBe('已停止实时采样')
@@ -3106,7 +3118,6 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await browser.navigate(`${ctx.baseUrl}/study/custom${turnUrl}`)
       await waitForSolve(1)
       await openStudyRangeSettings(browser)
-      await browser.clickSelector('[data-tst="study-custom-ranges-toggle"]')
       expect(await browser.eval(`!!document.querySelector('${studyRangeInput}')`)).toBe(true)
     } finally {
       await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier })
@@ -3546,7 +3557,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       const dialog = document.querySelector('${custom}');
       return [getComputedStyle(dialog).transitionProperty, getComputedStyle(dialog, '::backdrop').backdropFilter];
     })()`)).toEqual(['none', 'none'])
-    expect(await browser.eval(`document.activeElement.dataset.tst`)).toBe('study-custom-ranges-toggle')
+    expect(await browser.eval(`document.activeElement.dataset.tst`)).toBe('study-street-range-input')
     await browser.clickSelector('[data-tst="study-range-settings-close"]')
     expect(await browser.eval(customOpen)).toBe(false)
     expect(await browser.eval(`document.activeElement.dataset.tst`)).toBe('study-range-settings-open')
@@ -3619,7 +3630,6 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await openStudyRangeSettings(browser)
       expect(await browser.eval(`document.querySelector('${custom} [data-tst="cfr_solve_btn"]').disabled`)).toBe(true)
       expect(await browser.eval(`document.getElementById('study-range-settings-reason').textContent`)).toContain('缓存')
-      await browser.clickSelector('[data-tst="study-custom-ranges-toggle"]')
       expect(await browser.eval(`Boolean(document.querySelector('${studyRangeInput}:enabled'))`)).toBe(true)
       await configureStudySolver(browser, { 'flop-algorithm': 'full-vanilla', 'flop-cache': 'prefer' })
       expect(await browser.eval(customOpen)).toBe(false)
@@ -3629,17 +3639,17 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=C-C-R2.5&history_spot=3`)
     expect(await browser.eval(cardOrder)).toEqual(expectedOrder)
     await openStudyRangeSettings(browser)
-    await browser.clickSelector('[data-tst="study-custom-ranges-toggle"]')
     await browser.clickSelector(studyRangeTile('preflop', 'BTN'))
     expect(await browser.eval(`Boolean(document.querySelector('${studyRangeInput}[data-seat="BTN"]:enabled'))`)).toBe(true)
     await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-F-F-R2.5-F`)
     await openStudyRangeSettings(browser)
     await browser.clickSelector(studyRangeTile('preflop', 'BB'))
-    expect(await browser.eval(`document.querySelector('[data-tst="study-range-preview-source"]').textContent`)).toContain('尚未行动')
+    expect(await browser.eval(`document.querySelector('[data-tst="study-range-preview-source"]').textContent`)).toContain('默认范围')
     const premiumClasses = ['AA', 'AKs', 'AKo', 'KK', 'QQ']
     const premiumWeights = () => browser.eval<number[]>(`${JSON.stringify(premiumClasses)}.map(hand =>
       Number(document.querySelector('[data-preview-hand="' + hand + '"]').dataset.rangeWeight))`)
     expect(await premiumWeights()).toEqual([1, 1, 1, 1, 1])
+    expect(await browser.eval<number>(`Number(document.querySelector('[data-preview-hand="72o"]').dataset.rangeWeight)`)).toBe(0)
     expect(await browser.eval(`[...document.querySelectorAll('[data-tst="study-range-street"]')]
       .map(row => [row.dataset.street, row.querySelectorAll('button canvas').length])`))
       .toEqual([['preflop', 6]])
@@ -3669,7 +3679,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-F-F-R2.5-F-C&board=Ts7h3s`)
       await openStudyRangeSettings(browser)
       await browser.clickSelector(studyRangeTile('flop', 'BB'))
-      expect(await browser.eval(`document.querySelector('[data-tst="study-range-preview-source"]').textContent`)).toContain('按翻前行动估算的范围')
+      expect(await browser.eval(`document.querySelector('[data-tst="study-range-preview-source"]').textContent`)).toContain('默认范围')
       for (const weight of await premiumWeights()) expect(weight).toBeCloseTo(0.05)
     } finally {
       await browser.eval(`localStorage.removeItem('${solverKey}')`)
@@ -3770,7 +3780,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     expect(await rangeValues()).toEqual(initialValues)
   }, 20_000)
 
-  test('Study sends manual ranges to the solver only while the range switch is on', async () => {
+  test('Study uses prefilled and edited seat ranges in the browser solver', async () => {
     const browser = cdp
     if (!browser) {
       console.warn('No headless Chrome/Edge executable found. Skipping Study range mode check.')
@@ -3783,9 +3793,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     await openStudyRangeSettings(browser)
     const settings = '[data-tst="study-range-settings-dialog"]'
     const sizing = `${settings} input`
-    const toggle = '[data-tst="study-custom-ranges-toggle"]'
     const fieldValue = () => browser.eval<string>(`document.querySelector('${studyRangeInput}').value`)
-    const switchState = () => browser.eval(`document.querySelector('${toggle}').getAttribute('aria-checked')`)
     const currentNode = () => browser.eval(`(() => {
       const params = new URLSearchParams(location.search);
       return {
@@ -3801,8 +3809,12 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     expect(initialNode).toEqual({ board: 'AsKd7c', preflop: 'F-F-F-R2.5-F-R7-C', flop: 'B20', history: '1', seat: 'BTN', pot: '17.4' })
     expect(await browser.eval(`[...document.querySelectorAll('${settings} input:not(${studyRangeInput})')].map(el => el.labels[0].firstElementChild.textContent)`))
       .toEqual(['下注尺度（底池百分比）'])
-    expect(await switchState()).toBe('false')
-    expect(await fieldValue()).toBe('')
+    expect(await browser.eval(`document.querySelector('${settings} [role="switch"]')`)).toBeNull()
+    const defaultIpRange = await fieldValue()
+    await browser.clickSelector(studyRangeTile('flop', 'BB'))
+    const defaultOopRange = await fieldValue()
+    expect(defaultOopRange).toContain('AKs')
+    expect(defaultIpRange).toContain('AKs')
     await browser.eval(`(() => {
       const input = document.querySelector('${sizing}');
       input.value = '50';
@@ -3819,7 +3831,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
         return postMessage.call(this, message, ...args);
       };
     })()`)
-    const solve = async (automatic = false) => {
+    const solve = async (expectedOopRange: string, expectedIpRange: string) => {
       const before = await browser.eval<number>('window.studyTestRangeRequests.length')
       await openStudyRangeSettings(browser)
       await browser.clickSelector('[data-tst="cfr_solve_btn"]')
@@ -3828,39 +3840,34 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
         const request = await browser.eval<BrowserSolveRequest | undefined>(
           `window.studyTestRangeRequests.slice(${before}).find(request =>
             request.board === 'AsKd7c' && request.actorPos === 'BTN'
-            && ${automatic ? 'request.preserveHeroClasses' : 'request.oopRange === "AA"'})`,
+            && request.oopRange === ${JSON.stringify(expectedOopRange)} && request.ipRange === ${JSON.stringify(expectedIpRange)})`,
         )
         if (request) return request
         await sleep(50)
       }
-      throw new Error('Study did not send the requested range mode to the worker')
+      throw new Error('Study did not send the expected ranges to the worker')
     }
-    await browser.clickSelector(toggle)
-    expect(await switchState()).toBe('true')
-    await setStudyStreetRange(browser, 'flop', 'BB', 'AA')
-    await setStudyStreetRange(browser, 'flop', 'BTN', 'KK')
-    await setStudyStreetRange(browser, 'turn', 'BTN', 'JJ')
     const nodeRequest = {
       board: 'AsKd7c', actor: 'IP', actorPos: 'BTN', villainPos: 'BB',
       pot: 14.5, facingBetBb: 2.9, displayPotBb: 17.4, stack: 93, displayStackBb: 93,
       betSizes: [50], canRaise: true, numOpponents: 1,
     }
-    expect(await solve()).toMatchObject({ ...nodeRequest, oopRange: 'AA', ipRange: 'KK' })
+    expect(await solve(defaultOopRange, defaultIpRange)).toMatchObject(nodeRequest)
+    await openStudyRangeSettings(browser)
+    await setStudyStreetRange(browser, 'flop', 'BB', 'AA')
+    await setStudyStreetRange(browser, 'flop', 'BTN', 'KK')
+    await setStudyStreetRange(browser, 'turn', 'BTN', 'JJ')
+    expect(await solve('AA', 'KK')).toMatchObject(nodeRequest)
     expect(await currentNode()).toEqual(initialNode)
 
     await openStudyRangeSettings(browser)
-    await browser.clickSelector(toggle)
-    expect(await switchState()).toBe('false')
     expect(await fieldValue()).toBe('KK')
-    const ranges = await solve(true)
-    expect(ranges).toMatchObject(nodeRequest)
+    await setStudyStreetRange(browser, 'flop', 'BB', '')
+    await browser.eval(`document.querySelector('${studyRangeInput}').blur()`)
+    expect(await fieldValue()).toBe(defaultOopRange)
+    expect(await solve(defaultOopRange, 'KK')).toMatchObject(nodeRequest)
     expect(await currentNode()).toEqual(initialNode)
-    for (const range of [ranges.oopRange, ranges.ipRange]) {
-      expect(parseRange(range).some(({ a, b, w }) => handClass(a, b) === '32o' && w > 0)).toBe(true)
-    }
-
     await openStudyRangeSettings(browser)
-    await browser.clickSelector(toggle)
     expect(await fieldValue()).toBe('KK')
     const previewAA = `document.querySelector('[data-preview-hand="AA"]').dataset.rangeWeight`
     await setStudyStreetRange(browser, 'flop', 'BB', 'AsAd,AhAc:0.6')
@@ -3872,7 +3879,6 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     await browser.navigate(`${spotUrl}&flop_actions=B20-C&history_spot=2&solution_type=custom`)
     await openStudyRangeSettings(browser)
     expect(await browser.eval(`document.querySelector('${settings} [data-tst="cfr_solve_btn"]').disabled`)).toBe(true)
-    await browser.clickSelector(toggle)
     expect(await browser.eval(`Boolean(document.querySelector('${studyRangeInput}:enabled'))`)).toBe(true)
     expect(await browser.eval(`new URLSearchParams(location.search).get('flop_actions')`)).toBe('B20-C')
     expect(await browser.eval(`Boolean(document.querySelector('[data-tst="btn-pick-turn-card"]'))`)).toBe(true)
@@ -3903,10 +3909,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       field.value = ${JSON.stringify(value)};
       field.dispatchEvent(new Event(${JSON.stringify(event)}, { bubbles: true }));
     })()`)
-    const edit = async () => {
-      await openStudyRangeSettings(browser)
-      await browser.clickSelector(tst('study-custom-ranges-toggle'))
-    }
+    const edit = () => openStudyRangeSettings(browser)
     const holes = `(() => {
       const cards = [...document.querySelectorAll('${tst('study-hand-list')} .rw-card-mini')];
       return cards.flatMap((card, index) => index % 2 ? [] :
@@ -3956,7 +3959,10 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await browser.clickSelector(tst('cfr_solve_btn'))
       await waitFor(`${source} && ${holes}.length === 2`)
       expect(await browser.eval(holes)).toEqual(['AcAh', 'AdAs'])
-      expect((await customPlans()).map(({ seatRanges }) => seatRanges)).toEqual([{ UTG: preflopRange, HJ: imported }])
+      const plans = await customPlans()
+      expect(plans).toHaveLength(1)
+      expect(plans[0]?.seatRanges).toMatchObject({ UTG: preflopRange, HJ: imported })
+      expect(Object.keys(plans[0]!.seatRanges).sort()).toEqual(['BB', 'BTN', 'CO', 'HJ', 'SB', 'UTG'])
 
       await openStudyRangeSettings(browser)
       await browser.clickSelector(tst('study-return-to-library'))
@@ -4022,9 +4028,9 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
         await browser.navigate(`${ctx.baseUrl}/solutions/plo?variant=${variant}`)
         if (street === 'flop') await browser.clickSelector('[data-tst="plo-preset-flop-ak7-oop"]')
         await openStudyRangeSettings(browser)
-        await browser.clickSelector('[data-tst="study-custom-ranges-toggle"]')
         const count = street === 'preflop' ? 6 : 2
-        expect(await browser.eval<number>(`document.querySelectorAll('[data-tst="study-custom-seat-range"]:enabled').length`)).toBe(count)
+        expect(await browser.eval<string[]>(`[...document.querySelectorAll('[data-tst="study-custom-seat-range"]:enabled')].map(input => input.value)`))
+          .toEqual(Array(count).fill('*'))
         expect(await browser.eval<boolean>(`${run}.disabled`)).toBe(true)
         expect(await browser.eval<string>(reason)).toContain(restriction)
         for (const [index, seat] of [actor, other].entries()) {
@@ -4096,7 +4102,6 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     await openStudyRangeSettings(browser)
     await configureStudySolver(browser, { 'turn-algorithm': 'dcfr' })
     await openStudyRangeSettings(browser)
-    await browser.clickSelector('[data-tst="study-custom-ranges-toggle"]')
     await setStudyStreetRange(browser, 'turn', 'BB', 'AhKh,7s7d,QsJs,AcQc')
     await setStudyStreetRange(browser, 'turn', 'BTN', 'AdKc,4s4d,QhJh,TT')
     await browser.eval(`(() => {
