@@ -138,12 +138,12 @@ export function StudySpotBar(handle: Handle<StudySpotBarProps>) {
             )}
           </button>
 
-          <button type="button" class="rw-btn rw-btn-sm rw-btn-outline" data-tst="study-solver-settings-open"
+          <button type="button" class="rw-btn rw-btn-md rw-btn-primary" data-tst="study-solver-settings-open"
             aria-haspopup="dialog" aria-controls="study-solver-settings-dialog" disabled={!onOpenSolverSettings}
             mix={on('click', () => onOpenSolverSettings?.())}>
             {copy.solverSettings}
           </button>
-          <button type="button" class="rw-btn rw-btn-sm rw-btn-outline" data-tst="study-range-settings-open"
+          <button type="button" class="rw-btn rw-btn-md rw-btn-primary" data-tst="study-range-settings-open"
             aria-haspopup="dialog" aria-controls="study-range-settings-dialog" disabled={!onOpenRangeSettings}
             mix={on('click', () => onOpenRangeSettings?.())}>
             {copy.rangeSettings}
