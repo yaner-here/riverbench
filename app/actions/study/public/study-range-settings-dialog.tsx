@@ -5,9 +5,9 @@ import { closeTopLayerDialog, handleDialogBackdropClick } from '../../../ui/publ
 import { HandMatrix } from '../../../ui/public/hand-matrix.tsx'
 import { WorkbenchIcon } from '../../../ui/public/icons.tsx'
 import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
+import { RangeStrategyImport } from '../../../ui/public/range-strategy-import.tsx'
 import { studyCopy } from './study-copy.ts'
 import { StudyRangeOverview, type RangeSelection, type StudyRangeOverviewData } from './study-range-overview.tsx'
-import { StudySavedRangeImport } from './study-saved-range-import.tsx'
 import type { NodelockEntry } from './study-types.ts'
 import { type StudyMatrixView } from './study-url.ts'
 
@@ -197,7 +197,7 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
                     />
                   </label>
                   <p id="study-seat-range-help" class="text-text-secondary">{rangeHelp}</p>
-                  <StudySavedRangeImport board={selectedBoard} targets={overview.seats} preferredTarget={selected.seat}
+                  <RangeStrategyImport testIdPrefix="study" board={selectedBoard} targets={overview.seats} preferredTarget={selected.seat}
                     onImport={(seat, importedRange) => {
                       selectRange({ street: selected.street, seat })
                       editRange(seat, importedRange)

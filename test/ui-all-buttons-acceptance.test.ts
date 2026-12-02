@@ -1266,6 +1266,10 @@ test.skipIf(!findBrowserExecutable())('Practice compares the live draft and prev
     const readScore = () => cdp.eval<string | undefined>(control('range-editor-assessment-score') + '?.textContent.trim()')
 
     const practiceUrl = new URL('/practice/range', server.url).href
+    // The first route render compiles the shared client entry before CDP navigation.
+    const warmup = await app.fetch(new Request(practiceUrl))
+    await warmup.text()
+    expect(warmup.ok).toBe(true)
     await cdp.navigate(practiceUrl)
     await cdp.clickSelector(tst('range-strategy-new'))
     expect(await cdp.eval(control('range-strategy-library') + '.innerText')).toMatch(/\p{Script=Han}/u)
@@ -1381,10 +1385,12 @@ test.skipIf(!findBrowserExecutable())('Practice compares the live draft and prev
 
     const studyUrl = new URL('/study/strategy', server.url)
     studyUrl.search = 'gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=F-F-F-R2.5-F-C&board=AsKd7c'
-    await cdp.navigate(studyUrl.href)
+    await cdp.navigate(studyUrl.href, 15_000)
     await configureStudySolver(cdp, { 'flop-algorithm': 'fast', 'flop-cache': 'bypass', 'flop-wasm-iterations': '2' })
     await openStudyRangeSettings(cdp)
     await cdp.clickSelector(tst('study-saved-range-import') + ' > summary')
+    await cdp.clickSelector(`${tst('study-range-preset')}[data-strategy-id="preset:utg-rfi"]`)
+    await waitFor(`document.querySelector('[data-preview-hand="A5s"]').dataset.rangeWeight === '0.5'`)
     const importCard = `${tst('study-range-strategy')}[data-strategy-id="${strategy.id}"]`
     await checkThumbnail(importCard, 'AKs', editedPreview)
     expect(await cdp.eval(`document.querySelectorAll('${tst('study-range-strategy')} canvas').length`)).toBe(2)
@@ -1445,13 +1451,28 @@ test.skipIf(!findBrowserExecutable())('Practice compares the live draft and prev
     expect(await cdp.eval(`document.querySelector('[data-tst="study-range-settings-dialog"]').scrollWidth
       === document.querySelector('[data-tst="study-range-settings-dialog"]').clientWidth`)).toBe(true)
     await assertNoOverflow(cdp, 'Study saved-range import @390x844')
+
+    await cdp.setViewport(1440, 900)
+    await cdp.navigate(new URL('/practice/trainer', server.url).href, 15_000)
+    await cdp.clickSelector(tst('btn_trainer_settings'))
+    await cdp.clickSelector(tst('trainer-start-spot-preflop'))
+    await cdp.clickSelector(tst('trainer-saved-range-import') + ' > summary')
+    await cdp.clickSelector(`${tst('trainer-range-preset')}[data-strategy-id="preset:utg-rfi"]`)
+    await cdp.clickSelector(tst('trainer-range-apply'))
+    expect(await cdp.eval(control('trainer-hero-range-input') + '.value')).toContain('A5s:0.5')
+    await cdp.clickSelector(`${tst('trainer-range-strategy')}[data-strategy-id="${strategy.id}"]`)
+    await setControl('trainer-range-action', 'raise', 'change')
+    await setControl('trainer-range-side', 'opponent', 'change')
+    await cdp.clickSelector(tst('trainer-range-apply'))
+    expect(await cdp.eval(control('trainer-opponent-range-input') + '.value')).toBe(ipRange)
+    expect(await cdp.eval(control('trainer-hero-range-input') + '.value')).toContain('A5s:0.5')
     expect(cdp.exceptions).toEqual([])
   } finally {
     await browser?.closeBrowser()
     await server.stop(true)
     storage.close()
   }
-}, 65_000)
+}, 90_000)
 
 test.skipIf(!findBrowserExecutable())('Analyze Reports regression in Chromium', async () => {
   const storage = createDrizzleStorageContext({ workbenchDbPath: ':memory:', gtoDbPath: ':memory:', seedDefaults: true })

@@ -1390,14 +1390,14 @@ button.rw-matrix-cell:hover,
   line-height: 1.25;
 }
 
-.rw-study-import-cards {
+.rw-range-import-cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 7rem), 1fr));
   max-block-size: 15rem;
   overflow: auto;
 }
 
-.rw-study-import-cards .rw-range-library-card {
+.rw-range-import-cards .rw-range-library-card {
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto 1fr;
   justify-items: center;
@@ -1406,11 +1406,11 @@ button.rw-matrix-cell:hover,
   text-align: center;
 }
 
-.rw-study-import-cards .rw-range-library-thumbnail {
+.rw-range-import-cards .rw-range-library-thumbnail {
   width: 3.25rem;
 }
 
-.rw-study-import-cards .rw-range-library-card[aria-pressed='true'] {
+.rw-range-import-cards .rw-range-library-card[aria-pressed='true'] {
   box-shadow: inset 0 0 0 1px var(--palette-primary-main);
 }
 

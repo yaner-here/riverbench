@@ -525,9 +525,7 @@ export function PracticeTrainerView(handle: Handle<{
     updateSimulationTable(table, hand, session)
   }
 
-  const customRangeOverrides = () => settings.startSpot === 'custom'
-    ? { heroRange: settings.customHeroRange, villainRange: settings.customVillainRange }
-    : {}
+  const customRangeOverrides = () => ({ heroRange: settings.customHeroRange, villainRange: settings.customVillainRange })
 
   const preferredPreflopHands = (fixed?: [string, string]) => [
     ...(fixed ? [fixed.join('')] : []),

@@ -94,7 +94,7 @@ function TrainerStrategyMatrix(handle: Handle<{
         <p class="text-[11px] leading-relaxed text-text-secondary">
           {text('按手型汇总。', 'Grouped by hand class. ')}{spot.handCoverage ? text('灰格无可配对组合。', 'Gray cells have no compatible combos. ') : text('灰格暂无策略。', 'Gray cells have no strategy. ')}
           {hasUnsampled ? text('斜纹格有输入组合，但求解抽样未覆盖。', 'Striped cells have input combos outside the solver sample. ') : null}
-          {coverage ? <span> {text('浏览器近似', 'Browser approximation')} · {spot.actorPos} {coverage.heroSolved}/{coverage.heroInput} · {spot.villainPos} {coverage.villainSolved}/{coverage.villainInput} {text('个组合。', 'combos.')}</span> : null}
+          {coverage ? <span> {text('浏览器两人近似', 'Heads-up browser approximation')} · {spot.actorPos} {coverage.heroSolved}/{coverage.heroInput} · {spot.villainPos} {coverage.villainSolved}/{coverage.villainInput} {text('个组合。', 'combos.')}</span> : null}
         </p>
       </div>
     )
@@ -251,14 +251,30 @@ export function TrainerInspector(handle: Handle<TrainerInspectorProps>) {
             <div class="flex flex-col gap-2.5 text-[12px]">
               {settings.showHeroRange || settings.showVillainRange ? (
                 <div class="rw-surface-2 p-3 flex flex-col gap-2">
-                  <div class="flex justify-between">
-                    <span class="text-text-secondary">{text('玩家范围组合', 'Hero range combos')}</span>
-                    <strong>{activeSpot ? `${Math.round(activeSpot.heroRangeCount)} ${text('个组合', 'combos')}` : '—'}</strong>
-                  </div>
-                  <div class="flex justify-between">
-                    <span class="text-text-secondary">{text('对手范围组合', 'Opponent range combos')}</span>
-                    <strong>{activeSpot ? `${Math.round(activeSpot.villainRangeCount)} ${text('个组合', 'combos')}` : '—'}</strong>
-                  </div>
+                  {activeSpot?.rangeCoverage ? (
+                    <>
+                      <div class="text-text-secondary">{text('已求解 / 可配对的输入组合', 'Solved / compatible input combos')}</div>
+                      <div class="flex justify-between" data-tst="trainer-hero-range-coverage">
+                        <span>{text('玩家', 'Hero')}</span>
+                        <strong>{activeSpot.rangeCoverage.heroSolved} / {activeSpot.rangeCoverage.heroInput}</strong>
+                      </div>
+                      <div class="flex justify-between" data-tst="trainer-opponent-range-coverage">
+                        <span>{text('对手', 'Opponent')}</span>
+                        <strong>{activeSpot.rangeCoverage.villainSolved} / {activeSpot.rangeCoverage.villainInput}</strong>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div class="flex justify-between">
+                        <span class="text-text-secondary">{text('玩家范围组合', 'Hero range combos')}</span>
+                        <strong>{activeSpot ? `${Math.round(activeSpot.heroRangeCount)} ${text('个组合', 'combos')}` : '—'}</strong>
+                      </div>
+                      <div class="flex justify-between">
+                        <span class="text-text-secondary">{text('对手范围组合', 'Opponent range combos')}</span>
+                        <strong>{activeSpot ? `${Math.round(activeSpot.villainRangeCount)} ${text('个组合', 'combos')}` : '—'}</strong>
+                      </div>
+                    </>
+                  )}
                 </div>
               ) : null}
 

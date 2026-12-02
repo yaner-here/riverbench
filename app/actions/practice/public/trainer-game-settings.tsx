@@ -1,6 +1,7 @@
 import { on } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
-import { PREFLOP_ACTION_OPTIONS, SEAT_POSITIONS, type GtoGameModeItem, type TrainerSettings } from './practice-types.ts'
+import { RangeStrategyImport } from '../../../ui/public/range-strategy-import.tsx'
+import { PREFLOP_ACTION_OPTIONS, SEAT_POSITIONS, trainerSimulationStyle, type GtoGameModeItem, type TrainerSettings } from './practice-types.ts'
 import { practiceCopy } from './practice-copy.ts'
 
 type TrainerGameSettingsProps = {
@@ -15,6 +16,7 @@ export function TrainerGameSettings(handle: Handle<TrainerGameSettingsProps>) {
     const copy = practiceCopy(handle)
     const { text } = copy
     const { settings, gameModes, onUpdate, onGameModeChange } = handle.props
+    const boardSize = settings.street === 'river' ? 5 : settings.street === 'turn' ? 4 : 3
 
     return (
       <div class="flex flex-col gap-4 text-[13px]">
@@ -70,6 +72,7 @@ export function TrainerGameSettings(handle: Handle<TrainerGameSettingsProps>) {
                 key={val}
                 type="button"
                 class="rw-toggle-btn"
+                data-tst={`trainer-start-spot-${val}`}
                 aria-pressed={settings.startSpot === val}
                 mix={on('click', () => onUpdate({ startSpot: val }))}
               >
@@ -205,11 +208,17 @@ export function TrainerGameSettings(handle: Handle<TrainerGameSettingsProps>) {
                 mix={on('input', (e) => onUpdate({ customStackBb: Number(e.currentTarget.value) || 85 }))}
               />
             </label>
+          </div>
+        ) : null}
+
+        {trainerSimulationStyle(settings) === null ? (
+          <div class="rounded-lg border border-white/15 bg-paper-elevation3 p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label class="flex flex-col gap-1 text-[12px]">
               <span class="text-text-secondary">{text('玩家范围', 'Hero range')}</span>
               <input
                 type="text"
                 value={settings.customHeroRange}
+                data-tst="trainer-hero-range-input"
                 placeholder={text('留空时按行动线和位置估算', 'Leave blank to estimate from position and action history')}
                 class="rounded border border-white/15 bg-paper-elevation1 px-2.5 py-1.5"
                 mix={on('input', (e) => onUpdate({ customHeroRange: e.currentTarget.value }))}
@@ -220,11 +229,19 @@ export function TrainerGameSettings(handle: Handle<TrainerGameSettingsProps>) {
               <input
                 type="text"
                 value={settings.customVillainRange}
+                data-tst="trainer-opponent-range-input"
                 placeholder={text('留空时按行动线和位置估算', 'Leave blank to estimate from position and action history')}
                 class="rounded border border-white/15 bg-paper-elevation1 px-2.5 py-1.5"
                 mix={on('input', (e) => onUpdate({ customVillainRange: e.currentTarget.value }))}
               />
             </label>
+            <div class="min-w-0 sm:col-span-2">
+              <RangeStrategyImport testIdPrefix="trainer" board={settings.startSpot === 'preflop' ? '' : settings.specificBoard.slice(0, boardSize).join('')}
+                targets={['hero', 'opponent']}
+                targetLabel={(target) => target === 'hero' ? text('玩家范围', 'Hero range') : text('对手范围', 'Opponent range')}
+                onImport={(target, range) => onUpdate(target === 'hero' ? { customHeroRange: range } : { customVillainRange: range })}
+              />
+            </div>
           </div>
         ) : null}
       </div>

@@ -808,18 +808,16 @@ export function getTrainerInputRanges(params: {
   heroRange?: string
   villainRange?: string
 }): { heroRange: string; villainRange: string } {
-  const isPreflop = (params.board?.length ?? 0) < 6
+  const board = cards(params.board ?? '')
+  const isPreflop = board.length < 3
   const preflop = isPreflop ? undefined : analyzePreflopActions(
     params.preflopActions, inferPlayersCountFromGametype(params.gametype), Number(params.depth), params.gametype,
   )
   const rangeForSeat = (position: string, override?: string) => {
     const raw = override?.trim()
     if (raw) {
-      try {
-        if (parseRange(raw).length) return raw
-      } catch {
-        // Existing drills with invalid range syntax fall back to the inferred range.
-      }
+      if (!parseRange(raw, board).length) throw new Error(`${position} 范围没有权重大于零且未被公共牌阻挡的组合。`)
+      return raw
     }
     return preflop?.readyForFlop && !preflop.invalidAction && preflop.activePositions.includes(position)
       ? derivePreflopRangeForSeat(preflop, position)
@@ -948,6 +946,9 @@ export async function resolveTrainerSpotSolution(params: {
 }): Promise<{ spot: SpotSolutionPayload; sourceMode: 'precomputed' | 'browser-cfr' }> {
   if (/^PLO[45]/i.test(params.gametype)) throw new Error('训练器目前支持两张底牌的德州扑克。')
   const boardNorm = (params.board ?? '').replace(/\s+/g, '')
+  const heroOverride = params.heroRange?.trim() ?? ''
+  const villainOverride = params.villainRange?.trim() ?? ''
+  const hasExplicitRanges = Boolean(heroOverride || villainOverride)
   const baseKey = [
     params.gametype,
     params.depth,
@@ -966,8 +967,8 @@ export async function resolveTrainerSpotSolution(params: {
     params.isFacingBet ? 1 : 0,
     params.facingBetBb ?? 0,
     params.committedBb ?? 0,
-    params.heroRange ?? '',
-    params.villainRange ?? '',
+    heroOverride,
+    villainOverride,
     params.difficulty ?? 'standard',
   ].join('|')
   const preferredHeroHands = boardNorm ? [] : [...new Set((params.preferredHeroHands ?? []).flatMap((raw) => {
@@ -992,8 +993,8 @@ export async function resolveTrainerSpotSolution(params: {
     return { spot: cached, sourceMode: cached.solvedInBrowser ? 'browser-cfr' : 'precomputed' }
   }
 
-  // 1. Try precomputed GTO DB via GET /solutions/spot-solution/
-  const res = await apiGetSpotSolution({
+  // A library policy is keyed by the public node and cannot account for edited ranges.
+  const res = hasExplicitRanges ? null : await apiGetSpotSolution({
     gametype: params.gametype,
     depth: params.depth,
     preflopActions: params.preflopActions,
@@ -1027,7 +1028,9 @@ export async function resolveTrainerSpotSolution(params: {
   const actorSide = preflop && actorPos !== params.actorPos
     ? inferRelPos(actorPos as SeatPos, villainPos as SeatPos)
     : params.heroRelPos
-  const { heroRange, villainRange } = getTrainerInputRanges({ ...params, board: boardNorm, actorPos, villainPos })
+  const { heroRange, villainRange } = getTrainerInputRanges({
+    ...params, board: boardNorm, actorPos, villainPos, heroRange: heroOverride, villainRange: villainOverride,
+  })
   const [oopRange, ipRange] = actorSide === 'OOP' ? [heroRange, villainRange] : [villainRange, heroRange]
   let facingAmt = params.isFacingBet ? Math.max(0, Number(params.facingBetBb ?? 0)) : 0
   if (preflop) {
@@ -1051,6 +1054,7 @@ export async function resolveTrainerSpotSolution(params: {
     villainPos,
     facingBetBb: facingAmt,
     customActions: preflop?.actions,
+    sampleRangeByWeight: hasExplicitRanges,
     preferredHeroHands,
     sizeUnit: preflop ? 'bb' as const : undefined,
   }

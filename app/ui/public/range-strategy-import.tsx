@@ -1,13 +1,14 @@
 import { on, type Handle } from 'remix/component'
-import { cards, parseRange } from '../../../data/public/poker.js'
-import { strategyRangeActions, strategyRangeText, type RangeStrategyAction, type RangeStrategyRecord } from '../../../data/public/range-strategies.ts'
-import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
-import { listRangeStrategies } from '../../../ui/public/range-strategies-api.ts'
-import { RangeStrategyCard, watchRangeStrategyPalette } from '../../../ui/public/range-strategy-card.tsx'
-import { routes } from '../../../routes.ts'
-import { normalizeStudyCustomBoard } from './study-url.ts'
+import { cards, parseRange } from '../../data/public/poker.js'
+import { RANGE_STRATEGY_PRESETS } from '../../data/public/range-strategy-presets.ts'
+import { strategyRangeActions, strategyRangeText, type RangeStrategyAction, type RangeStrategyRecord } from '../../data/public/range-strategies.ts'
+import { routes } from '../../routes.ts'
+import { getUiLocale } from './locale-scope.tsx'
+import { listRangeStrategies } from './range-strategies-api.ts'
+import { RangeStrategyCard, watchRangeStrategyPalette } from './range-strategy-card.tsx'
 
 type ImportStatus = 'board' | 'blocked' | 'imported'
+type ImportStrategy = Pick<RangeStrategyRecord, 'id' | 'name' | 'depth' | 'grid'> & { preset?: boolean }
 
 const actionLabels: Record<RangeStrategyAction, readonly [string, string]> = {
   continue: ['非弃牌范围', 'Non-fold range'],
@@ -18,12 +19,14 @@ const actionLabels: Record<RangeStrategyAction, readonly [string, string]> = {
 
 const selectClass = 'h-8 w-full min-w-0 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary'
 
-export function StudySavedRangeImport(handle: Handle<{
+export function RangeStrategyImport(handle: Handle<{
+  testIdPrefix: 'study' | 'trainer'
   board: string
   targets: readonly string[]
   preferredTarget?: string
+  targetLabel?: (target: string) => string
   onImport: (target: string, range: string) => void
-  onPreview: (selection?: { label: string; range: string }) => void
+  onPreview?: (selection?: { label: string; range: string }) => void
 }>) {
   let strategies: RangeStrategyRecord[] = []
   let loadState: 'idle' | 'loading' | 'ready' | 'error' = 'idle'
@@ -35,12 +38,15 @@ export function StudySavedRangeImport(handle: Handle<{
   let importedTarget = ''
   let expanded = false
   const readPalette = watchRangeStrategyPalette(handle)
+  const presets = (): ImportStrategy[] => RANGE_STRATEGY_PRESETS.map(({ id, name, depth, grid }) => ({
+    id: `preset:${id}`, name: name[getUiLocale(handle)], depth, grid, preset: true,
+  }))
 
   const publishPreview = () => {
-    const strategy = strategies.find(({ id }) => id === selectedId)
+    const strategy = [...presets(), ...strategies].find(({ id }) => id === selectedId)
     const range = strategy ? strategyRangeText(strategy.grid, selectedAction) : ''
     const action = actionLabels[selectedAction][getUiLocale(handle) === 'zh' ? 0 : 1]
-    handle.props.onPreview(strategy && range ? { label: `${strategy.name} · ${action}`, range } : undefined)
+    handle.props.onPreview?.(strategy && range ? { label: `${strategy.name} · ${action}`, range } : undefined)
   }
 
   const loadStrategies = async () => {
@@ -51,7 +57,7 @@ export function StudySavedRangeImport(handle: Handle<{
       const { results } = await listRangeStrategies(handle.signal)
       if (handle.signal.aborted) return
       strategies = results
-      const selected = results.find(({ id }) => id === selectedId)
+      const selected = [...presets(), ...results].find(({ id }) => id === selectedId)
       if (!selected) selectedId = ''
       if (!selected || !strategyRangeActions(selected.grid).includes(selectedAction)) selectedAction = 'continue'
       loadState = 'ready'
@@ -63,23 +69,17 @@ export function StudySavedRangeImport(handle: Handle<{
     void handle.update()
   }
 
-  const applyStrategy = (strategy: RangeStrategyRecord, selectedTarget: string) => {
+  const applyStrategy = (strategy: ImportStrategy, selectedTarget: string) => {
     const range = strategyRangeText(strategy.grid, selectedAction)
-    const rawBoard = handle.props.board
-    const board = rawBoard.trim() ? normalizeStudyCustomBoard(rawBoard) : ''
-    if (board === undefined) {
-      status = 'board'
-    } else {
-      try {
-        if (!range || !parseRange(range, cards(board)).length) status = 'blocked'
-        else {
-          status = 'imported'
-          importedTarget = selectedTarget
-          handle.props.onImport(selectedTarget, range)
-        }
-      } catch {
-        status = 'board'
+    try {
+      if (!range || !parseRange(range, cards(handle.props.board)).length) status = 'blocked'
+      else {
+        status = 'imported'
+        importedTarget = selectedTarget
+        handle.props.onImport(selectedTarget, range)
       }
+    } catch {
+      status = 'board'
     }
     void handle.update()
   }
@@ -88,9 +88,10 @@ export function StudySavedRangeImport(handle: Handle<{
     const zh = getUiLocale(handle) === 'zh'
     const text = (cn: string, en: string) => zh ? cn : en
     const palette = readPalette()
-    const selected = strategies.find(({ id }) => id === selectedId)
+    const systemPresets = presets()
+    const selected = [...systemPresets, ...strategies].find(({ id }) => id === selectedId)
     const actions = selected ? strategyRangeActions(selected.grid) : []
-    const { targets, preferredTarget } = handle.props
+    const { targets, preferredTarget, testIdPrefix, targetLabel = (seat: string) => seat } = handle.props
     if (preferredTarget !== lastPreferredTarget) {
       lastPreferredTarget = preferredTarget
       if (target !== preferredTarget) status = undefined
@@ -100,23 +101,47 @@ export function StudySavedRangeImport(handle: Handle<{
     const statusText = {
       board: text('请先输入有效的公共牌。', 'Enter a valid board first.'),
       blocked: text('当前行动没有未被公共牌阻断的组合。', 'No combos for this action remain on the current board.'),
-      imported: text(`已导入 ${importedTarget} 范围。`, `Imported the ${importedTarget} range.`),
+      imported: text(`已应用至${targetLabel(importedTarget)}。`, `Applied to ${targetLabel(importedTarget)}.`),
     }
+    const renderCards = (items: readonly ImportStrategy[], label: string) => (
+      <div class="min-w-0">
+        <span class="text-text-secondary">{label}</span>
+        <div class="rw-range-library-cards rw-range-import-cards" role="group" aria-label={label}>
+          {items.map(({ id, name, depth, grid, preset }) => (
+            <RangeStrategyCard key={id} name={name} depth={depth} grid={grid} palette={palette}
+              testId={`${testIdPrefix}-range-${preset ? 'preset' : 'strategy'}`} strategyId={id} selected={selectedId === id}
+              onLoad={() => {
+                if (selectedId === id) return
+                selectedId = id
+                selectedAction = 'continue'
+                status = undefined
+                publishPreview()
+                void handle.update()
+              }}
+            />
+          ))}
+        </div>
+      </div>
+    )
 
     return (
       <details
         class="min-w-0 rounded-md border border-white/10 bg-paper-elevation2"
-        data-tst="study-saved-range-import"
+        data-tst={`${testIdPrefix}-saved-range-import`}
         mix={on('toggle', ({ currentTarget }) => {
           expanded = currentTarget.open
-          if (expanded) void loadStrategies()
-          else handle.props.onPreview()
+          if (expanded) {
+            publishPreview()
+            void loadStrategies()
+          } else handle.props.onPreview?.()
+          void handle.update()
         })}
       >
         <summary class="cursor-pointer p-2 text-text-primary">
-          {text('导入我的策略', 'Import a saved strategy')}
+          {text('从范围库导入', 'Import from range library')}
         </summary>
-        <div class="grid min-w-0 gap-2 px-2 pb-2">
+        {expanded && <div class="grid min-w-0 gap-2 px-2 pb-2">
+          {renderCards(systemPresets, text('系统预设 · 六人桌现金局', 'System presets · 6-max cash'))}
           {loadState === 'error' ? (
             <div class="grid gap-2" role="status">
               <span>{text('未能加载策略库。', 'Could not load saved strategies.')}</span>
@@ -130,31 +155,14 @@ export function StudySavedRangeImport(handle: Handle<{
             <a class="text-primary-main underline" href={routes.practice.section.href({ section: 'range' })}>
               {text('到范围构建器保存策略', 'Save a strategy in the Range Builder')}
             </a>
-          ) : (
+          ) : renderCards(strategies, text('我的策略', 'My strategies'))}
+          {selected ? (
             <>
-              <div class="min-w-0">
-                <span id="study-range-strategy-label" class="text-text-secondary">{text('策略', 'Strategy')}</span>
-                <div class="rw-range-library-cards rw-study-import-cards" role="group" aria-labelledby="study-range-strategy-label">
-                  {strategies.map(({ id, name, depth, grid }) => (
-                    <RangeStrategyCard key={id} name={name} depth={depth} grid={grid} palette={palette}
-                      testId="study-range-strategy" strategyId={id} selected={selectedId === id}
-                      onLoad={() => {
-                        if (selectedId === id) return
-                        selectedId = id
-                        selectedAction = 'continue'
-                        status = undefined
-                        publishPreview()
-                        void handle.update()
-                      }}
-                    />
-                  ))}
-                </div>
-              </div>
               <label class="flex min-w-0 flex-col gap-1">
                 <span class="text-text-secondary">{text('按行动频率加权', 'Weight by action frequency')}</span>
                 <select
                   class={selectClass}
-                  data-tst="study-range-action"
+                  data-tst={`${testIdPrefix}-range-action`}
                   value={actions.length ? selectedAction : ''}
                   disabled={!actions.length}
                   mix={on('change', ({ currentTarget }) => {
@@ -168,14 +176,14 @@ export function StudySavedRangeImport(handle: Handle<{
                 >
                   {actions.length ? actions.map((action) =>
                     <option key={action} value={action}>{text(...actionLabels[action])}</option>
-                  ) : <option value="">{selected ? text('策略没有可导入的行动', 'No importable actions') : '—'}</option>}
+                  ) : <option value="">{text('策略没有可导入的行动', 'No importable actions')}</option>}
                 </select>
               </label>
               <label class="flex min-w-0 flex-col gap-1">
                 <span class="text-text-secondary">{text('应用到', 'Apply to')}</span>
                 <select
                   class={selectClass}
-                  data-tst="study-range-side"
+                  data-tst={`${testIdPrefix}-range-side`}
                   value={selectedTarget}
                   disabled={!selectedTarget}
                   mix={on('change', ({ currentTarget }) => {
@@ -184,28 +192,28 @@ export function StudySavedRangeImport(handle: Handle<{
                     void handle.update()
                   })}
                 >
-                  {targets.map((seat) => <option key={seat} value={seat}>{seat}</option>)}
+                  {targets.map((seat) => <option key={seat} value={seat}>{targetLabel(seat)}</option>)}
                 </select>
               </label>
               <button
                 type="button"
                 class="rw-btn rw-btn-sm rw-btn-outline justify-self-start"
-                data-tst="study-range-apply"
-                disabled={!selectedTarget || !selected || !actions.includes(selectedAction)}
+                data-tst={`${testIdPrefix}-range-apply`}
+                disabled={!selectedTarget || !actions.includes(selectedAction)}
                 mix={on('click', () => {
-                  if (selected && selectedTarget) applyStrategy(selected, selectedTarget)
+                  if (selectedTarget) applyStrategy(selected, selectedTarget)
                 })}
               >
                 {text('应用范围', 'Apply range')}
               </button>
             </>
-          )}
+          ) : null}
           {status ? (
-            <span role="status" data-tst="study-range-import-status" class={status === 'imported' ? 'text-primary-main' : 'text-error-light'}>
+            <span role="status" data-tst={`${testIdPrefix}-range-import-status`} class={status === 'imported' ? 'text-primary-main' : 'text-error-light'}>
               {statusText[status]}
             </span>
           ) : null}
-        </div>
+        </div>}
       </details>
     )
   }

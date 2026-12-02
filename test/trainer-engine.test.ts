@@ -61,6 +61,35 @@ test('the BB turn fallback gives the matrix the line-derived range independently
   }
 }, 15_000)
 
+test('explicit weighted ranges take precedence over a precomputed trainer policy for the same node', async () => {
+  const hit = Object.assign(async () => Response.json({ found: true, spot: { exactPrecomputed: true } }), {
+    preconnect: fetch.preconnect,
+  })
+  const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(hit)
+  try {
+    const request = {
+      gametype: 'Cash6mGeneral_6mNL50R50', depth: '100', preflopActions: 'F-F-F-R2.5-F-C',
+      board: 'As7s2d', potBb: 5.5, stackBb: 97.5, potType: 'SRP',
+      actorPos: 'BB', villainPos: 'BTN', heroRelPos: 'OOP', difficulty: 'simple',
+    } as const
+    expect((await resolveTrainerSpotSolution(request)).sourceMode).toBe('precomputed')
+
+    const heroRange = 'AsAd:0.5,KhKc:0.75'
+    const villainRange = 'QhQd:0.5'
+    const { spot, sourceMode } = await resolveTrainerSpotSolution({ ...request, heroRange, villainRange })
+    expect(sourceMode).toBe('browser-cfr')
+    expect(spot.heroInputRange).toBe(heroRange)
+    expect(spot.rangeCoverage).toEqual({ heroInput: 1, heroSolved: 1, villainInput: 1, villainSolved: 1 })
+    expect(spot.combos.map(({ combo }) => combo)).toEqual(['KhKc'])
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    await expect(resolveTrainerSpotSolution({ ...request, heroRange: 'AsAd', villainRange }))
+      .rejects.toThrow('没有权重大于零且未被公共牌阻挡的组合')
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+  } finally {
+    fetchSpy.mockRestore()
+  }
+}, 15_000)
+
 test('trainer adds only chips not already committed on blinds, reraises and calls', () => {
   const table = { street: 'preflop', gametype: 'Cash6mGeneral_6mNL50R50', depth: '100' } as const
   const line = 'F-F-F-R2.5-F'
