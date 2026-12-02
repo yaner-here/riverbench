@@ -57,7 +57,7 @@ export function PloStudyView(
     const progression = simulateHandProgression(node)
     const ranges = Object.fromEntries(progression.currentActivePositions.map((seat) => [seat, draft.ranges[seat] ?? '']))
     const settings = solverSettings[node.street]
-    const method = studyLiveMethod(settings, { street: node.street, canSample: true, canSolveHeadsUp: false })
+    const method = studyLiveMethod(settings, { canSample: true, canSolveHeadsUp: false })
     const solveUnavailable = settings.cache === 'only' ? study.solveStatus.offlineOnly
       : !progression.actorPos ? study.solveStatus.noDecision
       : method.kind === 'unavailable' ? study.solveStatus[method.reason] : undefined

@@ -65,7 +65,7 @@ export async function solveStudyPloSpot(
   }
   const { solveStatus } = studyCopy(locale)
   if (cachePolicy === 'only') return { status: edited ? solveStatus.offlineOnly : solveStatus.cacheMiss }
-  const method = studyLiveMethod(settings, { street: meta.street, canSample: true, canSolveHeadsUp: false })
+  const method = studyLiveMethod(settings, { canSample: true, canSolveHeadsUp: false })
   if (method.kind === 'unavailable') return { status: solveStatus[method.reason] }
   if (method.kind === 'heads-up') return { status: solveStatus.headsUpSolverOnly }
   const fullTree = method.algorithm

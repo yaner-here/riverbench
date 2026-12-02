@@ -97,7 +97,7 @@ test('all three NL25 30 BB UTG update rules affect the real WASM policy', () => 
 }, 45_000)
 
 test('explicit solver choices keep their solver family for every table', () => {
-  const headsUp = { street: 'flop', canSample: true, canSolveHeadsUp: true } as const
+  const headsUp = { canSample: true, canSolveHeadsUp: true }
   const sampledOnly = { ...headsUp, canSolveHeadsUp: false }
   for (const algorithm of ['fast', 'cfr_plus', 'dcfr']) {
     const { flop } = parseStudySolverSettings({ flop: { algorithm } })
@@ -105,28 +105,24 @@ test('explicit solver choices keep their solver family for every table', () => {
     expect(studyLiveMethod(flop, sampledOnly)).toEqual({ kind: 'unavailable', reason: 'headsUpSolverOnly' })
   }
   const { flop } = parseStudySolverSettings({ flop: { algorithm: 'full-dcfr', allowAutoMccfr: false } })
-  expect(studyLiveMethod(flop, { ...headsUp, preferHeadsUp: true })).toEqual({ kind: 'sampled', algorithm: 'dcfr' })
+  expect(studyLiveMethod(flop, headsUp)).toEqual({ kind: 'sampled', algorithm: 'dcfr' })
   expect(studyLiveMethod(flop, sampledOnly)).toEqual({ kind: 'sampled', algorithm: 'dcfr' })
   expect(studyLiveMethod(flop, { ...headsUp, canSample: false })).toEqual({ kind: 'unavailable', reason: 'missingLine' })
 })
 
-test('automatic MCCFR is opt-out on each street and selects the available live method', () => {
+test('legacy automatic settings map to concrete algorithms and preserve solve budgets', () => {
   const settings = parseStudySolverSettings({
-    preflop: { algorithm: 'auto', allowAutoMccfr: false },
+    preflop: { algorithm: 'auto', cache: 'bypass', allowAutoMccfr: false, wasmBudget: { iterations: 512 } },
     flop: { algorithm: 'auto', cache: 'only' },
-    turn: { algorithm: 'auto', allowAutoMccfr: false },
+    turn: { algorithm: 'auto', allowAutoMccfr: false, wasmBudget: { nashConvTarget: 0.002 } },
   })
-  expect(settings.flop).toMatchObject({ cache: 'only', allowAutoMccfr: true })
-  const saved = parseStudySolverSettings(JSON.parse(JSON.stringify(settings)))
-  expect(saved).toEqual(settings)
-  const headsUp = { street: 'flop', canSample: true, canSolveHeadsUp: true } as const
-  expect(studyLiveMethod(settings.flop, headsUp)).toEqual({ kind: 'sampled', algorithm: 'vanilla' })
-  expect(studyLiveMethod(settings.flop, { ...headsUp, preferHeadsUp: true })).toEqual({ kind: 'heads-up' })
-  expect(studyLiveMethod(settings.turn, { ...headsUp, street: 'turn' })).toEqual({ kind: 'heads-up' })
-  for (const street of ['preflop', 'turn'] as const) {
-    expect(studyLiveMethod(settings[street], { street, canSample: true, canSolveHeadsUp: false }))
-      .toEqual({ kind: 'unavailable', reason: 'autoMccfrUnavailable' })
-  }
+  expect(settings).toEqual({
+    preflop: { algorithm: 'full-cfr-plus', cache: 'only', wasmBudget: { iterations: 512 } },
+    flop: { algorithm: 'full-vanilla', cache: 'only', wasmBudget: { iterations: undefined } },
+    turn: { algorithm: 'fast', cache: 'prefer', wasmBudget: { iterations: undefined, nashConvTarget: 0.002 } },
+    river: { algorithm: 'full-vanilla', cache: 'prefer', wasmBudget: { iterations: undefined } },
+  })
+  expect(parseStudySolverSettings(JSON.parse(JSON.stringify(settings)))).toEqual(settings)
 })
 
 test('the tracked river rejects an oversized explicit raise and accepts an explicit shove', () => {

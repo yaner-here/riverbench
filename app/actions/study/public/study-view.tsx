@@ -106,7 +106,7 @@ import { NL25_LIMP_PROFILE, NL25_SB_COMPLETE_PROFILE } from '../../../data/publi
 import { solveStudyFullTree } from './study-full-tree.ts'
 import { solveStudyPloSpot } from './study-plo-solver.ts'
 import {
-  fullTreeAlgorithm, studyLiveMethod, parseStudySolverSettings, postflopBrowserMethod, postflopNashConvTarget, postflopRangesFitCompact,
+  fullTreeAlgorithm, studyLiveMethod, parseStudySolverSettings, postflopBrowserMethod, postflopNashConvTarget,
   STUDY_SOLVER_SETTINGS_KEY, type StudySolverSettings, type StudyStreet,
 } from './study-solver-settings.ts'
 
@@ -133,10 +133,8 @@ function holdemStudyMethod(
 ) {
   const replayable = progression.preflop.readyForFlop
   return studyLiveMethod(settings, {
-    street,
     canSample: street === 'preflop' || replayable,
     canSolveHeadsUp: street !== 'preflop' && (progression.currentActivePositions.length === 2 || (!custom && !replayable)),
-    preferHeadsUp: custom,
   })
 }
 
@@ -543,14 +541,15 @@ export const StudyPage = clientEntry(
         ...('node' in input ? input.node : input.previousRequest),
       }
       const street = boardStreet(parseBoardCards(req.board).length)
+      if (street === 'preflop') return loadSpotSolution()
       const rangeSettings = solverSettings[street]
-      if (fullTreeAlgorithm(rangeSettings.algorithm)) {
-        if (req.board === board || street === 'preflop') return loadSpotSolution()
+      const method = postflopBrowserMethod(rangeSettings.algorithm)
+      if (!method) {
+        if (req.board === board) return loadSpotSolution()
         statusMessage = studyCopy(locale()).solveStatus.missingLine
         void handle.update()
         return Promise.resolve()
       }
-      if (street === 'preflop') return loadSpotSolution()
       const spotMeta = {
         gametype,
         depth,
@@ -575,10 +574,6 @@ export const StudyPage = clientEntry(
       const estimateRanges = activeTab === 'custom' ? !useCustomRanges : meta?.estimateRanges
       const automaticRanges = Boolean(progression && estimateRanges)
       const headsUp = (previousRequest?.numOpponents ?? numOpponents ?? 1) === 1
-      const autoCompact = previousRequest ? previousRequest.precisionMode === 'exact'
-        : headsUp && !automaticRanges && !progression?.isMultiwayPreflop &&
-          postflopRangesFitCompact(street, { ...req, canRaise: postflop?.canRaise })
-      const method = postflopBrowserMethod(rangeSettings.algorithm, autoCompact)
       const tooManyOpponents = !headsUp
       const cacheOnly = rangeSettings.cache === 'only'
       const request: BrowserSolveRequest = { ...(previousRequest ?? {
@@ -657,10 +652,6 @@ export const StudyPage = clientEntry(
           iterationBudget: rangeSettings.wasmBudget.iterations,
           nashConvTarget: postflopNashConvTarget(rangeSettings.wasmBudget),
         }
-        if (preflop && rangeSettings.algorithm === 'auto' && headsUp && !progression?.isMultiwayPreflop &&
-          postflopRangesFitCompact(street, conditioned)) {
-          Object.assign(conditioned, postflopBrowserMethod('auto', true))
-        }
         const res = await runBrowserCfrSolve(conditioned, onProgress, { signal })
         return {
           ...normalizeBrowserSolve(res, spotMeta), browserSolveRequest: conditioned,
@@ -722,8 +713,7 @@ export const StudyPage = clientEntry(
       const boardCards = parseBoardCards(board)
       const street = boardStreet(boardCards.length)
       const settings = solverSettings[street]
-      const { cache: cachePolicy, algorithm, allowAutoMccfr, wasmBudget } = settings
-      const autoMccfrDisabled = algorithm === 'auto' && !allowAutoMccfr
+      const { cache: cachePolicy, algorithm, wasmBudget } = settings
       const handProg = simulateHandProgression({
         gametype,
         depth: depthNum,
@@ -766,7 +756,6 @@ export const StudyPage = clientEntry(
       const multiwayPostflop = boardCards.length >= 3 && handProg.isMultiwayPreflop
       const liveMultiwayHoldem = variant === 'nlholdem' && handProg.street !== 'preflop' &&
         handProg.currentActivePositions.length > 2
-      const trackedPostflop = activeTab !== 'custom' && handProg.preflop.readyForFlop && street !== 'preflop'
       const method = holdemStudyMethod(handProg, settings, street, activeTab === 'custom')
       const fullTree = method.kind === 'sampled' ? method.algorithm : undefined
       const callOrFoldOnly = handProg.preflop.readyForFlop && handProg.street !== 'preflop' &&
@@ -837,7 +826,7 @@ export const StudyPage = clientEntry(
         : ''
       const nashConvKey = method.kind === 'heads-up' ? postflopNashConvTarget(wasmBudget) ?? '' : ''
       const cacheKey = cachePolicy === 'prefer'
-        ? `cpp17|${gametype}|${depth}|${preflopActions}|${flopActions}|${turnActions}|${riverActions}|${historySpot}|${board}|${locksKey}|${algorithm}|${autoMccfrDisabled}|${wasmBudget.iterations ?? ''}|${nashConvKey}`
+        ? `cpp17|${gametype}|${depth}|${preflopActions}|${flopActions}|${turnActions}|${riverActions}|${historySpot}|${board}|${locksKey}|${algorithm}|${wasmBudget.iterations ?? ''}|${nashConvKey}`
         : undefined
       const location = { gametype, depth, board, preflopActions, flopActions, turnActions, riverActions, historySpot }
       const createCurrentNodePreview = () => createStudySpotPreview(location, handProg)
@@ -954,21 +943,19 @@ export const StudyPage = clientEntry(
         await solveFullTreeNode(fullTree)
         return
       }
-      if ((cachePolicy === 'bypass' && !fullTree) ||
-        (cachePolicy === 'prefer' && trackedPostflop && method.kind === 'heads-up' && !autoMccfrDisabled)) {
+      if (cachePolicy === 'bypass') {
         await solvePostflopNode()
         return
       }
       loadingSpot = true
       const { solveStatus } = studyCopy(locale())
-      statusMessage = cachePolicy === 'bypass' ? solveStatus.preparing : solveStatus.querying
+      statusMessage = solveStatus.querying
       void handle.update()
 
       try {
         const query = location
         const q = spotSolutionSearchParams(query)
-        if (fullTree || autoMccfrDisabled || method.kind === 'unavailable') q.set('cache_policy', 'only')
-        else if (cachePolicy !== 'prefer') q.set('cache_policy', cachePolicy)
+        q.set('cache_policy', 'only')
         const res = await fetch(`${routes.workbenchApi.spotSolution.href()}?${q.toString()}`, {
           signal: handle.signal,
         })
@@ -1892,7 +1879,7 @@ export const StudyPage = clientEntry(
       const isPlo = progression === undefined
       const liveMethod = (settings: StudySolverSettings[StudyStreet]) => progression
         ? holdemStudyMethod(progression, settings, street, activeTab === 'custom')
-        : studyLiveMethod(settings, { street, canSample: true, canSolveHeadsUp: false })
+        : studyLiveMethod(settings, { canSample: true, canSolveHeadsUp: false })
       return <StudySolverSettingsDialog settings={solverSettings} currentStreet={street}
         canSetNashConv={(id, settings) => !isPlo && id !== 'preflop' &&
           (id === street ? liveMethod(settings).kind === 'heads-up' : !fullTreeAlgorithm(settings.algorithm))}
@@ -1900,10 +1887,8 @@ export const StudyPage = clientEntry(
         onApply={(settings: StudySolverSettings) => {
           const previous = solverSettings[street]
           const next = settings[street]
-          const previousMethod = liveMethod(previous)
           const nextMethod = liveMethod(next)
-          const methodChanged = previous.algorithm !== next.algorithm || previous.cache !== next.cache ||
-            (next.cache !== 'only' && previousMethod.kind !== nextMethod.kind)
+          const methodChanged = previous.algorithm !== next.algorithm || previous.cache !== next.cache
           const locked = isPlo ? ploLocks.length > 0 : customDraft.locks.length > 0 && spot.board === board
           const sampledLock = locked && Boolean((isPlo ? ploSpot : spot)?.fullTreeEvidence?.sampledStudy)
           const nashConvChanged = nextMethod.kind === 'heads-up' &&

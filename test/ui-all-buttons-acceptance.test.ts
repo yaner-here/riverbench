@@ -2176,7 +2176,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
         expect(await browser.eval(`(() => {
           const inputs = [...document.querySelectorAll('${dialog} [name="${street}-algorithm"]')];
           return { values: inputs.map(input => input.value), groups: new Set(inputs.map(input => input.closest('fieldset'))).size };
-        })()`)).toEqual({ values: ['auto', 'fast', 'cfr_plus', 'dcfr', 'full-vanilla', 'full-cfr-plus', 'full-dcfr'], groups: 1 })
+        })()`)).toEqual({ values: ['full-vanilla', 'fast', 'cfr_plus', 'dcfr', 'full-cfr-plus', 'full-dcfr'], groups: 1 })
       }
     }
     try {
@@ -2201,9 +2201,13 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       expect(await browser.eval(`document.querySelector('${dialog} [name="preflop-algorithm"]:checked').value`)).toBe('full-cfr-plus')
       expect(await browser.eval(`[...document.querySelectorAll('#study-solver-panel-preflop [name="preflop-algorithm"]')]
         .filter(input => input.closest('label').getClientRects().length).map(input => input.value)`))
-        .toEqual(['auto', 'full-vanilla', 'full-cfr-plus', 'full-dcfr'])
+        .toEqual(['full-cfr-plus', 'full-vanilla', 'full-dcfr'])
       await browser.clickSelector('#study-solver-tab-flop')
       await expectPostflopOptions()
+      expect(await browser.eval(`document.querySelectorAll('${dialog} [name$="-allow-auto-mccfr"]').length`)).toBe(0)
+      for (const street of ['flop', 'turn', 'river']) {
+        expect(await browser.eval(`document.querySelector('${dialog} [name="${street}-algorithm"]:checked').value`)).toBe('full-vanilla')
+      }
       const layout = await browser.eval<{ singleColumn: boolean; gapAbove: number; gapBelow: number }>(`(() => {
         const panel = document.querySelector('#study-solver-panel-flop');
         const budget = panel.querySelector('.rw-solver-budget');
@@ -2279,7 +2283,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     } finally {
       await browser.eval(`localStorage.removeItem('riverbench.study-solver-settings.v1')`)
     }
-  }, 45_000)
+  }, 90_000)
 
   test('Study uses a four-seat model for 72o and reports a budget error without inventing a heads-up strategy', async () => {
     const browser = cdp
@@ -2496,14 +2500,14 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     }
   }, 120_000)
 
-  test('Study automatic mode carries the four-seat turn through the sampled river', async () => {
+  test('Study sampled Vanilla CFR carries the four-seat turn through the sampled river', async () => {
     const browser = cdp
     if (!browser) return
     try {
       const q = 'gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-C-C-R2.5-C-F-C-C' +
         '&board=5sKs6c7d&flop_actions=B33-C-C-C&history_spot=0'
       await browser.navigate(`${ctx.baseUrl}/study/strategy?${q}`)
-      await configureStudySolver(browser, { 'turn-algorithm': 'auto', 'turn-cache': 'bypass', 'turn-wasm-iterations': '1' })
+      await configureStudySolver(browser, { 'turn-algorithm': 'full-vanilla', 'turn-cache': 'bypass', 'turn-wasm-iterations': '1' })
       const summary = () => browser.eval<string>(`document.querySelector('[data-tst="study-solve-status"]')?.textContent ?? ''`)
       const deadline = Date.now() + 45_000
       let label = await summary()
@@ -2520,7 +2524,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     }
   }, 60_000)
 
-  test('Study stores automatic MCCFR per street and switches the live solver on the same heads-up node', async () => {
+  test('Study migrates saved solver settings and switches explicit algorithms on the same heads-up node', async () => {
     const browser = cdp
     if (!browser) return
     const key = 'riverbench.study-solver-settings.v1'
@@ -2531,8 +2535,8 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await browser.clickSelector(open)
       await browser.clickSelector('#study-solver-tab-flop')
     }
-    const toggle = (street: string) => `[data-tst="study-${street}-allow-auto-mccfr"]`
-    const checked = (street: string) => browser.eval<boolean>(`document.querySelector('${toggle(street)}').checked`)
+    const choose = (street: string, algorithm: string) => browser.clickSelector(`[data-tst="study-${street}-algorithm-${algorithm}"]`)
+    const checked = (street: string) => browser.eval<string>(`document.querySelector('[name="${street}-algorithm"]:checked').value`)
     const status = `document.querySelector('[data-tst="study-solve-status"]')?.textContent ?? ''`
     const fullTree = `Boolean(document.querySelector('[data-tst="study-full-tree-source"]'))`
     const singleStreet = `Boolean(document.querySelector('[data-tst="study-browser-solve-source"]'))`
@@ -2564,38 +2568,37 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       expect(sampledPlans).toBeGreaterThan(0)
 
       await openFlop()
-      expect(await checked('flop')).toBe(true)
-      expect(await browser.eval(`document.querySelector('${toggle('preflop')}').disabled`)).toBe(true)
+      expect(await checked('flop')).toBe('full-vanilla')
       expect(await browser.eval(`document.getElementById('study-flop-wasm-nash-conv-target').disabled`)).toBe(true)
       await browser.clickSelector('#study-solver-tab-turn')
-      await browser.clickSelector(toggle('turn'))
+      await choose('turn', 'fast')
       await browser.clickSelector(apply)
       expect(await plans()).toBe(sampledPlans)
       expect(await browser.eval(fullTree)).toBe(true)
 
       await openFlop()
-      expect(await checked('flop')).toBe(true)
-      expect(await checked('turn')).toBe(false)
-      await browser.clickSelector(toggle('flop'))
+      expect(await checked('flop')).toBe('full-vanilla')
+      expect(await checked('turn')).toBe('fast')
+      await choose('flop', 'fast')
       expect(await browser.eval(`document.getElementById('study-flop-wasm-nash-conv-target').disabled`)).toBe(false)
       await browser.clickSelector(cancel)
       await openFlop()
-      expect(await checked('flop')).toBe(true)
+      expect(await checked('flop')).toBe('full-vanilla')
 
-      await browser.clickSelector(toggle('flop'))
+      await choose('flop', 'fast')
       await browser.clickSelector(apply)
       await waitFor(`${singleStreet} && !${fullTree}`)
       expect(await plans()).toBe(sampledPlans)
       expect(await browser.eval(node)).toEqual(original)
 
       await openFlop()
-      await browser.clickSelector(toggle('flop'))
+      await choose('flop', 'full-vanilla')
       await browser.clickSelector(apply)
       await waitFor(fullTree)
       expect(await plans()).toBe(sampledPlans)
 
       await openFlop()
-      await browser.clickSelector(toggle('flop'))
+      await choose('flop', 'fast')
       await browser.clickSelector(apply)
       await waitFor(singleStreet)
       await browser.navigate(path)
@@ -2603,7 +2606,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       expect(await plans()).toBe(0)
       const saved = await browser.eval(`JSON.parse(localStorage.getItem('${key}'))`)
       expect(saved).toMatchObject({
-        flop: { allowAutoMccfr: false }, turn: { allowAutoMccfr: false }, river: { allowAutoMccfr: true },
+        flop: { algorithm: 'fast' }, turn: { algorithm: 'fast' }, river: { algorithm: 'full-vanilla' },
       })
 
       await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL50R50&depth=100${line}`)
@@ -2623,7 +2626,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     const browser = cdp
     if (!browser) return
     const key = 'riverbench.study-solver-settings.v1'
-    const disabled = '已关闭自动采样 MCCFR'
+    const headsUpOnly = '所选算法仅支持双人德州翻后'
     const hook = await browser.send<{ identifier: string }>('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
       window.studyWorkerSolves = [];
       const post = Worker.prototype.postMessage;
@@ -2632,7 +2635,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
         return post.call(this, message, ...options);
       }
     })()` })
-    const waitForDisabled = async (scope: string, message = disabled) => {
+    const waitForDisabled = async (scope: string, message = headsUpOnly) => {
       const status = `[...document.querySelectorAll('${scope}')].map(node => node.textContent).join(' ')`
       const deadline = Date.now() + 5000
       while (!(await browser.eval<string>(status)).includes(message) && Date.now() < deadline) await sleep(50)
@@ -2644,11 +2647,9 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     try {
       await browser.navigate(`${ctx.baseUrl}/practice/play`)
       await browser.eval(`localStorage.setItem('${key}', JSON.stringify({
-        preflop: { algorithm: 'auto', cache: 'bypass', allowAutoMccfr: false },
-        turn: { algorithm: 'auto', cache: 'bypass', allowAutoMccfr: false }
+        preflop: { cache: 'only' },
+        turn: { algorithm: 'fast', cache: 'bypass' }
       }))`)
-      await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&board=&history_spot=0`)
-      await waitForDisabled('[data-tst="study-solve-status"]')
       const line = 'gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-C-C-R2.5-C-F-C-C' +
         '&board=5sKs6c7d&flop_actions=B33-C-C-C&history_spot=0'
       await browser.navigate(`${ctx.baseUrl}/study/strategy?${line}`)
@@ -2656,7 +2657,6 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       expect(await browser.eval(`new URLSearchParams(location.search).get('board')`)).toBe('5sKs6c7d')
       expect(await browser.eval(`Boolean(document.querySelector('[data-tst^="matrix-action-frequency-"]'))`)).toBe(false)
       await configureStudySolver(browser, { 'turn-algorithm': 'dcfr' })
-      const headsUpOnly = '所选算法仅支持双人德州翻后'
       await waitForDisabled('[data-tst="study-solve-status"]', headsUpOnly)
 
       await browser.navigate(`${ctx.baseUrl}/solutions/plo?variant=plo4`)
@@ -2664,8 +2664,6 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await waitForDisabled('[role="status"]', headsUpOnly)
       expect(await browser.eval(`document.querySelector('[data-tst="plo-preset-turn-ak74-ip"]').getAttribute('aria-pressed')`)).toBe('true')
       expect(await browser.eval(`Boolean(document.querySelector('[data-tst="plo-study-result"]'))`)).toBe(false)
-      await configureStudySolver(browser, { 'turn-algorithm': 'auto' })
-      await waitForDisabled('[role="status"]')
     } finally {
       await browser.eval(`localStorage.removeItem('${key}')`)
       await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: hook.identifier })
@@ -3520,7 +3518,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       expect(await browser.eval(`document.getElementById('study-custom-settings-reason').textContent`)).toContain('缓存')
       await browser.clickSelector('[data-tst="study-custom-ranges-toggle"]')
       expect(await browser.eval(`document.querySelector('[data-tst="study-custom-oop-range"]').disabled`)).toBe(false)
-      await configureStudySolver(browser, { 'flop-algorithm': 'auto', 'flop-cache': 'prefer' })
+      await configureStudySolver(browser, { 'flop-algorithm': 'full-vanilla', 'flop-cache': 'prefer' })
       expect(await browser.eval(`Boolean(document.querySelector('details${custom} > summary'))`)).toBe(true)
     } finally {
       await browser.eval(`localStorage.removeItem('riverbench.study-solver-settings.v1')`)
@@ -3784,7 +3782,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await browser.navigate(`${ctx.baseUrl}/practice/play`)
       await browser.eval(`localStorage.setItem('${settingsKey}', JSON.stringify({
         preflop: { algorithm: 'full-cfr-plus', cache: 'prefer', wasmBudget: { iterations: 1 } },
-        flop: { algorithm: 'auto', cache: 'prefer', allowAutoMccfr: false, wasmBudget: { iterations: 1 } }
+        flop: { algorithm: 'fast', cache: 'prefer', wasmBudget: { iterations: 1 } }
       }))`)
       const root = `${ctx.baseUrl}/study/strategy?gametype=${gametype}&depth=30`
       await browser.navigate(`${root}&preflop_actions=&board=&history_spot=0`)
@@ -3859,7 +3857,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await browser.navigate(`${ctx.baseUrl}/practice/play`)
       await browser.eval(`localStorage.setItem('${settingsKey}', JSON.stringify({
         preflop: { algorithm: 'full-cfr-plus', cache: 'only', wasmBudget: { iterations: 1 } },
-        flop: { algorithm: 'auto', cache: 'prefer', allowAutoMccfr: false, wasmBudget: { iterations: 1 } },
+        flop: { algorithm: 'fast', cache: 'prefer', wasmBudget: { iterations: 1 } },
       }))`)
       for (const { variant, street, actor, other, holdings, restriction } of [
         { variant: 'plo4', street: 'preflop', actor: 'UTG', other: 'HJ', holdings: ['AcAdJhTh:0.75', 'QsQd9h8c:0.5'], restriction: '缓存' },

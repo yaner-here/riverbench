@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { estimateStudyPreflopRanges, projectStudyPostflopRanges } from '../app/actions/study/public/study-postflop-ranges.ts'
-import { parseStudySolverSettings, postflopBrowserMethod, postflopRangesFitCompact } from '../app/actions/study/public/study-solver-settings.ts'
+import { parseStudySolverSettings, postflopBrowserMethod } from '../app/actions/study/public/study-solver-settings.ts'
 import { solveCustomSpotInBrowser, type BrowserSolveRequest, type BrowserSolveResult } from '../app/data/public/browser-cfr.ts'
 import type { GtoSpotPayload, SpotAction } from '../app/data/public/gto-library-types.ts'
 import { NL25_LIMP_PROFILE, NL25_SB_COMPLETE_PROFILE } from '../app/data/public/nl25-game-modes.ts'
@@ -203,17 +203,11 @@ test('compact reports real combination coverage and preserves sub-micro input we
   expect(result.actionLikelihoods?.AsAh).toBeDefined()
 })
 
-test('automatic heads-up uses Compact DCFR and quick or unsupported automatic spots use single-street CFR+', () => {
-  const settings = parseStudySolverSettings({})
-  expect(settings.preflop.algorithm).toBe('full-cfr-plus')
-  expect(postflopBrowserMethod(settings.turn.algorithm, true)).toEqual({ precisionMode: 'exact', compactAlgorithm: 'dcfr' })
-  expect(postflopBrowserMethod(settings.turn.algorithm, false)).toEqual({ precisionMode: 'fast' })
-  expect(postflopBrowserMethod('fast', true)).toEqual({ precisionMode: 'fast' })
-  expect(postflopRangesFitCompact('flop', { board: 'Ts7h3s', oopRange: 'AsAh', ipRange: 'KsKh,KdKc' })).toBe(true)
-  expect(postflopRangesFitCompact('flop', { board: 'Ts7h3s', oopRange: 'AA', ipRange: 'KK' })).toBe(false)
-  expect(postflopRangesFitCompact('turn', request)).toBe(true)
-  const wide = { ...request, ...derivePostflopRangesFromPreflop(progression.preflop, 'BTN', 'BB') }
-  expect(postflopRangesFitCompact('turn', wide)).toBe(false)
+test('the browser method uses exactly the selected heads-up algorithm', () => {
+  expect(postflopBrowserMethod('cfr_plus')).toEqual({ precisionMode: 'exact', compactAlgorithm: 'cfr_plus' })
+  expect(postflopBrowserMethod('dcfr')).toEqual({ precisionMode: 'exact', compactAlgorithm: 'dcfr' })
+  expect(postflopBrowserMethod('fast')).toEqual({ precisionMode: 'fast' })
+  expect(postflopBrowserMethod('full-vanilla')).toBeUndefined()
 })
 
 test('saved Compact Vanilla selections use DCFR and keep their per-street cache setting', () => {

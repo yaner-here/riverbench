@@ -4,9 +4,16 @@ import { DEFAULT_NASH_CONV_TARGET_BB, MAX_WASM_SOLVE_ITERATIONS } from '../../..
 import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
 import { studyCopy } from './study-copy.ts'
 import {
-  parseStudySolverSettings, STUDY_STREETS,
+  DEFAULT_STUDY_ALGORITHMS, parseStudySolverSettings, STUDY_STREETS,
   type StudySolverSettings, type StudyStreet,
 } from './study-solver-settings.ts'
+
+function solverAlgorithmOptions(street: StudyStreet, copy: ReturnType<typeof studyCopy>) {
+  const options = street === 'preflop' ? copy.sampledAlgorithms : { ...copy.postflop, ...copy.sampledAlgorithms }
+  const first = DEFAULT_STUDY_ALGORITHMS[street]
+  const { [first]: label, ...rest } = options
+  return { [first]: label, ...rest }
+}
 
 function solverOptionCards(name: string, legend: string, options: Record<string, string>, selected: string) {
   return (
@@ -51,13 +58,11 @@ export function StudySolverSettingsDialog(handle: Handle<{
       for (const street of STUDY_STREETS) {
         const selected = (name: string) => [...form.querySelectorAll<HTMLInputElement>(`input[name="${street}-${name}"]`)]
           .find(checked)?.value
-        const auto = form.elements.namedItem(`${street}-allow-auto-mccfr`) as HTMLInputElement
         const off = form.elements.namedItem(`${street}-wasm-nash-conv-off`) as HTMLInputElement
         const target = form.elements.namedItem(`${street}-wasm-nash-conv-target`) as HTMLInputElement
         const row = parseStudySolverSettings({ [street]: {
-          algorithm: selected('algorithm'), cache: selected('cache'), allowAutoMccfr: checked(auto),
+          algorithm: selected('algorithm'), cache: selected('cache'),
         } })[street]
-        auto.disabled = row.algorithm !== 'auto'
         off.disabled = row.cache === 'only' || !canSetNashConv(street, row)
         target.disabled = off.disabled || checked(off)
       }
@@ -90,11 +95,9 @@ export function StudySolverSettingsDialog(handle: Handle<{
             }
             const data = new FormData(form)
             const raw = Object.fromEntries(STUDY_STREETS.map((street) => {
-              const auto = form.elements.namedItem(`${street}-allow-auto-mccfr`) as HTMLInputElement
               const off = form.elements.namedItem(`${street}-wasm-nash-conv-off`) as HTMLInputElement
               return [street, {
                 algorithm: data.get(`${street}-algorithm`), cache: data.get(`${street}-cache`),
-                allowAutoMccfr: auto.checked,
                 wasmBudget: {
                   iterations: data.get(`${street}-wasm-iterations`),
                   nashConvTarget: off.disabled ? settings[street].wasmBudget.nashConvTarget
@@ -131,20 +134,10 @@ export function StudySolverSettingsDialog(handle: Handle<{
               hidden={activeStreet !== street}>
               <div class="grid min-w-0 gap-3 text-[12px]">
                 {solverOptionCards(`${street}-algorithm`, copy.algorithm,
-                  street === 'preflop' ? { auto: copy.postflop.auto, ...copy.sampledAlgorithms }
-                    : { ...copy.postflop, ...copy.sampledAlgorithms }, settings[street].algorithm)}
-                <div class="grid gap-1 text-text-secondary">
-                  <label class="flex items-center gap-1.5 text-text-primary">
-                    <input type="checkbox" name={`${street}-allow-auto-mccfr`}
-                      data-tst={`study-${street}-allow-auto-mccfr`} defaultChecked={settings[street].allowAutoMccfr}
-                      disabled={settings[street].algorithm !== 'auto'}
-                      aria-describedby={`study-${street}-auto-mccfr-help`} />
-                    {copy.allowAutoMccfr}
-                  </label>
-                  <p id={`study-${street}-auto-mccfr-help`}>{copy.autoMccfrHelp}</p>
-                  <p>{copy.explicitSolverHelp}</p>
-                  <p id={`study-${street}-sampled-nash-conv-help`}>{copy.postflopSampledNashConvHelp}</p>
-                </div>
+                  solverAlgorithmOptions(street, copy), settings[street].algorithm)}
+                {street !== 'preflop' ? (
+                  <p id={`study-${street}-sampled-nash-conv-help`} class="text-text-secondary">{copy.postflopSampledNashConvHelp}</p>
+                ) : null}
                 {solverOptionCards(`${street}-cache`, copy.cache, copy.cacheModes, settings[street].cache)}
               </div>
               {solverBudget(street, settings[street].wasmBudget, copy,
