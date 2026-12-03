@@ -1,7 +1,7 @@
 import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
 import type { LocaleCode } from '../../../../ui/public/i18n/i18n.ts'
-import { CardMini, parseCardCode } from '../../../../ui/public/icons.tsx'
+import { parseCardCode } from '../../../../ui/public/icons.tsx'
 import type { PokerTableSeat } from '../../../../ui/public/poker/poker-table.tsx'
 import {
   BIG_BLIND, sparringOptions, type SparringAction, type SparringEvent, type SparringHand,
@@ -20,22 +20,23 @@ const SIX_SEAT_COORDS = [
 
 export function simulationSeats(hand: SparringHand, locale: LocaleCode): PokerTableSeat[] {
   const zh = locale === 'zh'
-  return hand.seats.map((seat, index) => ({
-    pos: seat.pos,
-    remainingBb: seat.stack / BIG_BLIND,
-    committedBb: hand.result ? 0 : seat.streetChips / BIG_BLIND,
-    isDealer: hand.button === index,
-    isHero: index === 0,
-    isFolded: seat.folded,
-    coords: hand.seats.length === 6 ? SIX_SEAT_COORDS[index] : undefined,
-    details: index === 0 || (hand.result?.showdown && !seat.folded) ? (
-      <span class="relative z-[1] inline-flex gap-1" data-tst={index === 0 ? 'simulation-hero-cards' : 'simulation-revealed-cards'}>
-        {seat.hole.map((code) => <CardMini key={code} {...parseCardCode(code)} />)}
-      </span>
-    ) : !hand.result && !seat.folded ? (
-      <span class="text-text-secondary">{seat.stack ? (zh ? '底牌隐藏' : 'Cards hidden') : (zh ? '全下' : 'All-in')}</span>
-    ) : null,
-  }))
+  return hand.seats.map((seat, index) => {
+    const isHero = index === 0
+    const revealCards = isHero || (hand.result?.showdown && !seat.folded)
+    const waiting = !revealCards && !hand.result && !seat.folded
+    return {
+      pos: seat.pos,
+      remainingBb: seat.stack / BIG_BLIND,
+      committedBb: hand.result ? 0 : seat.streetChips / BIG_BLIND,
+      isDealer: hand.button === index,
+      isHero,
+      isFolded: seat.folded,
+      coords: hand.seats.length === 6 ? SIX_SEAT_COORDS[index] : undefined,
+      holeCards: revealCards ? seat.hole.map((code) => ({ code, ...parseCardCode(code) })) : undefined,
+      holeCardsTestId: isHero ? 'simulation-hero-cards' : 'simulation-revealed-cards',
+      statusText: waiting ? (seat.stack ? (zh ? '底牌隐藏' : 'Cards hidden') : (zh ? '全下' : 'All-in')) : undefined,
+    }
+  })
 }
 
 export function TrainerSimulationActions(handle: Handle<{

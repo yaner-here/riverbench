@@ -201,6 +201,28 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     field.dispatchEvent(new Event(${JSON.stringify(event)}, { bubbles: true }))
   })()`)
 
+  const readTableCards = (tableSelector = trainerPokerTable) => evaluate(`(async () => {
+    const table = document.querySelector(${JSON.stringify(tableSelector)});
+    const board = table.querySelector('[data-tst="table-board"]');
+    await Promise.allSettled(board.getAnimations({ subtree: true }).map(animation => animation.finished));
+    const tableBox = table.getBoundingClientRect();
+    const cards = [...table.querySelectorAll('.rw-card-tall, .rw-felt-hidden-card')];
+    return {
+      board: board.querySelectorAll('.rw-card-tall').length,
+      holeCards: table.querySelectorAll('.rw-felt-seat-cards .rw-card-tall').length,
+      hidden: table.querySelectorAll('.rw-felt-hidden-card').length,
+      flat: table.querySelectorAll('.rw-card-mini').length,
+      upright: cards.every(card => {
+        const { width, height } = card.getBoundingClientRect();
+        return width > 0 && Math.abs(height - width * 24 / 17) < 0.5;
+      }),
+      inside: cards.every(card => {
+        const box = card.getBoundingClientRect();
+        return box.left >= tableBox.left && box.right <= tableBox.right && box.top >= tableBox.top && box.bottom <= tableBox.bottom;
+      }),
+    };
+  })()`)
+
   const readTableChips = (tableSelector = trainerPokerTable) => evaluate(`(() => {
     const table = document.querySelector(${JSON.stringify(tableSelector)})
     const pot = table.querySelector('[data-tst="table-pot"]')
@@ -349,6 +371,14 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
       const mobile = await readTableChips()
       expect(mobile.chipConflicts).toEqual([])
       expect(Object.keys(mobile.chips).length).toBeGreaterThan(0)
+      const shove = '[data-tst="trainer-action-all-in"]'
+      await evaluateUntil(exists(shove), 'hero action on the six-seat table')
+      await evaluate('Math.random = () => 0.99999')
+      await click(shove)
+      await evaluateUntil(exists('[data-tst="simulation-revealed-cards"]'), 'six-seat river and showdown cards')
+      const showdown = await readTableCards()
+      expect(showdown).toMatchObject({ board: 5, flat: 0, upright: true, inside: true })
+      expect(showdown.holeCards).toBeGreaterThanOrEqual(4)
     } finally {
       await send('Emulation.clearDeviceMetricsOverride')
     }
@@ -398,7 +428,7 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     expect(await evaluate(exists('[data-tst="simulation-revealed-cards"]'))).toBe(false)
     await click('[data-tst="trainer-action-all-in"]')
     await evaluateUntil(exists('[data-tst="simulation-revealed-cards"]'), 'showdown and bot cards')
-    expect(await evaluate('document.querySelectorAll(".rw-felt-board .rw-card-mini").length')).toBe(5)
+    expect(await readTableCards()).toMatchObject({ board: 5, holeCards: 4, flat: 0, upright: true, inside: true })
     expect(await evaluate(`document.querySelector('${simulationResult}').textContent`)).toContain('80 BB')
     expect(await evaluate(exists('[data-tst="trainer-action-C"]'))).toBe(false)
     expect(await evaluate('location.pathname')).toBe('/practice/trainer')
@@ -509,8 +539,10 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
 
       await open({ ...flopLink, fh_trainer_tables: '2' })
       await evaluateUntil(exists(table(1) + ' ' + call), 'live wager on the second compact table')
-      const compact = await readTableChips('[data-tst="trainer-poker-table-1"]')
+      const secondTable = '[data-tst="trainer-poker-table-1"]'
+      const compact = await readTableChips(secondTable)
       expect(compact.chips).toEqual({ BB: 2.9 })
+      expect(await readTableCards(secondTable)).toEqual({ board: 3, holeCards: 2, hidden: 2, flat: 0, upright: true, inside: true })
       expect({ flop: flop.chipConflicts, called: fixedStreet.chipConflicts, compact: compact.chipConflicts })
         .toEqual({ flop: [], called: [], compact: [] })
     } finally {

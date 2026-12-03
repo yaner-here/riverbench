@@ -19,7 +19,9 @@ export interface PokerTableSeat {
   isFolded?: boolean
   isDealer?: boolean
   coords?: { x: number; y: number }
-  details?: RemixNode
+  holeCards?: readonly (PokerTableCard | null)[]
+  holeCardsTestId?: string
+  statusText?: string
 }
 
 export interface PokerTableProps {
@@ -29,7 +31,6 @@ export interface PokerTableProps {
   activeSeatPos?: string
   transitionKey?: string
   height?: number
-  boardCardStyle?: 'mini' | 'tall'
   showChipStacks?: boolean
   emptyBoard?: RemixNode
   potSuffix?: string
@@ -340,7 +341,7 @@ export function PokerTable(handle: Handle<PokerTableProps>) {
     const zh = getUiLocale(handle) === 'zh'
     const {
       potBb, boardCards, seats, activeSeatPos, transitionKey, height,
-      boardCardStyle = 'mini', showChipStacks = false, emptyBoard = zh ? '翻前决策' : 'Preflop decision', potSuffix,
+      showChipStacks = false, emptyBoard = zh ? '翻前决策' : 'Preflop decision', potSuffix,
       label = zh ? '牌桌' : 'Poker table', testId,
     } = handle.props
     const ringInsets = getFeltRingInsets(seats.length)
@@ -370,9 +371,9 @@ export function PokerTable(handle: Handle<PokerTableProps>) {
     const collectedBb = Number(Math.max(0, totalBb - liveBb).toFixed(2))
     const chipAnchors = new Map<string, ChipAnchor>()
     if (showChipStacks && liveBb > 0) {
-      seats.forEach(({ pos, details }, index) => {
+      seats.forEach(({ pos, holeCards, statusText }, index) => {
         if (seatAmounts[index]! > 0) chipAnchors.set(pos, seatChipAnchor(
-          seatCoords[index]!, boxW, nominalBoxH, boardCards.length, Boolean(details),
+          seatCoords[index]!, boxW, nominalBoxH, boardCards.length, Boolean(holeCards?.length || statusText),
         ))
       })
       handle.queueTask((signal) => {
@@ -492,12 +493,12 @@ export function PokerTable(handle: Handle<PokerTableProps>) {
             <span class="rw-pot-chip" aria-hidden="true" />
             <span>POT {totalBb} BB{potSuffix ? ` · ${potSuffix}` : null}</span>
           </div>
-          <div class="rw-felt-board" data-tst="table-board" data-card-style={boardCardStyle}
+          <div class="rw-felt-board" data-tst="table-board"
             style={{ '--felt-board-card-count': String(boardCards.length) }}>
             {boardCards.length > 0 ? (
               boardCards.map(({ code, rank, suit }) => (
                 <span key={code} class="rw-felt-board-card" data-board-card={code}>
-                  <CardMini rank={rank} suit={suit} tall={boardCardStyle === 'tall'} />
+                  <CardMini rank={rank} suit={suit} tall />
                 </span>
               ))
             ) : (
@@ -584,7 +585,15 @@ export function PokerTable(handle: Handle<PokerTableProps>) {
                   <span class="text-primary-main font-semibold">· {committedBb}</span>
                 ) : null}
               </div>
-              {seat.details}
+              {seat.holeCards?.length ? (
+                <span class="rw-felt-seat-cards" data-tst={seat.holeCardsTestId}>
+                  {seat.holeCards.map((card, index) => card ? (
+                    <CardMini key={card.code} rank={card.rank} suit={card.suit} tall />
+                  ) : (
+                    <span key={index} class="rw-felt-hidden-card" role="img" aria-label={zh ? '未公开底牌' : 'Hidden hole card'}>?</span>
+                  ))}
+                </span>
+              ) : seat.statusText ? <span class="text-text-secondary">{seat.statusText}</span> : null}
             </div>
           )
         })}

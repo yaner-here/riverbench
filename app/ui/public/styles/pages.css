@@ -892,24 +892,20 @@ button.rw-matrix-cell:hover,
 }
 
 .rw-felt-board {
-  --felt-board-card-width: 2rem;
+  --felt-card-width: clamp(1.625rem, 8cqi, 2.125rem);
   --felt-board-gap: 0.375rem;
   display: flex;
   align-items: center;
   justify-content: center;
   min-block-size: 26px;
   /* Reserve the final row for chip placement while a new slot opens. */
-  min-inline-size: calc(var(--felt-board-card-count) * (var(--felt-board-card-width) + var(--felt-board-gap)) - var(--felt-board-gap));
-}
-
-.rw-felt-board[data-card-style='tall'] {
-  --felt-board-card-width: clamp(1.625rem, 8cqi, 2.125rem);
+  min-inline-size: calc(var(--felt-board-card-count) * (var(--felt-card-width) + var(--felt-board-gap)) - var(--felt-board-gap));
 }
 
 .rw-felt-board-card {
   display: flex;
   flex: none;
-  inline-size: var(--felt-board-card-width);
+  inline-size: var(--felt-card-width);
   animation: var(--felt-board-deal-animation, rw-board-deal) 260ms ease-out;
 }
 
@@ -917,22 +913,40 @@ button.rw-matrix-cell:hover,
   margin-inline-start: var(--felt-board-gap);
 }
 
-.rw-felt-board :is(.rw-card-mini, .rw-card-tall) {
+.rw-poker-table :is(.rw-card-tall, .rw-felt-hidden-card) {
   flex: none;
-  inline-size: var(--felt-board-card-width);
-  font-size: 1.125em;
-}
-
-.rw-felt-board .rw-card-mini {
-  height: auto;
-  min-height: 1.5rem;
-  padding-block: 0.25em;
-}
-
-.rw-felt-board .rw-card-tall {
+  inline-size: var(--felt-card-width);
   block-size: auto;
   aspect-ratio: 17 / 24;
   line-height: 1.15;
+}
+
+.rw-felt-board .rw-card-tall {
+  font-size: 1.125em;
+}
+
+.rw-felt-seat-cards {
+  --felt-card-width: clamp(1.25rem, 4.5cqi, 1.5rem);
+  position: relative;
+  z-index: 1;
+  display: flex;
+  gap: 4px;
+  margin-block-start: 2px;
+}
+
+.rw-felt-seat-cards :is(.rw-card-tall, .rw-felt-hidden-card) {
+  padding: 2px 1px;
+  font-size: 0.8em;
+}
+
+.rw-felt-hidden-card {
+  display: grid;
+  place-items: center;
+  border: 1px solid rgb(255 255 255 / 15%);
+  border-radius: 5px;
+  background: var(--palette-paper-elevation4);
+  color: var(--palette-text-secondary);
+  font-weight: 700;
 }
 
 @media (prefers-reduced-motion: reduce) {

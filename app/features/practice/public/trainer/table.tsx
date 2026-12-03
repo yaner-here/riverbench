@@ -1,6 +1,6 @@
 import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
-import { CardMini, GradeBadgeIcon, parseCardCode } from '../../../../ui/public/icons.tsx'
+import { GradeBadgeIcon, parseCardCode } from '../../../../ui/public/icons.tsx'
 import { PokerTable } from '../../../../ui/public/poker/poker-table.tsx'
 import { GRADE_META } from '../hands/grades.ts'
 import type { TrainerSettings } from './settings/model.ts'
@@ -217,7 +217,7 @@ export function TrainerTables(handle: Handle<TrainerTablesProps>) {
               <PokerTable
                 testId={`trainer-poker-table-${tIdx}`}
                 label={text(`训练牌桌 ${tIdx + 1}`, `Training table ${tIdx + 1}`)}
-                height={tables.length > 1 ? 230 : 380}
+                height={tables.length > 1 ? 300 : 380}
                 showChipStacks={trainerLive}
                 potBb={potBb}
                 potSuffix={copy.street(hand?.street ?? tbl.street)}
@@ -225,7 +225,6 @@ export function TrainerTables(handle: Handle<TrainerTablesProps>) {
                   ? actor != null && isFocused ? hand.seats[actor].pos : undefined
                   : trainerLive && isFocused && tbl.phase === 'awaiting_action' ? tbl.heroPos : undefined}
                 boardCards={(hand?.board ?? (trainerLive ? tbl.boardCards : PREVIEW_BOARD)).map((code) => ({ code, ...parseCardCode(code) }))}
-                boardCardStyle={hand || tables.length > 1 ? 'mini' : 'tall'}
                 emptyBoard={hand ? copy.street('preflop') : text('翻前行动节点', 'Preflop decision')}
                 seats={hand ? simulationSeats(hand, copy.locale) : [
                   {
@@ -233,33 +232,17 @@ export function TrainerTables(handle: Handle<TrainerTablesProps>) {
                     remainingBb: tbl.heroStackBb,
                     committedBb: trainerLive ? tbl.streetCommitted[tbl.heroPos] : undefined,
                     isHero: true,
-                    details: trainerLive ? (
-                      <span class="relative z-[1] mt-1 inline-flex gap-1" data-tst={`hero-cards-${tIdx}`}>
-                        <CardMini {...parseCardCode(tbl.heroHole[0])} />
-                        <CardMini {...parseCardCode(tbl.heroHole[1])} />
-                      </span>
-                    ) : null,
+                    holeCards: trainerLive ? tbl.heroHole.map((code) => ({ code, ...parseCardCode(code) })) : undefined,
+                    holeCardsTestId: `hero-cards-${tIdx}`,
                   },
                   {
                     pos: tbl.villainPos,
                     remainingBb: tbl.villainStackBb,
                     committedBb: trainerLive ? tbl.streetCommitted[tbl.villainPos] : undefined,
                     isVillain: true,
-                    details: trainerLive ? (
-                      <span class="relative z-[1] mt-1 inline-flex gap-0.5">
-                        {tbl.villainRevealed ? (
-                          <>
-                            <CardMini {...parseCardCode(tbl.villainHole[0])} />
-                            <CardMini {...parseCardCode(tbl.villainHole[1])} />
-                          </>
-                        ) : (
-                          <>
-                            <span class="px-1.5 py-0.5 rounded bg-[#222] border border-white/15 text-[10px] text-text-secondary">?</span>
-                            <span class="px-1.5 py-0.5 rounded bg-[#222] border border-white/15 text-[10px] text-text-secondary">?</span>
-                          </>
-                        )}
-                      </span>
-                    ) : null,
+                    holeCards: !trainerLive ? undefined : tbl.villainRevealed
+                      ? tbl.villainHole.map((code) => ({ code, ...parseCardCode(code) }))
+                      : [null, null],
                   },
                 ]}
               />
