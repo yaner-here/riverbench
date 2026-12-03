@@ -290,7 +290,7 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
     expect(normalized.matrix.AA?.probs.B33).toBeCloseTo(1, 3)
   })
 
-  test('queries real 14MB GTO library via versionless solutions/game-modes endpoints and isolates saved spots CRUD', async () => {
+  test('queries the packaged GTO library via versionless solutions/game-modes endpoints and isolates saved spots CRUD', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'rw-study-v4-'))
     const wbPath = join(dir, 'wb.sqlite')
     const gtoPath = join(projectRoot, 'data/gto-library.sqlite')
@@ -315,7 +315,12 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
       expect(spotRes.found).toBe(true)
       expect(spotRes.precomputed).toBe(true)
       expect(spotRes.fallbackToClientSolver).toBe(false)
-      expect(spotRes.spot.solverSource).toBe('native_cfr')
+      expect(spotRes.spot.solverSource).toBe('baseline_fallback')
+      const opening = await (await app.fetch(new Request(
+        'http://127.0.0.1/solutions/spot-solution/?gametype=Cash6mGeneral_6mNL25R25&depth=30&history_spot=0',
+      ))).json()
+      expect(opening.spot.solverSource).toBe('sampled_mccfr')
+      expect(opening.spot.sampleEvidence).toBeDefined()
       const norm = normalizeSpotSolution(spotRes.spot)
       expect(Object.keys(norm.matrix)).toHaveLength(169)
 

@@ -688,10 +688,11 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
       localStorage.setItem('${key}', JSON.stringify({
         preflop: { cache: 'only' },
         river: { algorithm: 'cfr_plus', cache: 'bypass', wasmBudget: {
-          iterations: location.pathname === '/solutions/plo' ? 1 : 31, nashConvTarget: 100,
+          iterations: 31, nashConvTarget: 100,
         } },
       }))
     })()` })
+    let initialSettingsInstalled = true
     try {
       await send('Network.setCookie', { name: 'rw_locale', value: 'zh', url: origin })
       await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
@@ -709,7 +710,7 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
         window.fetch = (input, options) => {
           const url = new URL(typeof input === 'string' ? input : input.url ?? input, location.href)
           if (url.pathname === '/solutions/spot-solution/' && !url.searchParams.get('board')) {
-            return new Promise(resolve => { window.releaseStudyLookup = () => resolve(fetchReal(input, options)) })
+            return new Promise(resolve => { window.releaseStudyLookup = () => resolve(Response.json({ found: false })) })
           }
           return fetchReal(input, options)
         }
@@ -720,6 +721,12 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
       await evaluateUntil(`${state} === 'uncomputed'`, 'uncached preflop decision')
       expect(await evaluate(label)).toContain('未计算')
 
+      await send('Page.removeScriptToEvaluateOnNewDocument', { identifier })
+      initialSettingsInstalled = false
+      await evaluate(`localStorage.setItem('${key}', JSON.stringify({
+        preflop: { cache: 'only' },
+        river: { algorithm: 'full-cfr-plus', cache: 'bypass', wasmBudget: { iterations: 1 } },
+      }))`)
       await send('Network.setCookie', { name: 'rw_locale', value: 'en', url: origin })
       await send('Page.navigate', { url: origin + '/solutions/plo?variant=plo4' })
       const riverPreset = '[data-tst="plo-preset-river-ak742-ip"]'
@@ -727,11 +734,12 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
         performance.getEntriesByType('resource').some(entry => new URL(entry.name).pathname === '/solutions/spot-solution/')`,
         'PLO presets after hydration')
       await click(riverPreset)
-      await evaluateUntil(`${state} === 'estimated'`, 'PLO river NashConv estimate')
-      expect(await evaluate(label)).toMatch(/NashConv\s+(estimate ≈[\d.e+-]+ BB|No gain detected \(−[\d.e+-]+ BB\))/)
-      expect(await evaluate(`document.querySelectorAll('${badge}').length`)).toBe(1)
+      const details = '[data-tst="study-full-tree-evidence"]'
+      await evaluateUntil(exists(details), 'PLO river sampled solve')
+      expect(await evaluate(`document.querySelector('${details}').textContent`)).toContain('Sampled response gain')
+      expect(await evaluate(`document.querySelectorAll('${badge}').length`)).toBe(0)
     } finally {
-      await send('Page.removeScriptToEvaluateOnNewDocument', { identifier })
+      if (initialSettingsInstalled) await send('Page.removeScriptToEvaluateOnNewDocument', { identifier })
       await evaluate(`localStorage.removeItem('${key}')`)
       await send('Emulation.clearDeviceMetricsOverride')
       await send('Network.setCookie', { name: 'rw_locale', value: 'zh', url: origin })
@@ -778,7 +786,7 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
         window.fetch = (input, options) => {
           const url = new URL(typeof input === 'string' ? input : input.url ?? input, location.href)
           if (url.pathname === '/solutions/spot-solution/' && url.searchParams.get('board') === spot.board) {
-            return Promise.resolve(Response.json({ found: true, precomputed: true, spot }))
+            return Promise.resolve(Response.json({ found: true, precomputed: true, spot: { ...spot, modelId: url.searchParams.get('model_id') } }))
           }
           return fetchReal(input, options)
         }
