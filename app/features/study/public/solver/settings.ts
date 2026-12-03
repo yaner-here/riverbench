@@ -40,6 +40,7 @@ export function parseStudySolverSettings(raw: unknown): StudySolverSettings {
     const row = input[street]
     const { algorithm, cache, allowAutoMccfr, wasmBudget } = row && typeof row === 'object' ? row as Record<string, unknown> : {}
     const budget = wasmBudget && typeof wasmBudget === 'object' ? wasmBudget as Record<string, unknown> : {}
+    const maxSeatGainTarget = street === 'preflop' ? parseNashConvTarget(budget.maxSeatGainTarget) : undefined
     const nashConvTarget = budget.nashConvTarget === null ? null : parseNashConvTarget(budget.nashConvTarget)
     // An older setting could explicitly disallow live sampling while using Auto.
     const legacyWithoutSampling = algorithm === 'auto' && allowAutoMccfr === false
@@ -50,6 +51,7 @@ export function parseStudySolverSettings(raw: unknown): StudySolverSettings {
       cache: street === 'preflop' && legacyWithoutSampling ? 'only'
         : typeof cache === 'string' && Object.hasOwn(STUDY_CACHE_LABELS, cache) ? cache as CachePolicy : 'prefer',
       wasmBudget: {
+        ...(maxSeatGainTarget === undefined ? {} : { maxSeatGainTarget }),
         iterations: parseWasmIterationBudget(budget.iterations),
         ...(nashConvTarget === undefined ? {} : { nashConvTarget }),
       },

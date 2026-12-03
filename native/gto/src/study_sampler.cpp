@@ -55,6 +55,11 @@ struct Deal {
     std::array<RankBySeat, 4> ranks{};
     std::array<RankBySeat, 7> extra_showdowns{};
     unsigned extra_count = 0;
+    std::array<unsigned, 4> board_history{};
+};
+struct WeightedDeal {
+    Deal deal;
+    double weight;
 };
 
 int omaha_class(const Hole& hand, int count) {
@@ -183,24 +188,16 @@ public:
             auto& hand = dealt.hands[seat];
             for (int i = 0; i < hole; ++i) hand.cards[i] = draw_card();
             std::sort(hand.cards.begin(), hand.cards.begin() + hole);
-            for (int i = 0; i < hole; ++i) hand.suits |= suit_bit(hand.cards[i]);
+            for (int i = 0; i < hole; ++i) {
+                hand.suits |= suit_bit(hand.cards[i]);
+                hand.used |= Mask{1} << hand.cards[i];
+            }
         }
 
         const auto dealt_cards = used;
         Cards board = original_board;
         while (board.size() < 5) board.push_back(code(draw_card()));
-        const auto start = std::max(1, street(original_board.size()));
-        for (unsigned stage = unsigned(start); stage <= 3; ++stage) {
-            if (stage > final_strategy_street && stage != 3) continue;
-            const Cards prefix(board.begin(), board.begin() + stage + 2);
-            const auto board_mask = suit_bits(prefix);
-            for (const auto seat : alive) {
-                const auto& hand = dealt.hands[seat];
-                dealt.ranks[stage][seat] = variant == Variant::nlhe
-                    ? holdem_rank(board_mask | hand.suits)
-                    : rank(variant, prefix, card_names(hand));
-            }
-        }
+        rank_board(dealt, board, final_strategy_street);
         // In a preflop checkdown tree every action sees the same hole cards
         // and no player acts on the runout. Integrate several legal boards
         // before updating regret for size-sensitive calls and shoves.
@@ -216,7 +213,73 @@ public:
         return dealt;
     }
 
+    // Enumerate only when even the unblocked Cartesian product fits the budget.
+    // Each compatible private tuple has the same number of ordered runouts.
+    std::vector<WeightedDeal> enumerate(std::size_t limit, unsigned final_street) const {
+        if (!uniform.empty()) return {};
+        std::size_t count = 1;
+        for (auto seat : weighted) {
+            if (ranges[seat].size() > limit / count) return {};
+            count *= ranges[seat].size();
+        }
+        unsigned available = 52 - unsigned(original_board.size()) - hole * weighted.size();
+        for (auto k = original_board.size(); k < 5; ++k) {
+            if (available > limit / count) return {};
+            count *= available--;
+        }
+        std::vector<WeightedDeal> worlds;
+        Deal deal;
+        Cards board = original_board;
+        auto boards = [&](auto&& self, Mask used, double weight) -> void {
+            if (board.size() == 5) {
+                rank_board(deal, board, final_street);
+                worlds.push_back({deal, weight});
+                return;
+            }
+            for (int c = 0; c < 52; ++c) if (!(used & (Mask{1} << c))) {
+                board.push_back(code(c));
+                self(self, used | (Mask{1} << c), weight);
+                board.pop_back();
+            }
+        };
+        auto hands = [&](auto&& self, std::size_t i, Mask used, double weight) -> void {
+            if (i == weighted.size()) { boards(boards, used, weight); return; }
+            const auto seat = weighted[i];
+            double previous = 0;
+            for (const auto& hand : ranges[seat]) {
+                const double mass = (hand.cumulative - previous) / ranges[seat].back().cumulative;
+                previous = hand.cumulative;
+                if (mass <= 0 || (hand.used & used)) continue;
+                deal.hands[seat] = hand;
+                self(self, i + 1, used | hand.used, weight * mass);
+            }
+        };
+        hands(hands, 0, blocked, 1.);
+        double total = 0;
+        for (const auto& w : worlds) total += w.weight;
+        require(total > 0 && std::isfinite(total), "no compatible validation deals");
+        for (auto& w : worlds) w.weight /= total;
+        return worlds;
+    }
+
 private:
+    void rank_board(Deal& dealt, const Cards& board, unsigned final_strategy_street) const {
+        const auto start = std::max(1, street(original_board.size()));
+        for (unsigned stage = unsigned(start); stage <= 3; ++stage) {
+            if (stage + 2 > original_board.size())
+                dealt.board_history[stage] = dealt.board_history[stage - 1] * 53 + card(board[stage + 1]) + 1;
+            if (stage > final_strategy_street && stage != 3) continue;
+            const Cards prefix(board.begin(), board.begin() + stage + 2);
+            const auto board_mask = suit_bits(prefix);
+            for (const auto seat : alive) {
+                const auto& hand = dealt.hands[seat];
+                dealt.ranks[stage][seat] = variant == Variant::nlhe
+                    ? holdem_rank(board_mask | hand.suits)
+                    : rank(variant, prefix, card_names(hand));
+            }
+        }
+    }
+
     static std::size_t weighted_index(const std::vector<Holding>& range, Random& random) {
         const auto pick = random.next() * range.back().cumulative;
         return std::upper_bound(range.begin(), range.end(), pick,
@@ -255,6 +318,11 @@ struct Info {
     unsigned pending_index = 0;
 };
 
+struct TrainingState {
+    std::unordered_map<std::uint64_t, Info> infos;
+    std::deque<Weights> pending;
+};
+
 struct Node {
     unsigned actor = max_seats, street = 0, live_mask = 0, depth = 0;
     std::vector<Action> menu;
@@ -287,7 +355,7 @@ struct ResponseSearch {
 };
 
 struct Evaluation {
-    Policy frequency{}, values{};
+    Policy frequency{}, seed_frequency{}, values{};
     double equity = 0;
     std::size_t observations = 0;
     Cards example;
@@ -335,6 +403,72 @@ public:
     std::deque<Node> nodes;
     unsigned final_street = 0;
 
+    const TrainingState* peer = nullptr;
+
+    void swap_training(TrainingState& other) {
+        infos.swap(other.infos);
+        pending_regrets.swap(other.pending);
+    }
+
+    bool prepare_validation_tree() {
+        if (options.budget.max_work || (!start && !options.target_max_seat_gain)) return false;
+        const std::size_t cap = start ? 1024 : 64;
+        // Preflight without expanding or charging the trainer on unsupported trees.
+        ResponseSearch search(0);
+        std::vector<ResponseBoundNode> tree;
+        try {
+            if (!build_response_bound_tree(0, search, tree,
+                    std::min(cap, options.budget.max_nodes.value_or(cap)))) return false;
+        } catch (const Error& error) {
+            if (error.code == ErrorCode::budget_exceeded) return false;
+            throw;
+        }
+        // Retaining both trainers must fit the same policy-cell budget as
+        // the ordinary sampler. On larger trees keep sequential seed training.
+        std::size_t cells = 0;
+        for (const auto& entry : tree) if (!entry.terminal) {
+            const auto stage = entry.node->street;
+            const unsigned keys = problem.variant != Variant::nlhe ? 18 * 9
+                : stage == 0 ? 169 : stage == start ? 1326 : 169 * 9;
+            cells += 2 * max_actions * keys;
+        }
+        if (cells > options.budget.max_policy_cells.value_or(8'000'000)) return false;
+        for (std::size_t id = 0; id < nodes.size(); ++id)
+            for (unsigned a = 0; a < nodes[id].children.size(); ++a) child(id, a);
+        return true;
+    }
+
+    ModelNashConv measure(const std::vector<unsigned>& players, unsigned seed, unsigned max_checks) {
+        const auto limit = std::min<std::size_t>(4096, 65536 / nodes.size());
+        auto worlds = dealer.enumerate(limit, final_street);
+        const bool exhaustive = !worlds.empty();
+        if (!exhaustive) {
+            Random holdout(seed);
+            const auto count = std::min<std::size_t>(1024, limit);
+            for (std::size_t i = 0; i < count; ++i)
+                worlds.push_back({dealer.draw(holdout, final_street), 1. / count});
+        }
+        ModelNashConv metric{0, worlds.size(), exhaustive, {}};
+        std::vector<double> weights;
+        for (const auto& world : worlds) weights.push_back(world.weight);
+        for (auto seat : players) {
+            const auto rows = response_values(0, seat, worlds, weights);
+            double gain = 0;
+            for (const auto& row : rows) gain += row.best - row.baseline;
+            metric.value += std::max(0., gain);
+        }
+        // On independent Hold'em deals, the empirical best response dominates
+        // the empirical payoff of the fixed population best response. Hoeffding
+        // and a union bound across checkpoints certify the sum of gains.
+        if (!exhaustive && problem.variant == Variant::nlhe && std::holds_alternative<ChipEv>(problem.utility)) {
+            double chips = problem.state.external_dead_pot;
+            for (const auto& seat : problem.seats) chips += seat.behind + seat.committed;
+            const double width = 2. * players.size() * chips;
+            metric.upper = metric.value + width * std::sqrt(std::log(max_checks / .05) / (2. * worlds.size()));
+        }
+        return metric;
+    }
+
     void reset_policy() {
         infos.clear();
         pending_regrets.clear();
@@ -355,6 +489,7 @@ public:
         auto& row = output[hand_id];
         if (row.observations++ == 0) row.example = dealer.card_names(deal.hands[root.actor]);
         row.frequency = policy(0, hand_id, true);
+        row.seed_frequency = seed_policy(infos, 0, hand_id, root.menu.size(), true);
         int best = -1;
         unsigned tied = 0;
         for (unsigned s = 0; s < n; ++s) if (!problem.seats[s].folded) {
@@ -587,11 +722,12 @@ private:
         return (std::uint64_t(node) << 32) | std::uint32_t(hand);
     }
 
-    Policy policy(std::size_t id, int hand, std::size_t count, bool average) const {
+    Policy seed_policy(const std::unordered_map<std::uint64_t, Info>& state, std::size_t id,
+                       int hand, std::size_t count, bool average) const {
         if (const auto* lock = root_lock(id, hand)) return *lock;
-        const auto found = infos.find(info_key(id, hand));
+        const auto found = state.find(info_key(id, hand));
         Policy result{};
-        if (found == infos.end()) {
+        if (found == state.end()) {
             std::fill_n(result.begin(), count, 1. / count);
             return result;
         }
@@ -602,8 +738,68 @@ private:
         return result;
     }
 
+    Policy policy(std::size_t id, int hand, std::size_t count, bool average) const {
+        auto result = seed_policy(infos, id, hand, count, average);
+        if (average && peer) {
+            const auto other = seed_policy(peer->infos, id, hand, count, true);
+            for (unsigned a = 0; a < count; ++a) result[a] = (result[a] + other[a]) * .5;
+        }
+        return result;
+    }
+
     Policy policy(std::size_t id, int hand, bool average) const {
         return policy(id, hand, nodes[id].menu.size(), average);
+    }
+
+    struct ResponseValue { double baseline = 0, best = 0; };
+
+    // At a responding node choose one action for all worlds the seat cannot
+    // distinguish. Opponent reach and chance weights have already been applied.
+    std::vector<ResponseValue> response_values(std::size_t id, unsigned seat,
+        const std::vector<WeightedDeal>& worlds, const std::vector<double>& reach) {
+        const auto& node = nodes[id];
+        std::vector<ResponseValue> result(worlds.size());
+        if (node.actor == max_seats) {
+            for (std::size_t w = 0; w < worlds.size(); ++w) {
+                const double value = reach[w] * payoff(node, worlds[w].deal, seat);
+                result[w] = {value, value};
+            }
+            return result;
+        }
+        std::vector<Policy> probabilities;
+        std::vector<bool> free_choice;
+        std::vector<unsigned> group;
+        std::map<std::pair<Mask, unsigned>, unsigned> groups;
+        for (const auto& world : worlds) {
+            const auto& deal = world.deal;
+            const auto key = dealer.policy_key(deal, node.actor, node.street, start);
+            probabilities.push_back(policy(id, key, true));
+            free_choice.push_back(node.actor == seat && !root_lock(id, key));
+            if (node.actor == seat) {
+                auto observation = std::make_pair(deal.hands[seat].used, deal.board_history[node.street]);
+                group.push_back(groups.emplace(observation, unsigned(groups.size())).first->second);
+            }
+        }
+        std::vector<Policy> sums(groups.size());
+        std::vector<std::vector<ResponseValue>> branches;
+        for (unsigned a = 0; a < node.children.size(); ++a) {
+            auto next = reach;
+            for (std::size_t w = 0; w < worlds.size(); ++w)
+                if (!free_choice[w]) next[w] *= probabilities[w][a];
+            auto values = response_values(node.children[a], seat, worlds, next);
+            for (std::size_t w = 0; w < worlds.size(); ++w) {
+                result[w].baseline += values[w].baseline * (free_choice[w] ? probabilities[w][a] : 1.);
+                if (free_choice[w]) sums[group[w]][a] += values[w].best;
+                else result[w].best += values[w].best;
+            }
+            if (node.actor == seat) branches.push_back(std::move(values));
+        }
+        for (std::size_t w = 0; w < worlds.size(); ++w) if (free_choice[w]) {
+            const auto& values = sums[group[w]];
+            unsigned best = std::max_element(values.begin(), values.begin() + node.children.size()) - values.begin();
+            result[w].best = branches[best][w].best;
+        }
+        return result;
     }
 
     static unsigned choose(const Node& node, const Policy& policy, double draw) {
@@ -897,7 +1093,6 @@ SampledPreflopResult sample_study(const Problem& problem, const SolveOptions& op
     const auto variant = problem.variant;
     const std::uint64_t batch = variant == Variant::nlhe ? 4096 : 512;
     const auto training = options.budget.iterations * batch;
-    const auto evaluation = std::max<std::uint64_t>(variant == Variant::nlhe ? 8192 : 2048, training / 2);
     std::vector<unsigned> players;
     for (unsigned s = 0; s < problem.seats.size(); ++s)
         if (!problem.seats[s].folded && problem.seats[s].behind > 0) players.push_back(s);
@@ -910,33 +1105,88 @@ SampledPreflopResult sample_study(const Problem& problem, const SolveOptions& op
     std::array<std::optional<double>, 2> response_bounds;
     const auto bound_deals = std::min<std::uint64_t>(training / 4, 131'072);
     static constexpr std::array<unsigned, 2> seeds{{41, 97}};
+    const bool validate_policy = game.prepare_validation_tree();
+    std::size_t rounds = options.budget.iterations;
+    bool reached = false;
+    std::optional<SampledResponseUpperBound> deployed_bound;
+    std::optional<ModelNashConv> metric;
+    TrainingState other;
+    if (validate_policy) {
+        // Both seeds share the public tree. The deployed behavioral policy is
+        // the equal mixture at each information set, including unreached rows.
+        Random train[] = {Random(seeds[0]), Random(seeds[1])};
+        Random averaging[] = {Random(seeds[0] + 2000), Random(seeds[1] + 2000)};
+        std::size_t next_check = 4;
+        const unsigned max_checks = 2 + unsigned(std::ceil(std::log2(double(rounds))));
+        for (std::size_t r = 1; r <= rounds; ++r) {
+            for (unsigned run = 0; run < 2; ++run) {
+                for (std::uint64_t i = (r - 1) * batch; i < r * batch; ++i)
+                    game.sample_train(players[i % players.size()], train[run], averaging[run],
+                        sampled_average_weight(options.algorithm, double(i + 1) / training));
+                game.swap_training(other);
+            }
+            if (progress) progress(unsigned(5 + 73 * r / rounds));
+            if (r != rounds && ((!options.target_nash_conv && !options.target_max_seat_gain) || r != next_check)) continue;
+            next_check *= 2;
+            game.peer = &other;
+            const auto seed = 1000003 + unsigned(r);
+            if (options.target_max_seat_gain) {
+                const auto deals = std::min<std::uint64_t>(r * batch / 4, 131072);
+                if (auto upper = game.response_upper_bound(players, deals, seed, max_checks))
+                    deployed_bound = SampledResponseUpperBound{*upper, response_confidence, deals, true};
+                else deployed_bound.reset();
+                reached = deployed_bound && deployed_bound->max_gain <= *options.target_max_seat_gain;
+            } else {
+                metric = game.measure(players, seed, max_checks);
+                const auto certificate = metric->exhaustive ? std::optional<double>(metric->value) : metric->upper;
+                reached = options.target_nash_conv && certificate && *certificate <= *options.target_nash_conv;
+            }
+            game.peer = nullptr;
+            if (reached) {
+                rounds = r;
+                break;
+            }
+        }
+    }
+    const auto trained_deals = rounds * batch;
+    const auto evaluation = std::max<std::uint64_t>(variant == Variant::nlhe ? 8192 : 2048, trained_deals / 2);
     for (unsigned run = 0; run < runs.size(); ++run) {
-        game.reset_policy();
-        Random train(seeds[run]), holdout(seeds[run] + 1000), averaging(seeds[run] + 2000);
-        for (std::uint64_t i = 0; i < training; ++i) {
-            const auto weight = sampled_average_weight(options.algorithm, double(i + 1) / double(training));
-            game.sample_train(players[i % players.size()], train, averaging, weight);
-            if (progress && i % batch == 0) progress(unsigned(5 + run * 47 + 37 * i / training));
+        Random holdout(seeds[run] + 1000);
+        if (validate_policy) {
+            if (run) game.swap_training(other);
+            game.peer = &other;
+        } else {
+            game.reset_policy();
+            Random train(seeds[run]), averaging(seeds[run] + 2000);
+            for (std::uint64_t i = 0; i < training; ++i) {
+                const auto weight = sampled_average_weight(options.algorithm, double(i + 1) / training);
+                game.sample_train(players[i % players.size()], train, averaging, weight);
+                if (progress && i % batch == 0) progress(unsigned(5 + run * 47 + 37 * i / training));
+            }
         }
         for (std::uint64_t i = 0; i < evaluation; ++i) {
             game.sample_evaluate(holdout, runs[run]);
-            if (progress && i % 512 == 0) progress(unsigned(42 + run * 47 + 10 * i / evaluation));
+            if (progress && i % 512 == 0) progress(unsigned((validate_policy ? 79 + run * 10 : 42 + run * 47) + 10 * i / evaluation));
         }
         if (run == 0 || validation.front().count > 0) {
-            if (const auto result = game.estimate_response(players, training, seeds[run]))
+            if (const auto result = game.estimate_response(players, trained_deals, seeds[run]))
                 validation[run] = *result;
         }
-        if (run == 0 || response_bounds.front())
+        if (!options.target_max_seat_gain && (run == 0 || response_bounds.front()))
             response_bounds[run] = game.response_upper_bound(players, bound_deals, seeds[run], runs.size());
     }
 
-    SampledPreflopResult result{{}, game.nodes.size(), training, evaluation, 0, 0};
+    SampledPreflopResult result{{}, game.nodes.size(), trained_deals, evaluation, 0, 0};
+    result.model_nash_conv = metric;
+    result.completed_rounds = rounds;
+    result.target_reached = reached;
     result.last_strategy_street = game.final_street;
     result.nash_conv_estimate = combine_response_validation(validation, variant == Variant::nlhe);
     if (response_bounds[0] && response_bounds[1]) {
         result.response_upper_bound = SampledResponseUpperBound{
             std::max(*response_bounds[0], *response_bounds[1]), response_confidence, bound_deals};
     }
+    if (deployed_bound) result.response_upper_bound = deployed_bound;
     const Evaluation missing{};
     std::set<int> seen;
     for (const auto& run : runs) for (const auto& [key, row] : run) seen.insert(key);
@@ -956,8 +1206,8 @@ SampledPreflopResult sample_study(const Problem& problem, const SolveOptions& op
             const double ev = wx + wy > 0 ? (x.frequency[a] * x.values[a] + y.frequency[a] * y.values[a]) / (wx + wy) :
                 (x.values[a] + y.values[a]) / mass;
             row.actions.push_back({{root.menu[a], p}, ev});
-            drift[a] += (wx - wy) / evaluation;
-            unstable |= x.observations > 0 && y.observations > 0 && std::abs(x.frequency[a] - y.frequency[a]) >= .20;
+            drift[a] += (x.seed_frequency[a] * x.observations - y.seed_frequency[a] * y.observations) / evaluation;
+            unstable |= x.observations > 0 && y.observations > 0 && std::abs(x.seed_frequency[a] - y.seed_frequency[a]) >= .20;
         }
         result.unstable_classes += unstable;
         result.rows.push_back(std::move(row));

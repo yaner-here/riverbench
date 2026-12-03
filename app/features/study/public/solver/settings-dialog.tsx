@@ -35,6 +35,7 @@ function solverOptionCards(name: string, legend: string, options: Record<string,
 export function StudySolverSettingsDialog(handle: Handle<{
   settings: StudySolverSettings
   currentStreet: StudyStreet
+  canSetPreflopBound?: boolean
   canSetNashConv: (street: StudyStreet, settings: StudySolverSettings[StudyStreet]) => boolean
   setDialogRef: (dialog: HTMLDialogElement) => void
   onApply: (settings: StudySolverSettings) => void
@@ -66,6 +67,8 @@ export function StudySolverSettingsDialog(handle: Handle<{
         } })[street]
         off.disabled = row.cache === 'only' || !canSetNashConv(street, row)
         target.disabled = off.disabled || checked(off)
+        const bound = form.elements.namedItem('preflop-max-seat-target') as HTMLInputElement | null
+        if (street === 'preflop' && bound) bound.disabled = row.cache === 'only'
       }
     }
     return (
@@ -100,6 +103,7 @@ export function StudySolverSettingsDialog(handle: Handle<{
               return [street, {
                 algorithm: data.get(`${street}-algorithm`), cache: data.get(`${street}-cache`),
                 wasmBudget: {
+                  maxSeatGainTarget: data.get('preflop-max-seat-target') ?? settings[street].wasmBudget.maxSeatGainTarget,
                   iterations: data.get(`${street}-wasm-iterations`),
                   nashConvTarget: off.disabled ? settings[street].wasmBudget.nashConvTarget
                     : off.checked ? null : data.get(`${street}-wasm-nash-conv-target`) ?? undefined,
@@ -123,6 +127,12 @@ export function StudySolverSettingsDialog(handle: Handle<{
                 ) : null}
                 {solverOptionCards(`${street}-cache`, copy.cache, copy.cacheModes, settings[street].cache)}
               </div>
+              {street === 'preflop' && handle.props.canSetPreflopBound ? <label class="block mt-2 text-[12px]">
+                {copy.seatGainTarget}
+                <input type="number" min="0" step="any" name="preflop-max-seat-target"
+                  class="rw-input ml-2" defaultValue={settings.preflop.wasmBudget.maxSeatGainTarget ?? ''}
+                  disabled={settings.preflop.cache === 'only'} placeholder={copy.inactive} />
+              </label> : null}
               {solverBudget(street, settings[street].wasmBudget, copy,
                 settings[street].cache !== 'only' && canSetNashConv(street, settings[street]))}
             </div>

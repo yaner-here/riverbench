@@ -87,18 +87,25 @@ function scaleSampledEvidence(evidence: FullTreeResult['sampledPreflop'], evScal
   const responseUpperBound = bound && maxGain !== undefined && Number.isFinite(maxGain) && maxGain >= 0 &&
     bound.confidence > 0 && bound.confidence < 1 && Number.isSafeInteger(bound.validationDealsPerSeed) &&
     bound.validationDealsPerSeed >= 2 ? { ...bound, maxGain } : undefined
-  return { ...evidence, nashConvEstimate, responseUpperBound }
+  const raw = evidence.modelNashConv
+  const modelNashConv = raw && Number.isFinite(raw.value) && raw.value >= 0 &&
+    Number.isSafeInteger(raw.deals) && raw.deals > 0 ? { ...raw, value: raw.value * evScale,
+      upper95: raw.upper95 !== undefined && Number.isFinite(raw.upper95) && raw.upper95 >= raw.value
+        ? raw.upper95 * evScale : undefined } : undefined
+  return { ...evidence, nashConvEstimate, responseUpperBound, modelNashConv }
 }
 
 export type TablePlanBuilder = (location: SpotSolutionModel, algorithm: FullTreeAlgorithm, iterations?: number,
-  target?: number | null, ranges?: StudySeatRanges) => FullTreePlan
+  target?: number | null, ranges?: StudySeatRanges, maxSeatGainTarget?: number) => FullTreePlan
 
 async function fetchTablePlan(preview: SpotSolutionModel, algorithm: FullTreeAlgorithm, iterations: number | undefined,
-  manualRanges: StudySeatRanges | undefined, signal: AbortSignal) {
+  target: number | null | undefined, maxSeatGainTarget: number | undefined, manualRanges: StudySeatRanges | undefined, signal: AbortSignal) {
   const params = spotSolutionSearchParams(preview)
   params.set('cache_policy', 'bypass')
   params.set('full_tree_algorithm', algorithm)
   if (iterations !== undefined) params.set('full_tree_iterations', String(iterations))
+  if (preview.board && target != null) params.set('full_tree_nash_conv_target', String(target))
+  if (!preview.board && maxSeatGainTarget !== undefined) params.set('full_tree_max_seat_gain_target', String(maxSeatGainTarget))
   const response = manualRanges && Object.values(manualRanges).some(range => range.trim())
     ? await fetch(`${routes.workbenchApi.fullTreePlan.href()}?${params}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ seatRanges: manualRanges }), signal,
@@ -110,7 +117,7 @@ async function fetchTablePlan(preview: SpotSolutionModel, algorithm: FullTreeAlg
 }
 
 export async function solveStudyFullTree(
-  preview: SpotSolutionModel, algorithm: FullTreeAlgorithm, { iterations }: FullTreeBudget, signal: AbortSignal,
+  preview: SpotSolutionModel, algorithm: FullTreeAlgorithm, { iterations, nashConvTarget, maxSeatGainTarget }: FullTreeBudget, signal: AbortSignal,
   onProgress?: (percent: number) => void,
   locks: readonly NodelockEntry[] = [],
   seatRanges?: StudySeatRanges,
@@ -119,8 +126,8 @@ export async function solveStudyFullTree(
   localPlan?: TablePlanBuilder,
 ): Promise<SpotSolutionModel> {
   const edited = seatRanges && Object.values(seatRanges).some((range) => range.trim())
-  const plan = localPlan ? localPlan(preview, algorithm, iterations, undefined, manualRanges) :
-    await fetchTablePlan(preview, algorithm, iterations, manualRanges, signal)
+  const plan = localPlan ? localPlan(preview, algorithm, iterations, nashConvTarget, manualRanges, maxSeatGainTarget) :
+    await fetchTablePlan(preview, algorithm, iterations, nashConvTarget, maxSeatGainTarget, manualRanges, signal)
   const plo = plan.variant !== 'nlhe'
   const boardCards = cards(preview.board).filter((card) => card !== undefined)
   const actorRange = !plo ? seatRanges?.[plan.actorPos]?.trim() : undefined
@@ -261,8 +268,8 @@ export async function solveStudyFullTree(
     ploBuckets: plo ? hands : undefined, handCoverage,
     breakdown: !plo && boardCards.length >= 3 ? summarizeFullTreeBreakdown(combos) : [],
     fullTreeEvidence: {
-      iterationBudget: sampled ? result.iterations : iterations,
-      nashConvTarget: plan.nashConvTarget,
+      iterationBudget: plan.iterationBudget ?? iterations ?? result.iterations,
+      nashConvTarget: plan.nashConvTarget, maxSeatGainTarget: plan.maxSeatGainTarget,
       stopReason: result.stopReason,
       algorithm: result.algorithm, nodes: result.nodes,
       sampledPreflop: scaleSampledEvidence(result.sampledPreflop, evScale),

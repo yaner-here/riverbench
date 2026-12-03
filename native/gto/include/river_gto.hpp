@@ -125,6 +125,7 @@ struct SolveOptions {
     std::size_t checkdown_samples = 0;
     std::optional<double> target_nash_conv;  // In the same utility units as Evaluation.
     bool checkdown_exact = false;  // Integrate all legal remaining boards after this betting round.
+    std::optional<double> target_max_seat_gain; // Independent preflop response-bound target (chips).
 };
 
 struct DecisionKey {

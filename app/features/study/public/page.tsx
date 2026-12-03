@@ -727,7 +727,7 @@ export const StudyPage = clientEntry(
       const locksKey = !fullTree && customDraft.locks.length
         ? customDraft.locks.map((l) => `${l.hand}:${JSON.stringify(l.probs)}`).join('|')
         : ''
-      const nashConvKey = method.kind === 'heads-up' ? postflopNashConvTarget(wasmBudget) ?? '' : ''
+      const nashConvKey = method.kind === 'heads-up' ? postflopNashConvTarget(wasmBudget) ?? '' : (board ? wasmBudget.nashConvTarget : wasmBudget.maxSeatGainTarget) ?? ''
       const cacheKey = cachePolicy === 'prefer' && !customSolve
         ? `cpp17|${gametype}|${depth}|${preflopActions}|${flopActions}|${turnActions}|${riverActions}|${historySpot}|${board}|${locksKey}|${algorithm}|${wasmBudget.iterations ?? ''}|${nashConvKey}`
         : undefined
@@ -739,7 +739,7 @@ export const StudyPage = clientEntry(
         void handle.update()
       }
       const acceptsPublishedProfile = (policy?: CachePolicy) => !customSolve && (!usePresetInputs || policy === 'only') &&
-        wasmBudget.iterations === undefined && wasmBudget.nashConvTarget === undefined
+        wasmBudget.iterations === undefined && wasmBudget.nashConvTarget === undefined && wasmBudget.maxSeatGainTarget === undefined
       const solveFullTreeNode = (algorithm: FullTreeAlgorithm, policy?: CachePolicy) => {
         const preview = createCurrentNodePreview()
         const lockPreview = customSolve && customDraft.locks.length
@@ -1714,9 +1714,9 @@ export const StudyPage = clientEntry(
       const liveMethod = (settings: StudySolverSettings[StudyStreet]) => progression
         ? holdemStudyMethod(progression, settings, street, activeTab === 'custom')
         : studyLiveMethod(settings, { canSample: true, canSolveHeadsUp: false })
-      return <StudySolverSettingsDialog settings={solverSettings} currentStreet={street}
-        canSetNashConv={(id, settings) => !isPlo && id !== 'preflop' &&
-          (id === street ? liveMethod(settings).kind === 'heads-up' : !fullTreeAlgorithm(settings.algorithm))}
+      return <StudySolverSettingsDialog settings={solverSettings} currentStreet={street} canSetPreflopBound={!isPlo && gametype.startsWith('Cash')}
+        canSetNashConv={(id, settings) => id !== 'preflop' &&
+          (id === street ? liveMethod(settings).kind !== 'unavailable' : !isPlo || Boolean(fullTreeAlgorithm(settings.algorithm)))}
         setDialogRef={(dialog) => { solverSettingsDialog = dialog }}
         onApply={(settings: StudySolverSettings) => {
           const previous = solverSettings[street]
@@ -1725,8 +1725,10 @@ export const StudyPage = clientEntry(
           const methodChanged = previous.algorithm !== next.algorithm || previous.cache !== next.cache
           const locked = isPlo ? ploLocks.length > 0 : customDraft.locks.length > 0 && spot.board === board
           const sampledLock = locked && Boolean((isPlo ? ploSpot : spot)?.fullTreeEvidence?.sampledStudy)
-          const nashConvChanged = nextMethod.kind === 'heads-up' &&
-            postflopNashConvTarget(previous.wasmBudget) !== postflopNashConvTarget(next.wasmBudget)
+          const nashConvChanged = nextMethod.kind === 'heads-up'
+            ? postflopNashConvTarget(previous.wasmBudget) !== postflopNashConvTarget(next.wasmBudget)
+            : street === 'preflop' ? previous.wasmBudget.maxSeatGainTarget !== next.wasmBudget.maxSeatGainTarget
+              : previous.wasmBudget.nashConvTarget !== next.wasmBudget.nashConvTarget
           const budgetChanged = next.cache !== 'only' && nextMethod.kind !== 'unavailable' &&
             (previous.wasmBudget.iterations !== next.wasmBudget.iterations || nashConvChanged)
           if (locked && (next.cache === 'only' || nextMethod.kind !== (sampledLock ? 'sampled' : 'heads-up'))) {

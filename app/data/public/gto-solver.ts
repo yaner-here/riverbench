@@ -88,7 +88,7 @@ export function prepareTableSolve(location: Location, options: {
     oopRange: ranges[actorPos] ?? '*', ipRange: ranges[villainPos] ?? '*' }
   return { location, model, policy: options.policy, requireActionEvs: options.requireActionEvs,
     acceptPublishedProfile: legacyRangesMatch && (options.acceptPublishedProfile ?? true) && !Object.keys(manualRanges).length &&
-      !options.locks?.length && options.budget?.iterations === undefined && options.budget?.nashConvTarget === undefined,
+      !options.locks?.length && options.budget?.iterations === undefined && options.budget?.nashConvTarget === undefined && options.budget?.maxSeatGainTarget === undefined,
     fullTree: { preview, algorithm: options.algorithm ?? (state.street === 'preflop' ? 'cfr_plus' : 'vanilla'), budget: options.budget ?? {},
       ranges, manualRanges, locks: options.locks } }
 }
@@ -190,7 +190,7 @@ export async function gtoModelId({ location, model, fullTree }: Pick<GtoSolverRe
     lockedHands: locked && model.variant !== 'nlhe'
       ? fullTree.locks!.map(lock => fullTree.preview.combos.find(c => c.hand === lock.hand)?.combo) : undefined,
   }
-  const json = JSON.stringify([fullTree ? 'table-v1' : 'postflop-v1', publicLine, model, table], (_, value) =>
+  const json = JSON.stringify([fullTree ? 'table-v2' : 'postflop-v1', publicLine, model, table], (_, value) =>
     value && typeof value === 'object' && !Array.isArray(value)
       ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value)
   const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(json))

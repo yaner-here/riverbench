@@ -531,7 +531,7 @@ test('full-tree requests reject raw duplicate, invalid and excess cards', async 
   expect((await response.json() as { plan: { model: string } }).plan.model).toContain('\nlimits 11 1 175000 0 ')
 })
 
-test('sampled Study flop plans use the legal deck and a fixed training budget', async () => {
+test('sampled Study flop plans preserve the legal deck and explicit convergence target', async () => {
   const query = new URLSearchParams({
     cache_policy: 'bypass', full_tree_algorithm: 'cfr_plus',
     gametype: 'Cash6mGeneral_6mNL50R50', depth: '100', preflop_actions: 'F-F-F-R2.5-F-C', board: 'AsKd7c',
@@ -562,8 +562,8 @@ test('sampled Study flop plans use the legal deck and a fixed training budget', 
     const withTarget = await request()
     expect(withTarget.status).toBe(200)
     const { plan } = await withTarget.json() as typeof result
-    expect(plan.nashConvTarget).toBeUndefined()
-    expect(plan.trace).toBe(disabledPlan.trace)
+    expect(plan.nashConvTarget).toBe(Number(target))
+    expect(plan.trace).toBe(disabledPlan.trace.replace('sampled_study', `target_nash_conv ${target} sampled_study`))
   }
 })
 

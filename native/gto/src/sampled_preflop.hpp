@@ -12,6 +12,14 @@ struct SampledResponseUpperBound {
     double max_gain;
     double confidence;
     std::uint64_t validation_deals_per_seed;
+    bool deployed_policy = false;
+};
+
+struct ModelNashConv {
+    double value = 0;
+    std::size_t deals = 0;
+    bool exhaustive = false;
+    std::optional<double> upper;
 };
 
 struct SampledPreflopResult {
@@ -23,6 +31,9 @@ struct SampledPreflopResult {
     unsigned last_strategy_street = 0;
     std::optional<SampledNashConvEstimate> nash_conv_estimate;
     std::optional<SampledResponseUpperBound> response_upper_bound;
+    std::optional<ModelNashConv> model_nash_conv;
+    std::size_t completed_rounds = 0;
+    bool target_reached = false;
 };
 
 SampledPreflopResult sample_opening_preflop(const Problem&, const SolveOptions&, FullTreeProgress);

@@ -746,6 +746,36 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     }
   }, 35_000)
 
+  test('Study reports the sampled river certificate, threshold and actual stopping round', async () => {
+    const key = 'riverbench.study-solver-settings.v1'
+    const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+      localStorage.setItem('${key}', JSON.stringify({ river: { algorithm: 'full-vanilla',
+        cache: 'bypass', wasmBudget: { iterations: 9, nashConvTarget: 10000 } } }))
+    ` })
+    try {
+      await send('Network.setCookie', { name: 'rw_locale', value: 'en', url: origin })
+      const query = new URLSearchParams({ gametype: 'Cash6mGeneral_6mNL50R50', depth: '100',
+        preflop_actions: 'F-F-F-R2.5-F-C', flop_actions: 'X-X', turn_actions: 'X-X',
+        board: 'AsKd7c4h2s', river_actions: 'X-RAI', history_spot: '2' })
+      await send('Page.navigate', { url: origin + '/study/strategy?' + query })
+      const source = '[data-tst="study-full-tree-source"]'
+      const card = '[data-tst="study-full-tree-evidence"]'
+      await evaluateUntil(exists('[data-tst="study-model-nash-upper"]'), 'live sampled river certificate')
+      await click(source)
+      const details = await evaluate(`document.querySelector('${card}').innerText`)
+      expect(details).toContain('4 / 9')
+      expect(details).toMatch(/10,?000 BB/)
+      expect(details).toContain('Validation-deal NashConv')
+      expect(details).toContain('95% upper bound')
+      expect(details).toContain('Sampled response gain')
+      expect(await evaluate(`document.querySelector('[data-tst="study-full-tree-stop-reason"]').innerText`)).toMatch(/target/i)
+    } finally {
+      await send('Page.removeScriptToEvaluateOnNewDocument', { identifier })
+      await evaluate(`localStorage.removeItem('${key}')`)
+      await send('Network.setCookie', { name: 'rw_locale', value: 'zh', url: origin })
+    }
+  }, 30_000)
+
   test('Study applies made-hand, draw and suit filters on mouse hover', async () => {
     const spot = DEFAULT_SOLVED_NLH_SPOT
     const panel = '[data-tst="study-section-filters"]'

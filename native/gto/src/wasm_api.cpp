@@ -359,10 +359,15 @@ ReplayResult apply_trace(Problem& problem, Tokens& trace, SolveOptions& options,
         const double unit = prize_pool > 0 ? prize_pool / 100.0 : double(problem.chips_per_bb);
         options.target_nash_conv = input::nash_target(trace.word(), unit);
     }
+    if (trace.consume("target_max_seat_gain"))
+        options.target_max_seat_gain = input::nash_target(trace.word(), double(problem.chips_per_bb));
     if (trace.consume("sampled_preflop")) sampling = StudySampling::opening;
     else if (trace.consume("sampled_study")) sampling = StudySampling::general;
+    if (options.target_max_seat_gain)
+        require(sampling == StudySampling::general && target_street == 0 && problem.variant == Variant::nlhe &&
+            std::holds_alternative<ChipEv>(problem.utility), "invalid preflop response-bound target");
     if (sampling != StudySampling::none) {
-        require(!options.checkdown_samples && !options.checkdown_exact && !options.target_nash_conv,
+        require(!options.checkdown_samples && !options.checkdown_exact && (!options.target_nash_conv || (sampling == StudySampling::general && target_street > 0)),
             "invalid sampled Study trace");
         if (sampling == StudySampling::opening)
             require(target_street == 0 && count == 0, "sampled opening requires the initial preflop decision");
@@ -624,8 +629,13 @@ int gto_solve_full_tree(const char* model_data, std::uint32_t model_len, const c
                 ? sample_opening_preflop(p, o, gto_full_tree_progress)
                 : sample_study(p, o, gto_full_tree_progress);
             rows = std::move(sampled.rows);
-            out << ",\"iterations\":" << o.budget.iterations << ",\"stopReason\":\"iteration_limit\""
-                << ",\"nodes\":" << sampled.nodes << ",\"jointHands\":0,\"checkdownSamples\":0,\"nashConv\":null"
+            out << ",\"iterations\":" << (sampled.completed_rounds ? sampled.completed_rounds : o.budget.iterations)
+                << ",\"stopReason\":" << std::quoted(sampled.target_reached ? "target_reached" : "iteration_limit")
+                << ",\"nodes\":" << sampled.nodes << ",\"jointHands\":0,\"checkdownSamples\":0,\"nashConv\":";
+            const auto& metric = sampled.model_nash_conv;
+            if (metric && metric->exhaustive) out << metric->value;
+            else out << "null";
+            out
                 << (sampling == StudySampling::opening ? ",\"sampledPreflop\":" : ",\"sampledStudy\":")
                 << "{\"updateRule\":" << std::quoted(algorithm_name(o.algorithm))
                 << ",\"trainingDealsPerSeed\":" << sampled.training_deals_per_seed
@@ -633,6 +643,12 @@ int gto_solve_full_tree(const char* model_data, std::uint32_t model_len, const c
                 << ",\"maxFrequencyDrift\":" << sampled.max_frequency_drift
                 << ",\"unstableClasses\":" << sampled.unstable_classes
                 << ",\"lastStrategyStreet\":" << sampled.last_strategy_street;
+            if (metric) {
+                out << ",\"modelNashConv\":{\"value\":" << metric->value << ",\"deals\":" << metric->deals
+                    << ",\"exhaustive\":" << (metric->exhaustive ? "true" : "false");
+                if (metric->upper) out << ",\"upper95\":" << *metric->upper;
+                out << '}';
+            }
             if (const auto& estimate = sampled.nash_conv_estimate) {
                 out << ",\"nashConvEstimate\":{\"gain\":" << estimate->gain
                     << ",\"validationDealsPerSeed\":" << estimate->validation_deals_per_seed;
@@ -643,6 +659,7 @@ int gto_solve_full_tree(const char* model_data, std::uint32_t model_len, const c
             if (const auto& bound = sampled.response_upper_bound) {
                 out << ",\"responseUpperBound\":{\"maxGain\":" << bound->max_gain
                     << ",\"confidence\":" << bound->confidence
+                    << ",\"deployedPolicy\":" << (bound->deployed_policy ? "true" : "false")
                     << ",\"validationDealsPerSeed\":" << bound->validation_deals_per_seed << '}';
             }
             out << '}';

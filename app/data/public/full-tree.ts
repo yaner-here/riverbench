@@ -7,6 +7,7 @@ export const FULL_TREE_LABELS = {
 } as const satisfies Record<FullTreeAlgorithm, string>
 
 export interface FullTreeBudget {
+  maxSeatGainTarget?: number
   iterations?: number
   nashConvTarget?: number | null // Omitted uses the profile default, null disables the target.
 }
@@ -18,11 +19,13 @@ interface SampledOpeningEvidence {
   maxFrequencyDrift: number
   unstableClasses: number
   lastStrategyStreet: number
+  modelNashConv?: { value: number; deals: number; exhaustive: boolean; upper95?: number }
   nashConvEstimate?: { gain: number; standardError?: number; validationDealsPerSeed: number }
-  responseUpperBound?: { maxGain: number; confidence: number; validationDealsPerSeed: number }
+  responseUpperBound?: { deployedPolicy?: boolean; maxGain: number; confidence: number; validationDealsPerSeed: number }
 }
 
 export interface FullTreeEvidence {
+  maxSeatGainTarget?: number
   algorithm: FullTreeAlgorithm | 'mccfr'
   iterationBudget?: number
   nashConvTarget?: number
@@ -40,6 +43,8 @@ export interface FullTreeEvidence {
 }
 
 export interface FullTreePlan {
+  maxSeatGainTarget?: number
+  iterationBudget?: number
   algorithm: FullTreeAlgorithm
   variant: 'nlhe' | 'plo4' | 'plo5'
   actorPos: string

@@ -39,8 +39,8 @@ function holdemCombos(boardSize: number, holes: number) {
 }
 
 export function prepareFullTreePlan(
-  query: GtoSpotQuery, algorithm: FullTreeAlgorithm, iterations?: number, _nashConvTarget?: number | null,
-  seatRanges: StudySeatRanges = {},
+  query: GtoSpotQuery, algorithm: FullTreeAlgorithm, iterations?: number, requestedTarget?: number | null,
+  seatRanges: StudySeatRanges = {}, requestedSeatTarget?: number,
 ): FullTreePlan {
   const profile = getProfileSpec(query.gametype)
   const depthBb = Number(query.depth)
@@ -133,9 +133,14 @@ export function prepareFullTreePlan(
     preflopSizes: !street && position.preflop.raisesCount === 0 ? studyPreflopSizes(profile, actor) : [],
     streetOverrides: { 0: preflopMenu, 1: sizing(1), 2: sizing(2), 3: sizing(3) },
   })
+  const seatTarget = !street && !calibratedOpening && holdEm && profile.format === 'cash' ? requestedSeatTarget : undefined
+  if (seatTarget !== undefined && (!Number.isFinite(seatTarget) || seatTarget < 0)) throw new Error('Invalid response gain target')
+  const target = street > 0 && requestedTarget != null ? requestedTarget : undefined
+  if (target !== undefined && (!Number.isFinite(target) || target < 0)) throw new Error('Invalid NashConv target')
   const trace = [profile.buttonIndex, profile.smallBlindIndex, profile.bigBlindIndex,
     Math.round(profile.smallBlindBb * CHIPS_PER_BB), Math.round(profile.bigBlindBb * CHIPS_PER_BB),
-    street, actor, steps.length, ...steps, 0, calibratedOpening ? 'sampled_preflop' : 'sampled_study',
+    street, actor, steps.length, ...steps, 0, ...(target === undefined ? [] : ['target_nash_conv', target]),
+    ...(seatTarget === undefined ? [] : ['target_max_seat_gain', seatTarget]), calibratedOpening ? 'sampled_preflop' : 'sampled_study',
   ].join(' ')
   const holeCount = holdEm ? 2 : profile.variant === 'plo5' ? 5 : 4
   const fullCombos = holdemCombos(board.length, holeCount)
@@ -149,7 +154,7 @@ export function prepareFullTreePlan(
       : parseRange('*', cards(board.join(''))).map(({ a, b }) => handClass(a, b))
     : undefined
   return {
-    algorithm, variant: profile.variant, actorPos: profile.seats[actor]!, villainPos: position.villainPos,
+    algorithm, iterationBudget: iterations ?? defaultIterations, nashConvTarget: target, maxSeatGainTarget: seatTarget, variant: profile.variant, actorPos: profile.seats[actor]!, villainPos: position.villainPos,
     potType: position.potType, model, trace, canonicalSuitToOriginal, sampledOpening: calibratedOpening || undefined,
     sampledStudy: !calibratedOpening || undefined, conditionedActions: ranges.conditionedActions,
     actorRangeClasses: actorClasses ? new Set(actorClasses).size : undefined,

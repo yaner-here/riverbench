@@ -177,6 +177,56 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
     expect(maxGain / result.chipsPerBb).toBeLessThan(10)
   })
 
+  test('sampled river certifies the deployed strategy and uses the certificate for early stopping', () => {
+    const node = { gametype: 'CashHuGeneral_HuNL100R100', depth: '100', preflopActions: 'R2.5-C',
+      flopActions: 'X-X', turnActions: 'X-X', riverActions: 'X-RAI', board: 'AsKd7c4h2s', historySpot: 2 }
+    const solve = (ranges: Record<string, string>, target?: number, rounds = 8) => solveFullTree(
+      prepareFullTreePlan(node, 'vanilla', rounds, target, ranges), getGtoWasmSync())
+    const fixed = { BB: 'AhAd', BTN: 'KcKh' }
+    const early = solve(fixed, 0.005)
+    expect(early).toMatchObject({ iterations: 4, stopReason: 'target_reached',
+      sampledStudy: { trainingDealsPerSeed: 4 * 4096, modelNashConv: { exhaustive: true, deals: 1 } } })
+    const [row] = early.rows
+    expect(row!.actions).toEqual(['fold', 'call'])
+    // Only BB can deviate. AA always wins here and folding gives up 10,150 chips.
+    expect(row!.action_evs).toEqual([-250, 9900])
+    expect(early.nashConv!).toBeCloseTo(row!.probabilities[0]! * 10150, 9)
+    expect(solve(fixed, undefined, 4).rows).toEqual(early.rows)
+    expect(solve(fixed, 0)).toMatchObject({ iterations: 8, stopReason: 'iteration_limit' })
+
+    // On this two-deal game the opponent equally often has a set or a wheel.
+    // BB sees the same cards in both worlds and must pick ONE best action.
+    const two = solve({ BB: 'AhAd', BTN: 'KcKh 5c3c' })
+    const call = (9900 - 10000) / 2
+    expect(two.sampledStudy?.modelNashConv).toMatchObject({ exhaustive: true, deals: 2 })
+    expect(two.nashConv!).toBeCloseTo(two.rows[0]!.probabilities[0]! * (call + 250), 8)
+
+    // A turn decision cannot see the river. Of 44 legal rivers only the
+    // remaining king changes the winner; all 44 worlds share BB's decision.
+    const turn = solveFullTree(prepareFullTreePlan({ ...node, board: 'AsKd7c4h',
+      turnActions: 'X-RAI', riverActions: '' }, 'vanilla', 4, undefined, fixed), getGtoWasmSync())
+    expect(turn.sampledStudy?.modelNashConv).toMatchObject({ exhaustive: true, deals: 44 })
+    const turnCall = (43 * 9900 - 10000) / 44
+    expect(turn.nashConv!).toBeCloseTo(turn.rows[0]!.probabilities[0]! * (turnCall + 250), 8)
+
+    const broad = solve({}, 5)
+    const evidence = broad.sampledStudy!.modelNashConv!
+    expect(broad.nashConv).toBeNull()
+    expect(evidence.exhaustive).toBe(false)
+    expect(evidence.upper95!).toBeGreaterThan(evidence.value)
+    expect(broad.stopReason).toBe('iteration_limit')
+    expect(solve({}, 10000)).toMatchObject({ iterations: 4, stopReason: 'target_reached' })
+  }, 30_000)
+
+  test('a preflop single-seat bound checks the returned policy with its own target', () => {
+    const q = { gametype: 'Cash6mGeneral_6mNL25R25', depth: '30', preflopActions: 'F-F-F-R2.5-F', historySpot: 5 }
+    const plan = prepareFullTreePlan(q, 'cfr_plus', 9, undefined, {}, 30)
+    const result = solveFullTree(plan, getGtoWasmSync())
+    expect(result).toMatchObject({ nashConv: null, iterations: 4, stopReason: 'target_reached',
+      sampledStudy: { responseUpperBound: { confidence: .95, deployedPolicy: true } } })
+    expect(result.sampledStudy!.responseUpperBound!.maxGain / result.chipsPerBb).toBeLessThanOrEqual(30)
+  }, 20_000)
+
   test('Study retains the full input support in three- and four-way postflop pots', () => {
     const query = { gametype: 'Cash6mGeneral_6mNL25R25', depth: '30', historySpot: 0, board: '5sKs6c' }
     const wasm = getGtoWasmSync()
