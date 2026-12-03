@@ -11,6 +11,70 @@ import { setupWorkbenchBrowser } from '../support/workbench.ts'
 describe('Study range editing and solving', () => {
   const getWorkbench = setupWorkbenchBrowser()
 
+  test('Study restores saved flop seat ranges before its first solve on reopening', async () => {
+    const { ctx, cdp: browser } = getWorkbench()
+    if (!browser) return
+    const studyUrl = `${ctx.baseUrl}/study/strategy`
+    const settingsKey = 'riverbench.study-solver-settings.v1'
+    const oopRange = 'AsAd,AhAc:0.6'
+    const ipRange = 'KK'
+    const hook = await browser.send<{ identifier: string }>('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+      const postMessage = Worker.prototype.postMessage;
+      window.studyFlopRequests = [];
+      const fetch = window.fetch.bind(window);
+      window.studyLibraryLookups = 0;
+      window.fetch = (input, options) => {
+        const url = new URL(typeof input === 'string' ? input : input.url ?? input, location.href);
+        if (url.pathname === '/solutions/spot-solution/') window.studyLibraryLookups++;
+        return fetch(input, options);
+      };
+      Worker.prototype.postMessage = function (message, ...args) {
+        if (message.kind === 'solve' && message.payload.board === 'Ts7h3s') window.studyFlopRequests.push(message.payload);
+        return postMessage.call(this, message, ...args);
+      };
+    })()` })
+    try {
+      await browser.navigate(`${ctx.baseUrl}/practice/play`)
+      await browser.eval(`localStorage.setItem('${settingsKey}', JSON.stringify({
+        flop: { algorithm: 'fast', cache: 'prefer', wasmBudget: { iterations: 1 } },
+      }))`)
+      await browser.navigate(studyUrl)
+      await openStudyRangeSettings(browser)
+      await setStudyStreetRange(browser, 'flop', 'BB', oopRange)
+      await setStudyStreetRange(browser, 'flop', 'BTN', ipRange)
+      expect(await browser.eval(`document.querySelector('${studyRangeInput}').value`)).toBe(ipRange)
+
+      await browser.navigate(`${ctx.baseUrl}/practice/play`)
+      await browser.navigate(studyUrl)
+      await openStudyRangeSettings(browser)
+      await browser.clickSelector(studyRangeTile('flop', 'BB'))
+      expect(await browser.eval(`document.querySelector('${studyRangeInput}').value`)).toBe(oopRange)
+      await browser.clickSelector(studyRangeTile('flop', 'BTN'))
+      expect(await browser.eval(`document.querySelector('${studyRangeInput}').value`)).toBe(ipRange)
+      const deadline = Date.now() + 8_000
+      while (Date.now() < deadline && !(await browser.eval('window.studyFlopRequests.length'))) await sleep(40)
+      expect(await browser.eval('window.studyFlopRequests[0]')).toMatchObject({ actorPos: 'BB', oopRange, ipRange })
+      expect(await browser.eval('window.studyLibraryLookups')).toBe(0)
+      const paintedHands = `[...document.querySelectorAll('button.rw-matrix-cell')]
+        .filter(cell => cell.style.opacity === '1').map(cell => cell.dataset.hand)`
+      const matrixDeadline = Date.now() + 8_000
+      while (Date.now() < matrixDeadline && !(await browser.eval<string[]>(paintedHands)).length) await sleep(40)
+      expect(await browser.eval(paintedHands)).toEqual(['AA'])
+
+      await setStudyStreetRange(browser, 'flop', 'BB', '')
+      await setStudyStreetRange(browser, 'flop', 'BTN', '')
+      await browser.navigate(`${ctx.baseUrl}/practice/play`)
+      await browser.navigate(studyUrl)
+      await openStudyRangeSettings(browser)
+      await browser.clickSelector(studyRangeTile('flop', 'BB'))
+      expect(await browser.eval(`document.querySelector('${studyRangeInput}').value`)).not.toBe(oopRange)
+      expect(await browser.eval('window.studyLibraryLookups')).toBe(1)
+    } finally {
+      await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: hook.identifier })
+      await browser.eval(`localStorage.removeItem('${settingsKey}')`)
+    }
+  }, 30_000)
+
   test('Study copies raw WASM calls and results for the current spot', async () => {
     const { ctx, cdp: browser } = getWorkbench()
     if (!browser) return
@@ -299,6 +363,7 @@ describe('Study range editing and solving', () => {
   test('Study sends a saved BTN range from the Strategy page to the full-tree model', async () => {
     const { ctx, cdp: browser } = getWorkbench()
     if (!browser) return
+    const studyUrl = `${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-F-F-R2.5-F&history_spot=5`
     const settingsKey = 'riverbench.study-solver-settings.v1'
     const hook = await browser.send<{ identifier: string }>('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
       const fetch = window.fetch.bind(window);
@@ -331,7 +396,7 @@ describe('Study range editing and solving', () => {
       await browser.eval(`localStorage.setItem('${settingsKey}', JSON.stringify({
         preflop: { algorithm: 'full-cfr-plus', cache: 'prefer', wasmBudget: { iterations: 1 } }
       }))`)
-      await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-F-F-R2.5-F&history_spot=5`)
+      await browser.navigate(studyUrl)
       await waitFor('window.studyAutomaticLookups > 0')
       await waitFor('window.studySavedModels.length > 0')
       await openStudyRangeSettings(browser)
@@ -358,9 +423,17 @@ describe('Study range editing and solving', () => {
 
       const modelEvidence = `document.querySelector('[data-tst="study-full-tree-evidence"]')?.textContent`
       await waitFor(`${modelEvidence}?.includes('BTN 10')`)
-      await setStudyStreetRange(browser, 'preflop', 'BTN', '')
       const original = await browser.eval<string>('window.studySavedModels[0]')
       const defaultCount = original.split('\n').filter(row => row.startsWith('seat '))[3]!.split(' ').at(-1)
+
+      await browser.navigate(`${ctx.baseUrl}/practice/play`)
+      await browser.navigate(studyUrl)
+      await waitFor('window.studySavedModels.length > 0')
+      expect(await browser.eval('window.studyAutomaticLookups')).toBe(0)
+      expect(await browser.eval('window.studySavedPlans')).toEqual([{ BTN: range }])
+      await waitFor(`${modelEvidence}?.includes('BTN 10')`)
+      await openStudyRangeSettings(browser)
+      await setStudyStreetRange(browser, 'preflop', 'BTN', '')
       await waitFor(`${modelEvidence}?.includes('BTN ${defaultCount}')`)
     } finally {
       await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: hook.identifier })

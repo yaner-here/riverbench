@@ -1,4 +1,5 @@
-import { afterAll, beforeAll } from 'bun:test'
+import { afterAll, afterEach, beforeAll } from 'bun:test'
+import { STUDY_SEAT_RANGE_KEY_PREFIX } from '../../../app/features/study/public/ranges/saved-ranges.ts'
 import { findBrowserExecutable, type CdpSession, launchBrowserAndConnect } from './chromium.ts'
 import { seedAndStartTestServer } from './test-server.ts'
 
@@ -16,6 +17,15 @@ export function setupWorkbenchBrowser() {
       cdp = launched.cdp
       closeBrowser = launched.closeBrowser
     }
+  })
+
+  afterEach(async () => {
+    await cdp?.eval(`(() => {
+      if (location.origin !== ${JSON.stringify(ctx.baseUrl)}) return;
+      for (const key of Object.keys(localStorage)) {
+        if (key.startsWith(${JSON.stringify(STUDY_SEAT_RANGE_KEY_PREFIX)})) localStorage.removeItem(key);
+      }
+    })()`)
   })
 
   afterAll(async () => {

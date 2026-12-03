@@ -90,6 +90,7 @@ import {
 } from './strategy/strategy-matrix.tsx'
 import { StudyRangeSettingsDialog } from './ranges/settings-dialog.tsx'
 import { studyHoldemRange, studyHoldemSeatRanges, studyRangeOverview, type StudyRangesByStreet } from './ranges/range-overview.tsx'
+import { readStudySeatRanges, writeStudySeatRange } from './ranges/saved-ranges.ts'
 import { StudyBreakdown, StudyHandInspector } from './strategy/inspector-panels.tsx'
 import { StudyFlopReports, type StudyFlopReportSortKey } from './strategy/flop-reports.tsx'
 import { StudyGameModeDialog, type GameModeOption } from './game-modes/game-mode-dialog.tsx'
@@ -208,7 +209,7 @@ export const StudyPage = clientEntry(
       iterations: 240,
       locks: [],
     }
-    const customSeatRanges: StudyRangesByStreet = { preflop: {}, flop: {}, turn: {}, river: {} }
+    let customSeatRanges: StudyRangesByStreet = { preflop: {}, flop: {}, turn: {}, river: {} }
     const appliedSeatRanges = new WeakMap<SpotSolutionModel, StudySeatRanges>()
     let fullTreeLockSource: SpotSolutionModel | undefined
     let betSizesText = '33, 75, 125'
@@ -1036,6 +1037,9 @@ export const StudyPage = clientEntry(
     handle.queueTask(() => {
       if (handle.signal.aborted || initializedBrowser) return
       initializedBrowser = true
+      try {
+        customSeatRanges = readStudySeatRanges(window.localStorage)
+      } catch {}
       try {
         const raw = window.localStorage.getItem(STUDY_SOLVER_SETTINGS_KEY)
         if (raw) solverSettings = parseStudySolverSettings(JSON.parse(raw))
@@ -2730,6 +2734,9 @@ export const StudyPage = clientEntry(
             getOverview={() => rangeOverview ??= studyRangeOverview(handProg, boardCardsList, customSeatRanges, { gametype, depth }, (street, seat, range) => {
               if (range === undefined) delete customSeatRanges[street][seat]
               else customSeatRanges[street][seat] = range
+              try {
+                writeStudySeatRange(window.localStorage, street, seat, range)
+              } catch {}
               void handle.update()
               if (street !== currentStreet || !handProg.currentActivePositions.includes(seat)) return
               // Confirming an unsaved edit can also start a solve in the same click.
