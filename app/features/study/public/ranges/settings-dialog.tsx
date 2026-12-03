@@ -5,6 +5,7 @@ import { HandMatrix } from '../../../../ui/public/poker/hand-matrix.tsx'
 import { WorkbenchIcon } from '../../../../ui/public/icons.tsx'
 import { getUiLocale } from '../../../../ui/public/i18n/locale-scope.tsx'
 import { BB_VS_BTN_REFERENCE_SOURCE } from '../../../../data/public/bb-vs-btn-reference.ts'
+import { BB_VS_BTN_PRESET_ID } from '../../../../data/public/range-strategy-presets.ts'
 import { RangeStrategyImport, type RangeStrategySelection } from '../../../../ui/public/ranges/range-strategy-import.tsx'
 import { studyCopy } from '../copy.ts'
 import { StudyRangeOverview, type RangeSelection, type StudyRangeOverviewData } from './range-overview.tsx'
@@ -131,7 +132,8 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
       : ''
     const defaultSource = selected && overview ? overview.defaultSource(selected.seat) : 'default'
     const previewSource = draft?.source?.label ?? (manualRange ? copy.rangePreview.manual : copy.rangePreview[defaultSource])
-    const isBbPreset = defaultSource === 'bbPresetCall' || defaultSource === 'bbPresetContinue'
+    const isPokerPractice = defaultSource === 'bbPresetCall' || defaultSource === 'bbPresetContinue' ||
+      defaultSource === 'bbPresetThreeBet' || defaultSource === 'btnPresetCallThreeBet'
     const preview = selected ? getWeights(range, selectedBoard) : undefined
     const canSave = dirty && (editedRange === undefined || Boolean(preview?.size))
     const saveRange = () => {
@@ -212,6 +214,7 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
 
               {overview && selected ? (
                 dialog?.open ? <RangeStrategyImport testIdPrefix="study" selection={draft?.source}
+                  preferredAction={defaultSource === 'bbPresetThreeBet' ? { presetId: BB_VS_BTN_PRESET_ID, action: 'raise' } : undefined}
                   onSelect={(source) => {
                     draft = { value: source.range, source }
                     clearCopyStatus()
@@ -277,7 +280,7 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
                   <span class="text-text-secondary">{copy.streets[selected.street]} · {selected.seat}</span>
                 </div>
                 <p class="text-text-secondary break-words" data-tst="study-range-preview-source">
-                  {!manualRange && !draft?.source && isBbPreset
+                  {!manualRange && !draft?.source && isPokerPractice
                     ? <a href={BB_VS_BTN_REFERENCE_SOURCE} target="_blank" rel="noreferrer" class="underline">{previewSource}</a>
                     : previewSource}
                 </p>

@@ -4,7 +4,7 @@ import { getProfileSpec } from '../../../app/data/gto/profile-specs.ts'
 import { solveFullTree, type FullTreePlan } from '../../../app/data/public/full-tree.ts'
 import { cards, cardText, handClass, parseRange } from '../../../app/data/public/poker.js'
 import { cash6Max100BbChart } from '../../../app/data/public/cash-6max-100bb-reference.ts'
-import { BB_VS_BTN_REFERENCE } from '../../../app/data/public/bb-vs-btn-reference.ts'
+import { BB_VS_BTN_REFERENCE, BTN_VS_BB_THREE_BET_REFERENCE } from '../../../app/data/public/bb-vs-btn-reference.ts'
 import { getGtoWasmSync, nativeCardToJs } from '../../../app/data/public/wasm-solver.ts'
 import { createDrizzleStorageContext } from '../../../app/data/storage/index.ts'
 import { createAppRouter } from '../../../app/router.ts'
@@ -45,6 +45,15 @@ function seatHands(plan: FullTreePlan, position: string, profile = gametype) {
   }).toSorted((a, b) => a.combo.localeCompare(b.combo))
 }
 
+function expectSeatRange(plan: FullTreePlan, seat: string, range: string, board: string) {
+  const actual = seatHands(plan, seat).map(({ combo, weight }) => {
+    const [a, b] = cards(combo)
+    return `${handClass(a!, b!)}:${weight}`
+  })
+  const expected = parseRange(range, cards(board)).map(({ a, b, w }) => `${handClass(a, b)}:${w}`)
+  expect(actual.sort()).toEqual(expected.sort())
+}
+
 function rootHole(informationSet: string) {
   return informationSet.split('|')[0]!.split(',').filter(Boolean).map((card) => nativeCardToJs(Number(card)))
 }
@@ -79,19 +88,19 @@ test('NL25 30 BB BTN versus BB flop uses the opening preset and sourced call wei
   const node = { preflop_actions: 'F-F-F-R2.5-F-C', board: 'Ts7h3s', history_spot: '0' }
   const plan = await readPlan(node)
   const chart = cash6Max100BbChart('BTN')!
-  for (const [seat, range] of [['BTN', chart.open.range], ['BB', BB_VS_BTN_REFERENCE.callRange]] as const) {
-    const hands = seatHands(plan, seat)
-    const actual = hands.map(({ combo, weight }) => {
-      const [a, b] = cards(combo)
-      return `${handClass(a!, b!)}:${weight}`
-    })
-    const expected = parseRange(range, cards(node.board)).map(({ a, b, w }) => `${handClass(a, b)}:${w}`)
-    expect(actual.sort()).toEqual(expected.sort())
-  }
+  expectSeatRange(plan, 'BTN', chart.open.range, node.board)
+  expectSeatRange(plan, 'BB', BB_VS_BTN_REFERENCE.callRange, node.board)
   const custom = await readPlan(node, { BB: 'AhAc:0.6' })
   const btnHands = parseRange(chart.open.range, cards(`${node.board}AhAc`)).length
   expect(custom.combinationsBySeat).toMatchObject({ BB: 1, BTN: btnHands })
   expect(seatHands(custom, 'BB').map(({ weight }) => weight)).toEqual([0.6])
+}, 25_000)
+
+test('NL25 30 BB three-bet flop sends separate BB raise and BTN call weights to the native model', async () => {
+  const node = { preflop_actions: 'F-F-F-R2.5-F-R8-C', board: 'Ts7h3s', history_spot: '0' }
+  const plan = await readPlan(node)
+  expectSeatRange(plan, 'BTN', BTN_VS_BB_THREE_BET_REFERENCE.callRange, node.board)
+  expectSeatRange(plan, 'BB', BB_VS_BTN_REFERENCE.raiseRange, node.board)
 }, 25_000)
 
 test('three-way Study flop applies exact weights after removing board blockers and restores original suits in WASM rows', async () => {

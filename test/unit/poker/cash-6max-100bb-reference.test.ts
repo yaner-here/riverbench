@@ -3,14 +3,15 @@ import { studyHoldemSeatRanges, type StudyRangesByStreet } from '../../../app/fe
 import { CASH_6MAX_100BB_CHARTS as charts, CASH_6MAX_100BB_OPENERS as openers } from '../../../app/data/public/cash-6max-100bb-reference.ts'
 import { analyzePreflopActions, simulateHandProgression } from '../../../app/data/public/hand-progression.ts'
 import { parseRange } from '../../../app/data/public/poker.js'
-import { BB_VS_BTN_PRESET_ID, RANGE_STRATEGY_PRESETS } from '../../../app/data/public/range-strategy-presets.ts'
-import { BB_VS_BTN_REFERENCE } from '../../../app/data/public/bb-vs-btn-reference.ts'
+import { BB_VS_BTN_PRESET_ID, RANGE_STRATEGY_PRESETS, BTN_VS_BB_THREE_BET_PRESET_ID } from '../../../app/data/public/range-strategy-presets.ts'
+import { BB_VS_BTN_REFERENCE, BTN_VS_BB_THREE_BET_REFERENCE } from '../../../app/data/public/bb-vs-btn-reference.ts'
+import { studyHoldemPresetRange } from '../../../app/data/public/study-holdem-ranges.ts'
 import { parseRangeStrategyGrid, strategyRangeText } from '../../../app/data/public/range-strategies.ts'
 
 const context = { gametype: 'Cash6mGeneral_6mNL50R50', depth: '100' }
 
 test('6-max 100 BB templates retain the published action combo counts and legal starting nodes', () => {
-  expect(RANGE_STRATEGY_PRESETS.map(({ actorPos }) => actorPos)).toEqual([...openers, 'BB'])
+  expect(RANGE_STRATEGY_PRESETS.map(({ actorPos }) => actorPos)).toEqual([...openers, 'BB', 'BTN'])
   const expected = [
     [190, 86, 204],
     [250, 86, 256],
@@ -32,6 +33,26 @@ test('6-max 100 BB templates retain the published action combo counts and legal 
     expect(node.invalidAction).toBeUndefined()
     expect(node.actorPos).toBe(preset.actorPos)
     expect(node.steps).toHaveLength(preset.historySpot)
+  }
+})
+
+test('Study uses BB’s 3-bet and BTN’s actual call ranges on the matching heads-up line', () => {
+  const nl25 = { gametype: 'Cash6mGeneral_6mNL25R25', depth: '30' }
+  const drafts: StudyRangesByStreet = { preflop: {}, flop: {}, turn: {}, river: {} }
+  const preset = RANGE_STRATEGY_PRESETS.find(({ id }) => id === BTN_VS_BB_THREE_BET_PRESET_ID)!
+  expect(preset.grid.A4s).toEqual({ raise: 0.216, call: 0.784 })
+  expect(strategyRangeText(preset.grid, 'call')).toBe(BTN_VS_BB_THREE_BET_REFERENCE.callRange)
+  for (const [mode, preflopActions] of [[context, preset.preflopActions], [nl25, 'F-F-F-R2.5-F-R8'], [nl25, 'F-F-F-R2.5-F-R10']] as const) {
+    const pending = simulateHandProgression({ ...mode, preflopActions })
+    expect(studyHoldemSeatRanges(pending, drafts, mode)).toEqual({ BTN: charts.BTN.open.range, BB: BB_VS_BTN_REFERENCE.raiseRange })
+    const called = simulateHandProgression({ ...mode, preflopActions: `${preflopActions}-C`, board: 'Ts7h3s' })
+    expect(studyHoldemSeatRanges(called, drafts, mode)).toEqual({ BTN: BTN_VS_BB_THREE_BET_REFERENCE.callRange, BB: BB_VS_BTN_REFERENCE.raiseRange })
+  }
+  for (const line of ['F-F-F-R2.5-C-R10-C-F', 'F-F-F-R2.5-F-RAI-C', 'F-F-F-R2.5-F-R8-R18-C']) {
+    const preflop = analyzePreflopActions(line, 6, 30, nl25.gametype)
+    expect(preflop.invalidAction).toBeUndefined()
+    expect(studyHoldemPresetRange(preflop, 'BB', nl25)).toBeUndefined()
+    expect(studyHoldemPresetRange(preflop, 'BTN', nl25)).toBeUndefined()
   }
 })
 

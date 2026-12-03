@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { DEFAULT_SOLVED_NLH_SPOT as DEFAULT_OFFLINE_SPOT } from '../../../app/features/study/public/spot/default-solved-spot.ts'
 import { cards, handClass, parseRange } from '../../../app/data/public/poker.js'
-import { BB_VS_BTN_PRESET_ID, RANGE_STRATEGY_PRESETS } from '../../../app/data/public/range-strategy-presets.ts'
-import { BB_VS_BTN_REFERENCE, BB_VS_BTN_REFERENCE_SOURCE } from '../../../app/data/public/bb-vs-btn-reference.ts'
+import { BB_VS_BTN_PRESET_ID, RANGE_STRATEGY_PRESETS, BTN_VS_BB_THREE_BET_PRESET_ID } from '../../../app/data/public/range-strategy-presets.ts'
+import { BB_VS_BTN_REFERENCE, BB_VS_BTN_REFERENCE_SOURCE, BTN_VS_BB_THREE_BET_REFERENCE } from '../../../app/data/public/bb-vs-btn-reference.ts'
 import { strategyRangeText } from '../../../app/data/public/range-strategies.ts'
 import { sleep } from '../support/chromium.ts'
 import { openStudyRangeSettings, studyRangeTile, studyRangeInput, selectStudyRangeStreet, setStudyStreetRange, configureStudySolver } from '../support/study-controls.ts'
@@ -344,7 +344,31 @@ describe('Study action rail and strategy inspector', () => {
     await browser.clickSelector('[data-tst="study-range-action-continue"]')
     expect(await browser.eval(`document.querySelector('${studyRangeInput}').value`)).toBe(BB_VS_BTN_REFERENCE.range)
     await browser.clickSelector('[data-tst="study-range-action-raise"]')
+    expect(await browser.eval(`document.querySelector('${source}').textContent`)).toContain('3-bet 范围')
     expect(await browser.eval(`document.querySelector('[data-preview-hand="AA"]').dataset.rangeWeight`)).toBe('1')
+  }, 30_000)
+
+  test('Study loads BB 3-bet and BTN call separately on a three-bet flop', async () => {
+    const { ctx, cdp: browser } = getWorkbench()
+    if (!browser) return
+    const query = 'gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-F-F-R2.5-F-R8-C&board=Ts7h3s&history_spot=0'
+    await browser.navigate(`${ctx.baseUrl}/study/strategy?${query}`)
+    await openStudyRangeSettings(browser)
+    const input = `document.querySelector('${studyRangeInput}')`
+    const source = `document.querySelector('[data-tst="study-range-preview-source"]')`
+    expect(await browser.eval(`${input}.value`)).toBe(BB_VS_BTN_REFERENCE.raiseRange)
+    expect(await browser.eval(`${source}.textContent`)).toContain('BB 3-bet 范围')
+    await browser.clickSelector(`[data-tst="study-range-preset"][data-strategy-id="preset:${BB_VS_BTN_PRESET_ID}"]`)
+    expect(await browser.eval(`${input}.value`)).toBe(BB_VS_BTN_REFERENCE.raiseRange)
+    expect(await browser.eval(`document.querySelector('[data-tst="study-range-action-raise"]').getAttribute('aria-pressed')`)).toBe('true')
+    await browser.clickSelector(studyRangeTile('flop', 'BTN'))
+    expect(await browser.eval(`${input}.value`)).toBe(BTN_VS_BB_THREE_BET_REFERENCE.callRange)
+    expect(await browser.eval(`${source}.textContent`)).toContain('BTN 跟注 BB 3-bet 范围')
+    await browser.clickSelector(`[data-tst="study-range-preset"][data-strategy-id="preset:${BTN_VS_BB_THREE_BET_PRESET_ID}"]`)
+    expect(await browser.eval(`${input}.value`)).toBe(BTN_VS_BB_THREE_BET_REFERENCE.callRange)
+    await browser.clickSelector('[data-tst="study-range-action-raise"]')
+    expect(await browser.eval(`${input}.value`)).toBe(BTN_VS_BB_THREE_BET_REFERENCE.raiseRange)
+    expect(await browser.eval(`${source}.textContent`)).toContain('4-bet 范围')
   }, 30_000)
 
   test('Study opens range settings at the top and keeps the editor two lines tall', async () => {

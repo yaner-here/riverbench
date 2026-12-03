@@ -11,6 +11,7 @@ type ImportStatus = 'board' | 'blocked' | 'empty' | 'imported'
 type ImportStrategy = Pick<RangeStrategyRecord, 'id' | 'name' | 'depth' | 'grid'> & {
   preset?: boolean
   defaultImportAction?: RangeStrategyAction
+  raiseAction?: '3-bet' | '4-bet'
 }
 export type RangeStrategySelection = { id: string; action: RangeStrategyAction; label: string; range: string }
 
@@ -26,6 +27,7 @@ const selectClass = 'h-8 w-full min-w-0 rounded-sm border border-white/10 bg-pap
 type RangeStrategyImportProps = {
   testIdPrefix: 'study'
   selection?: RangeStrategySelection
+  preferredAction?: { presetId: string; action: RangeStrategyAction }
   onSelect: (selection: RangeStrategySelection) => void
 } | {
   testIdPrefix: 'trainer'
@@ -45,8 +47,8 @@ export function RangeStrategyImport(handle: Handle<RangeStrategyImportProps>) {
   let importedTarget = ''
   let expanded = false
   const readPalette = watchRangeStrategyPalette(handle)
-  const presets = (): ImportStrategy[] => RANGE_STRATEGY_PRESETS.map(({ id, name, depth, grid, defaultImportAction }) => ({
-    id: `preset:${id}`, name: name[getUiLocale(handle)], depth, grid, preset: true, defaultImportAction,
+  const presets = (): ImportStrategy[] => RANGE_STRATEGY_PRESETS.map(({ id, name, depth, grid, defaultImportAction, raiseAction }) => ({
+    id: `preset:${id}`, name: name[getUiLocale(handle)], depth, grid, preset: true, defaultImportAction, raiseAction,
   }))
 
   const loadStrategies = async () => {
@@ -98,22 +100,32 @@ export function RangeStrategyImport(handle: Handle<RangeStrategyImportProps>) {
     const study = props.testIdPrefix === 'study'
     const activeId = study ? props.selection?.id : selectedId
     const activeAction = study ? props.selection?.action : selectedAction
+    const preferredAction = study ? props.preferredAction : undefined
     const selected = [...systemPresets, ...strategies].find(({ id }) => id === activeId)
     const actions = selected ? strategyRangeActions(selected.grid) : []
     const { testIdPrefix } = props
     const targets = study ? [] : props.targets
     const targetLabel = (!study && props.targetLabel) || ((seat: string) => seat)
+    const actionLabel = (strategy: ImportStrategy, action: RangeStrategyAction) =>
+      action === 'raise' && strategy.raiseAction
+        ? text(`${strategy.raiseAction} 范围`, `${strategy.raiseAction} range`)
+        : text(...actionLabels[action])
     const choose = (strategy: ImportStrategy, action: RangeStrategyAction) => {
       status = undefined
       if (study) {
         const range = strategyRangeText(strategy.grid, action)
-        if (range) props.onSelect({ id: strategy.id, action, label: `${strategy.name} · ${text(...actionLabels[action])}`, range })
+        if (range) props.onSelect({ id: strategy.id, action, label: `${strategy.name} · ${actionLabel(strategy, action)}`, range })
         else status = 'empty'
       } else {
         selectedId = strategy.id
         selectedAction = action
       }
       void handle.update()
+    }
+    const loadStrategy = (strategy: ImportStrategy) => {
+      const previousAction = activeId === strategy.id ? activeAction : undefined
+      const suggestedAction = preferredAction && strategy.id === `preset:${preferredAction.presetId}` ? preferredAction.action : undefined
+      choose(strategy, previousAction ?? suggestedAction ?? strategy.defaultImportAction ?? 'continue')
     }
     const selectedTarget = targets.includes(target) ? target : targets[0]
     const statusText = {
@@ -134,7 +146,7 @@ export function RangeStrategyImport(handle: Handle<RangeStrategyImportProps>) {
           {items.map((strategy) => (
             <RangeStrategyCard key={strategy.id} name={strategy.name} depth={strategy.depth} grid={strategy.grid} palette={palette}
               testId={`${testIdPrefix}-range-${strategy.preset ? 'preset' : 'strategy'}`} strategyId={strategy.id} selected={activeId === strategy.id}
-              onLoad={() => choose(strategy, (activeId === strategy.id ? activeAction : undefined) ?? strategy.defaultImportAction ?? 'continue')}
+              onLoad={() => loadStrategy(strategy)}
             />
           ))}
         </div>
@@ -165,7 +177,7 @@ export function RangeStrategyImport(handle: Handle<RangeStrategyImportProps>) {
               {actions.map((action) => (
                 <button key={action} type="button" class="rw-toggle-btn" aria-pressed={activeAction === action}
                   data-tst={`study-range-action-${action}`} mix={on('click', () => choose(selected, action))}>
-                  {text(...actionLabels[action])}
+                  {actionLabel(selected, action)}
                 </button>
               ))}
             </div>
@@ -185,7 +197,7 @@ export function RangeStrategyImport(handle: Handle<RangeStrategyImportProps>) {
                   })}
                 >
                   {actions.length ? actions.map((action) =>
-                    <option key={action} value={action}>{text(...actionLabels[action])}</option>
+                    <option key={action} value={action}>{actionLabel(selected, action)}</option>
                   ) : <option value="">{text('策略没有可导入的行动', 'No importable actions')}</option>}
                 </select>
               </label>

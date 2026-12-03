@@ -1,6 +1,6 @@
 import { conditionStudyHoldemRange } from '../../../../data/public/study-range-conditioning.ts'
 import { on, type Handle } from 'remix/component'
-import { BB_VS_BTN_REFERENCE } from '../../../../data/public/bb-vs-btn-reference.ts'
+import { BB_VS_BTN_REFERENCE, BTN_VS_BB_THREE_BET_REFERENCE } from '../../../../data/public/bb-vs-btn-reference.ts'
 import { defaultStudyHoldemRange, studyHoldemPresetRange, type StudyRangeContext } from '../../../../data/public/study-holdem-ranges.ts'
 import { type HandProgressionState } from '../../../../data/public/hand-progression.ts'
 import type { StudySeatRanges } from '../../../../data/public/full-tree.ts'
@@ -12,6 +12,13 @@ import { StudyRangeThumbnail, studyRangeBoardSizes, type ResolveStudyRangeWeight
 
 export type StudyRangesByStreet = Record<StudyStreet, Record<string, string>>
 export type RangeSelection = { street: StudyStreet; seat: string }
+
+const pokerPracticeSources = new Map([
+  [BB_VS_BTN_REFERENCE.callRange, 'bbPresetCall'],
+  [BB_VS_BTN_REFERENCE.range, 'bbPresetContinue'],
+  [BB_VS_BTN_REFERENCE.raiseRange, 'bbPresetThreeBet'],
+  [BTN_VS_BB_THREE_BET_REFERENCE.callRange, 'btnPresetCallThreeBet'],
+] as const)
 export function studyHoldemRange(
   state: HandProgressionState, ranges: StudyRangesByStreet, street: StudyStreet, seat: string, context: StudyRangeContext,
 ): string {
@@ -52,10 +59,7 @@ export function studyRangeOverview(
     defaultSource: (seat: string) => {
       const presetRange = studyHoldemPresetRange(state.preflop, seat, context)
       if (!presetRange) return 'default'
-      if (seat !== 'BB') return 'preset'
-      if (presetRange === BB_VS_BTN_REFERENCE.callRange) return 'bbPresetCall'
-      if (presetRange === BB_VS_BTN_REFERENCE.range) return 'bbPresetContinue'
-      return 'bbReference'
+      return pokerPracticeSources.get(presetRange) ?? (seat === 'BB' ? 'bbReference' : 'preset')
     },
     getRange: (street: StudyStreet, seat: string) => drafts[street][seat]?.trim() || getDefaultRange(street, seat) }
 }

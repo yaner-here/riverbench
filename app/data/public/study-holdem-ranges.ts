@@ -1,5 +1,5 @@
 import { cash6Max100BbChart } from './cash-6max-100bb-reference.ts'
-import { BB_VS_BTN_REFERENCE } from './bb-vs-btn-reference.ts'
+import { BB_VS_BTN_REFERENCE, BB_VS_BTN_THREE_BET_SIZE, BTN_VS_BB_THREE_BET_REFERENCE } from './bb-vs-btn-reference.ts'
 import { analyzePreflopActions, derivePreflopRangeForSeat, type PreflopActionAnalysis } from './hand-progression.ts'
 import { NL25_LIMP_PROFILE } from './nl25-game-modes.ts'
 export type StudyRangeContext = { gametype: string; depth: string | number }
@@ -12,13 +12,21 @@ export function studyHoldemPresetRange(preflop: PreflopActionAnalysis, seat: str
   const { gametype, depth } = context
   const nl25Preset = usesNl25StudyPresets(context)
   if (preflop.seats.length !== 6 || (!nl25Preset && Number(depth) !== 100) || !/^Cash6m/i.test(gametype) || /ante|straddle/i.test(gametype) ||
-    preflop.raisesCount > 1) return
-  const opener = preflop.steps.find(({ kind }) => kind === 'raise' || kind === 'allin')
+    preflop.raisesCount > 2) return
+  const [opener, threeBet] = preflop.steps.filter(({ kind }) => kind === 'raise' || kind === 'allin')
   if (opener?.kind === 'allin' || preflop.steps.some(({ kind, index }) => kind === 'call' && (!opener || index < opener.index))) return
-  if (seat === 'BB') {
+  const btnOpen = opener?.pos === 'BTN' && opener.committedAfter === 2.5
+  if (threeBet) {
+    // 8 BB is the NL25 solver size and 10 BB is the regular Study preview size.
+    const matchingSize = threeBet.committedAfter === BB_VS_BTN_THREE_BET_SIZE || threeBet.committedAfter === 10 ||
+      (nl25Preset && threeBet.committedAfter === 8)
+    if (!btnOpen || threeBet.pos !== 'BB' || threeBet.kind !== 'raise' || !matchingSize ||
+      preflop.steps.some(({ kind, pos, index }) => kind === 'call' && (pos !== 'BTN' || index < threeBet.index))) return
+    if (seat === 'BB') return BB_VS_BTN_REFERENCE.raiseRange
+    if (seat === 'BTN' && preflop.readyForFlop) return BTN_VS_BB_THREE_BET_REFERENCE.callRange
+  } else if (seat === 'BB') {
     const called = preflop.steps.some(({ pos, kind }) => pos === 'BB' && kind === 'call')
-    if (opener?.pos === 'BTN' && opener.committedAfter === 2.5 &&
-        !preflop.steps.some(({ pos, kind }) => pos !== 'BB' && kind === 'call')) {
+    if (btnOpen && !preflop.steps.some(({ pos, kind }) => pos !== 'BB' && kind === 'call')) {
       if (called) return BB_VS_BTN_REFERENCE.callRange
       if (preflop.actorPos === 'BB') return BB_VS_BTN_REFERENCE.range
       return

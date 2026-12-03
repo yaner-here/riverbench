@@ -1,4 +1,4 @@
-import { BB_VS_BTN_REFERENCE, BB_VS_BTN_REFERENCE_SOURCE } from './bb-vs-btn-reference.ts'
+import { BB_VS_BTN_REFERENCE, BB_VS_BTN_REFERENCE_SOURCE, BB_VS_BTN_THREE_BET_SIZE, BTN_VS_BB_THREE_BET_REFERENCE } from './bb-vs-btn-reference.ts'
 import { CASH_6MAX_100BB_CHARTS, CASH_6MAX_100BB_OPENERS, CASH_6MAX_100BB_SOURCE } from './cash-6max-100bb-reference.ts'
 import type { RangeStrategyAction, RangeStrategyGrid, RangeStrategyInput } from './range-strategies.ts'
 
@@ -9,6 +9,7 @@ interface RangeStrategyPreset extends Omit<RangeStrategyInput, 'name'> {
   preflopActions: string
   historySpot: number
   defaultImportAction?: RangeStrategyAction
+  raiseAction?: '3-bet' | '4-bet'
 }
 
 function preset(
@@ -22,10 +23,11 @@ function preset(
 }
 
 export const BB_VS_BTN_PRESET_ID = 'bb-vs-btn-srp'
+export const BTN_VS_BB_THREE_BET_PRESET_ID = 'btn-vs-bb-3bet'
 
 export const RANGE_STRATEGY_PRESET_SOURCES = [
   { name: 'RFI · GTO MAX AI', url: CASH_6MAX_100BB_SOURCE },
-  { name: 'BB · Poker Practice', url: BB_VS_BTN_REFERENCE_SOURCE },
+  { name: 'BTN / BB · Poker Practice', url: BB_VS_BTN_REFERENCE_SOURCE },
 ]
 
 export const RANGE_STRATEGY_PRESETS: readonly RangeStrategyPreset[] = [
@@ -37,5 +39,12 @@ export const RANGE_STRATEGY_PRESETS: readonly RangeStrategyPreset[] = [
     ...preset(BB_VS_BTN_PRESET_ID, { zh: 'BB 对 BTN 2.5BB 开池', en: 'BB vs BTN 2.5 BB open' }, 'BB',
       'F-F-F-R2.5-F', 5, BB_VS_BTN_REFERENCE.grid),
     defaultImportAction: 'call',
+    raiseAction: '3-bet',
+  },
+  {
+    ...preset(BTN_VS_BB_THREE_BET_PRESET_ID, { zh: 'BTN 对 BB 3-bet', en: 'BTN vs BB 3-bet' }, 'BTN',
+      `F-F-F-R2.5-F-R${BB_VS_BTN_THREE_BET_SIZE}`, 6, BTN_VS_BB_THREE_BET_REFERENCE.grid),
+    defaultImportAction: 'call',
+    raiseAction: '4-bet',
   },
 ]
