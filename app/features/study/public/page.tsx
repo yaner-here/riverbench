@@ -2385,7 +2385,24 @@ export const StudyPage = clientEntry(
         void handle.update()
       }
 
+      const saveSeatRange = (street: StudyStreet, seat: string, range?: string) => {
+        if (range === undefined) delete customSeatRanges[street][seat]
+        else customSeatRanges[street][seat] = range
+        try {
+          writeStudySeatRange(window.localStorage, street, seat, range)
+        } catch {}
+        void handle.update()
+        if (street !== currentStreet || !handProg.currentActivePositions.includes(seat)) return
+        // Confirming an unsaved edit can also start a solve in the same click.
+        const seq = requestSeq
+        queueMicrotask(() => {
+          if (!handle.signal.aborted && seq === requestSeq) void loadSpotSolution()
+        })
+      }
       let rangeOverview: ReturnType<typeof studyRangeOverview> | undefined
+      const getRangeOverview = () => rangeOverview ??= studyRangeOverview(
+        handProg, boardCardsList, customSeatRanges, { gametype, depth }, saveSeatRange,
+      )
       const workspace = (
         <section
           id="study"
@@ -2447,6 +2464,7 @@ export const StudyPage = clientEntry(
                 colorByCode={colorByCode}
                 boardCardsList={boardCardsList}
                 preflopAnalysis={preflopAnalysis}
+                getPreflopRange={(seat) => getRangeOverview().getRange('preflop', seat)}
                 savedRanges={customSeatRanges}
                 solvingCfr={solvingCfr}
                 flopSteps={flopSteps}
@@ -2731,20 +2749,7 @@ export const StudyPage = clientEntry(
           {renderSolverSettings(currentStreet, handProg)}
           <StudyRangeSettingsDialog
             solveUnavailable={customSolveUnavailable}
-            getOverview={() => rangeOverview ??= studyRangeOverview(handProg, boardCardsList, customSeatRanges, { gametype, depth }, (street, seat, range) => {
-              if (range === undefined) delete customSeatRanges[street][seat]
-              else customSeatRanges[street][seat] = range
-              try {
-                writeStudySeatRange(window.localStorage, street, seat, range)
-              } catch {}
-              void handle.update()
-              if (street !== currentStreet || !handProg.currentActivePositions.includes(seat)) return
-              // Confirming an unsaved edit can also start a solve in the same click.
-              const seq = requestSeq
-              queueMicrotask(() => {
-                if (!handle.signal.aborted && seq === requestSeq) void loadSpotSolution()
-              })
-            })}
+            getOverview={getRangeOverview}
             setOpen={(open) => { showRangeSettings = open }}
             perSeat={customRangesBySeat}
             locks={customDraft.locks}

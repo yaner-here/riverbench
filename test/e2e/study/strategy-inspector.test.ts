@@ -292,6 +292,40 @@ describe('Study action rail and strategy inspector', () => {
     }
   }, 45_000)
 
+  test('Study default flop shows the same preflop ranges in the action rail and settings', async () => {
+    const { ctx, cdp: browser } = getWorkbench()
+    if (!browser) return
+    await browser.navigate(`${ctx.baseUrl}/study/strategy`)
+    await openStudyRangeSettings(browser)
+    await selectStudyRangeStreet(browser, 'preflop')
+
+    const ranges = await browser.eval<{ seat: string; matches: boolean; railHands: number; settingsHands: number }[]>(`(() => {
+      const coveredHands = canvas => {
+        const ctx = canvas.getContext('2d');
+        const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        let count = 0;
+        for (let y = 1; y < 52; y += 4) {
+          for (let x = 1; x < 52; x += 4) count += Number(data[(y * canvas.width + x) * 4 + 1] > 160);
+        }
+        return count;
+      };
+      return [...document.querySelectorAll('[data-tst="study-rail-range-thumbnail"][data-street="preflop"]')].map(tile => {
+        const seat = tile.dataset.seat;
+        const rail = tile.querySelector('canvas');
+        const settings = document.querySelector('[data-tst="study-range-tile"][data-street="preflop"][data-seat="' + seat + '"] canvas');
+        return { seat, matches: rail.toDataURL() === settings.toDataURL(), railHands: coveredHands(rail), settingsHands: coveredHands(settings) };
+      });
+    })()`)
+    expect(ranges.map(({ seat }) => seat)).toEqual(['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB'])
+    expect(ranges.filter(({ matches }) => !matches)).toEqual([])
+    for (const { seat, settingsHands } of ranges) {
+      if (seat === 'BTN' || seat === 'BB') {
+        expect(settingsHands).toBeGreaterThan(0)
+        expect(settingsHands).toBeLessThan(169)
+      }
+    }
+  }, 30_000)
+
   test('Study repaints the historical UTG thumbnail when saving its preflop range', async () => {
     const { ctx, cdp: browser } = getWorkbench()
     if (!browser) return
@@ -324,8 +358,8 @@ describe('Study action rail and strategy inspector', () => {
       }))`)
       await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL500R500&depth=100&preflop_actions=C&history_spot=1`)
       await openStudyRangeSettings(browser)
-      const original = await readPixels(rail)
-      expect(original).toEqual([204, 204])
+      const original = await readPixels(tile)
+      expect(await readPixels(rail)).toEqual(original)
 
       await setStudyStreetRange(browser, 'preflop', 'UTG', 'AA', false)
       expect(await readPixels(rail)).toEqual(original)
@@ -333,7 +367,7 @@ describe('Study action rail and strategy inspector', () => {
       await browser.clickSelector('[data-tst="study-range-confirm-save"]')
 
       const deadline = Date.now() + 3_000
-      while (Date.now() < deadline && (await readPixels(rail))[1]! > 160) await sleep(40)
+      while (Date.now() < deadline && (await readPixels(rail))[0]! < 180) await sleep(40)
       const saved = await readPixels(tile)
       expect(saved[0]).toBeGreaterThan(180)
       expect(saved[1]).toBeLessThan(160)
@@ -342,7 +376,7 @@ describe('Study action rail and strategy inspector', () => {
 
       await setStudyStreetRange(browser, 'preflop', 'UTG', '')
       const resetDeadline = Date.now() + 3_000
-      while (Date.now() < resetDeadline && (await readPixels(rail))[1] !== original[1]) await sleep(40)
+      while (Date.now() < resetDeadline && (await readPixels(rail))[0] !== original[0]) await sleep(40)
       expect(await readPixels(rail)).toEqual(original)
     } finally {
       await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier })
