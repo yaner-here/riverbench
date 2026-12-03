@@ -677,6 +677,8 @@ export const StudyPage = clientEntry(
         handProg.facingBetBb > 0 && !handProg[handProg.street].canRaise
       const streetStatus = streetStatusFromProgression(boardCards.length, handProg)
 
+      // Closing the street replaces the visible strategy with a board-picker preview.
+      const previousSpot = waitingStrategy?.spot ?? spot
       if (streetStatus.needsNextStreetCard) {
         const key = waitingNodeKey()
         if (isPreviousDecision(spot, streetStatus.street)) waitingStrategy = { key, spot }
@@ -750,6 +752,8 @@ export const StudyPage = clientEntry(
         statusMessage = message
         void handle.update()
       }
+      const acceptsPublishedProfile = (policy?: CachePolicy) => !customSolve && (!usePresetInputs || policy === 'only') &&
+        wasmBudget.iterations === undefined && wasmBudget.nashConvTarget === undefined
       const solveFullTreeNode = (algorithm: FullTreeAlgorithm, policy?: CachePolicy) => {
         const preview = createCurrentNodePreview()
         const lockPreview = customSolve && customDraft.locks.length
@@ -767,7 +771,7 @@ export const StudyPage = clientEntry(
           const manualRanges = Object.fromEntries(Object.entries(customSeatRanges[street]).filter(([pos]) => pos in seatRanges))
           return solveStudySpot(async (onProgress, signal, runs) => {
             const solved = await gtoSolver.solve({ location, model, policy: policy ?? 'bypass',
-              acceptPublishedProfile: !customSolve && (!usePresetInputs || policy === 'only') && wasmBudget.iterations === undefined,
+              acceptPublishedProfile: acceptsPublishedProfile(policy),
               fullTree: { preview: lockPreview ?? preview, algorithm, budget: wasmBudget, ranges: seatRanges, manualRanges,
                 locks: lockPreview ? customDraft.locks : undefined } }, { onProgress, signal,
               onPlanTrace: ({ model, trace, ...workerInput }, wasm) => runs.push({ phase: 'solve', seatRanges, workerInput, wasm }) })
@@ -782,7 +786,6 @@ export const StudyPage = clientEntry(
           seatRanges,
         })
       }
-      const previousSpot = spot
       const solvePostflopNode = async (policy?: CachePolicy) => {
         if (method.kind === 'unavailable') {
           spot = createCurrentNodePreview()
@@ -804,7 +807,7 @@ export const StudyPage = clientEntry(
               facingBetBb: handProg.facingBetBb,
             },
           }, {
-            policy, published: !customSolve && (!usePresetInputs || policy === 'only'),
+            policy, published: acceptsPublishedProfile(policy),
             displayPotBb: handProg.currentPotBb || pot,
             displayStackBb: handProg.actorStackBeforeBb || stack,
             reason,
@@ -833,7 +836,7 @@ export const StudyPage = clientEntry(
           facingBetBb: handProg.facingBetBb,
         }
         return runCfrForSpot({ node }, {
-          continuation, policy, published: !customSolve && (!usePresetInputs || policy === 'only') && wasmBudget.iterations === undefined, actorPos, villainPos, numOpponents,
+          continuation, policy, published: acceptsPublishedProfile(policy), actorPos, villainPos, numOpponents,
           displayPotBb: handProg.currentPotBb,
           displayStackBb: handProg.actorStackBeforeBb,
           potType: locked ? 'Nodelocked CFR' : handProg.potType,
@@ -856,7 +859,10 @@ export const StudyPage = clientEntry(
         return
       }
 
-      const cached = cacheKey ? spotCache.get(cacheKey) : undefined
+      const movingFromSolution = !fullTree && previousSpot.solverCursor &&
+        (previousSpot.board !== board || previousSpot.flopActions !== flopActions ||
+          previousSpot.turnActions !== turnActions || previousSpot.riverActions !== riverActions)
+      const cached = cacheKey && !movingFromSolution ? spotCache.get(cacheKey) : undefined
       if (cached) {
         spot = cached
         loadingSpot = false

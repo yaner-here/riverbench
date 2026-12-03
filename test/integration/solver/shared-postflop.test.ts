@@ -72,6 +72,13 @@ test('6s5s uses the same strategy through WASM, SQLite, the HTTP API and Trainer
         expect(actual.probs[action.code]).toBeCloseTo(row.probabilities[i]!, 4)
         expect(actual.actionEvs[action.code]).toBeCloseTo((row.action_evs[i]! + next.bettingNode!.seats[1]!.committed) / 1000, 2)
       }
+      const called = advanceGtoSolution(child, child.actions.find(action => action.kind === 'call')!)!
+      const turnLocation = { ...nextLocation, board: location.board + '2c', flopActions: nextLocation.flopActions + '-C', historySpot: 4 }
+      const turn = await gtoSolver.solve({ ...request, location: turnLocation, continuation: called,
+        model: preparePostflopModel(turnLocation, { ...model, facingBetBb: 0 }, ranges) })
+      expect(turn.solverProvenance).toMatchObject({ source: 'wasm', match: 'resolve', parentId: called.solutionId })
+      expect(turn.solverCursor!.ranges).toEqual(called.ranges)
+      expect(turn.solverCursor!.solutionId).not.toBe(called.solutionId)
       const again = child.actions.find(action => action.kind === 'raise')!
       const last = advanceGtoSolution(child, again)!
       const endLocation = { ...nextLocation, flopActions: nextLocation.flopActions + '-R' + again.sizeBb, historySpot: 4 }

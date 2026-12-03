@@ -607,6 +607,8 @@ describe('Study live solver and settings', () => {
       await browser.clickSelector(openSettings)
       expect(await browser.eval(`${target}.disabled`)).toBe(true)
       await browser.clickSelector('[data-tst="study-solver-settings-cancel"]')
+      // Published profiles carry no budget provenance. Request the default to use one.
+      await configureStudySolver(browser, { 'flop-wasm-iterations': '' })
       await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=F-F-F-R2.5-F-C&board=AsKd7c`)
       await waitForStatus('离线 GTO 数据库')
       expect(await browser.eval(fullRequests)).toBe(0)
@@ -739,7 +741,8 @@ describe('Study live solver and settings', () => {
       })
 
       await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL50R50&depth=100${line}`)
-      await waitFor(`(${status}).includes('离线 GTO 数据库')`)
+      // The saved one-iteration model cannot use an unversioned library strategy.
+      await waitFor(`${singleStreet} && !${fullTree}`)
       expect(await plans()).toBe(0)
       await configureStudySolver(browser, { 'flop-cache': 'only' })
       await browser.navigate(path)
