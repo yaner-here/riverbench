@@ -149,20 +149,6 @@
     --clr-plo4: #00b08d;
     --clr-plo5: #34d399;
 
-    /* Poker Actions */
-    --clr-F: #3d7cb8;
-    --clr-C: #5ab966;
-    --clr-X: #5ab966;
-    --clr-R1: #f03c3c;
-    --clr-R1_2: #dd3737;
-    --clr-R2: #ca3232;
-    --clr-R2_2: #b62e2e;
-    --clr-R3: #a32929;
-    --clr-R3_2: #902424;
-    --clr-R4: #7d1f1f;
-    --clr-R4_2: #6a1a1a;
-    --clr-R_default: #f03c3c;
-
     /* Grading Tokens */
     --app-clr-best_move: #82ded1;
     --app-clr-correct_move: #77be7e;

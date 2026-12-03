@@ -48,7 +48,7 @@ test('Study range matrix applies a selected action to the reach of a live hand',
   const weighted = full * hand.probs[action.code]
   const fullCell = await render()
   const weightedCell = await render(action)
-  expect(fullCell).toContain('var(--clr-hero)')
+  expect(fullCell).toContain('var(--clr-range)')
   expect(weightedCell).toContain(actionColorMap(spot.actions)[action.code]!)
   const asPercent = (cell?: string) => Number(cell?.match(/ ([\d.]+)%, var\(--palette-paper-elevation4\)/)?.[1])
   expect(asPercent(fullCell)).toBeCloseTo(full, 6)

@@ -6,6 +6,7 @@ import { type LocaleCode, t, type TranslationKey } from '../i18n/i18n.ts'
 import { watchLocale } from '../i18n/locale-scope.tsx'
 import { RiverWordmarkSvg, WorkbenchIcon } from '../icons.tsx'
 import { navigationLinkIndex } from './keyboard.ts'
+import type { AppearancePrefs } from '../../../data/public/settings-defaults.ts'
 import type { PokerVariant } from '../../../data/public/gto-library-types.ts'
 import { type MegaGroup, megaGroups, megaMenus } from './menu-model.ts'
 import { NavigationVariantMenu, NavigationLinks, NavigationMegaMenu } from './menus.tsx'
@@ -15,7 +16,7 @@ import { NavigationUpgradeDialog } from './upgrade-dialog.tsx'
 import {
   applyAppearancePrefs,
   loadAppearancePrefs,
-  hydrateAppearanceFromServer,
+  APPEARANCE_STORAGE_KEY,
 } from '../preferences/appearance-engine.ts'
 import {
   toggleFocusMode,
@@ -41,7 +42,7 @@ function tierDisplayLabel(tier: string): string {
 
 export const WorkbenchNavigation = clientEntry(
   import.meta.url,
-  function WorkbenchNavigation(handle: Handle<{ page?: WorkbenchPage; subpage?: string; initialLocale?: LocaleCode }>) {
+  function WorkbenchNavigation(handle: Handle<{ page?: WorkbenchPage; subpage?: string; initialLocale?: LocaleCode; initialAppearance?: AppearancePrefs }>) {
     let variant: PokerVariant = 'nlholdem'
     let ploExpanded = false
     let activeMega: MegaGroup | null = null
@@ -281,8 +282,12 @@ export const WorkbenchNavigation = clientEntry(
       if (handle.signal.aborted) return
       if (header) header.dataset.hydrated = 'true'
 
-      // 1. Apply local appearance & hotkeys immediately on boot
-      applyAppearancePrefs(loadAppearancePrefs(), { persistRemote: false })
+      applyAppearancePrefs(handle.props.initialAppearance ?? loadAppearancePrefs(), { persistRemote: false })
+      window.addEventListener('storage', (event) => {
+        if (event.storageArea === window.localStorage && event.key === APPEARANCE_STORAGE_KEY && event.newValue) {
+          applyAppearancePrefs(loadAppearancePrefs(), { persistRemote: false, persistLocal: false })
+        }
+      }, { signal: handle.signal })
       installGlobalHotkeys(handle.signal)
 
       if (document.body.dataset.userEmail) {
@@ -331,7 +336,7 @@ export const WorkbenchNavigation = clientEntry(
       window.addEventListener('rwb:open-upgrade', onOpenUpgrade, { signal: handle.signal })
       handle.signal.addEventListener('abort', stopPending, { once: true })
 
-      // 2. Hydrate user profile, active tier, appearance, hotkeys, locale & variant
+      // Hydrate user profile, active tier, hotkeys, locale & variant.
       void (async () => {
         try {
           const payload = await fetchAuthMeOnce()
@@ -349,7 +354,6 @@ export const WorkbenchNavigation = clientEntry(
               variant = payload.settings.variant
               ploExpanded = true
             }
-            hydrateAppearanceFromServer(payload.settings)
             hydrateHotkeysFromServer(payload.settings)
           }
           void handle.update()

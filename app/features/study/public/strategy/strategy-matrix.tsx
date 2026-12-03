@@ -81,7 +81,7 @@ export function StudyMatrixActionSummary(handle: Handle<StudyMatrixActionSummary
                 <span class="h-2.5 w-2.5 rounded-xs" style={{ background: clr }} />
                 <span class="text-text-primary">{a.label}</span>
                 {spot.heroRangeCount > 0 && frequency !== undefined ? (
-                  <span data-tst={`matrix-action-frequency-${a.code}`} style={{ color: a.kind === 'fold' ? 'var(--palette-text-secondary)' : clr }}>
+                  <span data-tst={`matrix-action-frequency-${a.code}`} style={{ color: clr }}>
                     {(frequency * 100).toFixed(1)}%
                   </span>
                 ) : null}
@@ -221,7 +221,7 @@ export function StudyStrategyMatrix(handle: Handle<StudyStrategyMatrixProps>) {
           const bg = !hasStrategy
             ? 'var(--palette-paper-elevation3)'
             : reach !== undefined
-              ? `linear-gradient(90deg, ${highlightColor ?? 'var(--clr-hero)'} ${reach * 100}%, var(--palette-paper-elevation4) ${reach * 100}%)`
+              ? `linear-gradient(90deg, ${highlightColor ?? 'var(--clr-range)'} ${reach * 100}%, var(--palette-paper-elevation4) ${reach * 100}%)`
               : highlightedAction
                 ? `linear-gradient(90deg, ${highlightColor} ${((probs[highlightedAction.code] ?? 0) * 100).toFixed(1)}%, var(--palette-paper-elevation4) ${((probs[highlightedAction.code] ?? 0) * 100).toFixed(1)}%)`
                 : cachedGradients[hand] ?? buildMatrixGradient(probs, spot.actions)

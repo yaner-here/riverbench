@@ -733,7 +733,6 @@
 }
 
 .rw-study-matrix {
-  --clr-F: var(--palette-paper-elevation7);
   container: study-matrix / inline-size;
 }
 

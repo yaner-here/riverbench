@@ -14,6 +14,7 @@ import solutionsController from './actions/solutions/controller.tsx'
 import studyController from './actions/study/controller.tsx'
 import userController from './actions/user/controller.tsx'
 import { createWorkbenchApiController } from './actions/workbench-api/controller.ts'
+import { pageSettingsProvider } from './shell/render-page.tsx'
 import { assets, rootDir } from './assets.ts'
 import { createLazySolveCache, type SolveCache } from './data/solve-cache.ts'
 import { createDrizzleStorageContext, type IStorageContext } from './data/storage/index.ts'
@@ -120,6 +121,7 @@ export function createAppRouter(options: AppRouterOptions = {}) {
         }),
       }),
       authSessionProvider(services.account),
+      pageSettingsProvider(services.account),
       render({ assets }),
     ],
   })

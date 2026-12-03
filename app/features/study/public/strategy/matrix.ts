@@ -3,13 +3,23 @@ import type { SpotSolutionModel } from '../../../../data/public/spot-solution.ts
 import { studyCopy } from '../copy.ts'
 import type { LocaleCode } from '../../../../ui/public/i18n/i18n.ts'
 
-export function getActionColor(kind: SpotAction['kind'], aggIndex = 0): string {
+export function betSizeColor(potPercent: number): string {
+  if (potPercent <= 50) return 'var(--clr-small)'
+  if (potPercent <= 75) return 'var(--clr-medium)'
+  if (potPercent <= 100) return 'var(--clr-large)'
+  return 'var(--clr-overbet)'
+}
+
+export function getActionColor({ kind, code }: Pick<SpotAction, 'kind' | 'code'>): string {
   if (kind === 'fold') return 'var(--clr-F)'
   if (kind === 'call') return 'var(--clr-C)'
   if (kind === 'check') return 'var(--clr-X)'
-  if (kind === 'allin') return 'var(--clr-R4)'
-  const raiseVars = ['var(--clr-R1)', 'var(--clr-R2)', 'var(--clr-R3)', 'var(--clr-R4)']
-  return raiseVars[Math.min(aggIndex, raiseVars.length - 1)]!
+  if (kind === 'allin') return 'var(--clr-overbet)'
+  if (kind === 'bet') {
+    const match = /^B(\d+(?:\.\d+)?)$/.exec(code)
+    if (match) return betSizeColor(Number(match[1]))
+  }
+  return 'var(--clr-R1)'
 }
 
 function raiseSize(action: SpotAction): number {
@@ -28,12 +38,10 @@ export function actionColorMap(actions: readonly SpotAction[]): Record<string, s
   }))
 
   const map: Record<string, string> = {}
-  let aggIdx = 0
   for (const action of actions) {
     map[action.code] = action.kind === 'raise'
-      ? raiseColors.get(raiseSize(action)) ?? getActionColor(action.kind)
-      : getActionColor(action.kind, aggIdx)
-    if (action.kind === 'bet' || action.kind === 'raise') aggIdx++
+      ? raiseColors.get(raiseSize(action)) ?? getActionColor(action)
+      : getActionColor(action)
   }
   return map
 }

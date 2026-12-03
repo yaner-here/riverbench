@@ -9,7 +9,8 @@ import {
   formatBetValue,
   formatEvValue,
   getPreferredSeat,
-  hydrateAppearanceFromServer,
+  loadAppearancePrefs,
+  parseSavedAppearance,
   normalizeAppearancePrefs,
 } from '../../../app/ui/public/preferences/appearance-engine.ts'
 import { installDomGlobals } from '../../support/dom-globals.ts'
@@ -35,9 +36,8 @@ test('saved temporary action palettes return to the original preset colors', () 
     },
   })
   expect(savedAqua.colors).toEqual(aqua.colors)
-  expect(normalizeAppearancePrefs({
-    ...defaults, preset: 'custom', colors: { ...defaults.colors, fold: '#ababab' },
-  }).colors.fold).toBe('#ababab')
+  const customColors = { ...defaults.colors, ...bright }
+  expect(normalizeAppearancePrefs({ ...defaults, preset: 'custom', colors: customColors }).colors).toEqual(customColors)
 })
 
 test('Appearance Engine defines all 11 presets, 19 color slots, 2/4 deck toggle, shadows, seats & units', () => {
@@ -104,7 +104,7 @@ test('applying a light blank-card theme preserves local settings if account sett
     expect(env.cssProps.get('--palette-paper-elevation9')).toBe('#64748b')
     expect(env.cssProps.get('--palette-primary-main')).toBe('#047857')
 
-    const preservedAppearance = hydrateAppearanceFromServer({ appearanceJson: '{}' })
+    const preservedAppearance = parseSavedAppearance('{}') ?? loadAppearancePrefs()
     expect(preservedAppearance.theme).toBe('light')
     expect(preservedAppearance.cardTheme).toBe('blank')
     expect(preservedAppearance.preset).toBe(localAppearance.preset)

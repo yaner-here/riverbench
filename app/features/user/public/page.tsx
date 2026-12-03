@@ -17,7 +17,6 @@ import {
   APPEARANCE_CHANGE_EVENT,
   applyAppearancePrefs,
   applyPresetToPrefs,
-  hydrateAppearanceFromServer,
   loadAppearancePrefs,
 } from '../../../ui/public/preferences/appearance-engine.ts'
 import {
@@ -85,7 +84,7 @@ const APPEARANCE_TABS: readonly AppearanceTabKey[] = ['colors', 'cards', 'text',
 
 export const UserPage = clientEntry(
   import.meta.url,
-  function UserPage(handle: Handle<{ section?: string; initialLocale?: LocaleCode }>) {
+  function UserPage(handle: Handle<{ section?: string; initialLocale?: LocaleCode; initialAppearance?: AppearancePrefs }>) {
     const locale = watchLocale(handle, handle.props.initialLocale)
 
     // Account & Quota state
@@ -122,7 +121,7 @@ export const UserPage = clientEntry(
 
     // Appearance state
     let appearanceTab: AppearanceTabKey = 'colors'
-    let appearance: AppearancePrefs = createDefaultAppearancePrefs()
+    let appearance = handle.props.initialAppearance ?? createDefaultAppearancePrefs()
     let activeTableSize = 6
 
     // Hotkeys state
@@ -256,7 +255,7 @@ export const UserPage = clientEntry(
           userTier = document.body?.dataset?.userTier || userTier
         }
       }
-      appearance = loadAppearancePrefs()
+      appearance = handle.props.initialAppearance ?? loadAppearancePrefs()
       hotkeys = loadHotkeysPrefs()
       replayKeys = currentReplayArrowKeys()
       railKeys = currentStudyActionRailKeys()
@@ -331,7 +330,6 @@ export const UserPage = clientEntry(
               }
             }
             if (me.settings) {
-              appearance = hydrateAppearanceFromServer(me.settings)
               hotkeys = hydrateHotkeysFromServer(me.settings)
               replayKeys = hotkeys.replayer.arrowNav
               if (me.settings.gameSettingsJson) {

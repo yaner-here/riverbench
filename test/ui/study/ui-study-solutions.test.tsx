@@ -218,6 +218,18 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
     ).toEqual(['Cash9mAnte_9mNL100R100'])
   })
 
+  test('bet codes use their configured pot-size color when the available actions change', () => {
+    const bets = ['B125', 'B100', 'B75', 'B50', 'B33'].map((code) => ({
+      code, label: code, kind: 'bet' as const, totalFreq: 0.2, combosCount: 1,
+    }))
+    const expected = {
+      B125: 'var(--clr-overbet)', B100: 'var(--clr-large)', B75: 'var(--clr-medium)',
+      B50: 'var(--clr-small)', B33: 'var(--clr-small)',
+    }
+    expect(actionColorMap(bets)).toEqual(expected)
+    expect(actionColorMap([bets[0]!])).toEqual({ B125: expected.B125 })
+  })
+
   test('Raise colors deepen with amount and share shades for equal sizes', () => {
     const actions = [
       { code: 'R9', sizeBb: 9 },
@@ -248,7 +260,8 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
     )
     expect(grad).toContain('linear-gradient(90deg')
     expect(grad).toContain('var(--clr-X)')
-    expect(grad).toContain('var(--clr-R1)')
+    expect(grad).toContain('var(--clr-small)')
+    expect(grad).toContain('var(--clr-medium)')
 
     const solved = solveCustomSpotInBrowser({
       board: 'Ts7h3sJh',

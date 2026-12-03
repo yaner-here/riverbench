@@ -5,7 +5,8 @@ import { renderToStream } from 'remix/component/server'
 import { rootDir } from '../../../app/assets.ts'
 import { router } from '../../../app/router.ts'
 import { WorkbenchNavigation } from '../../../app/ui/public/navigation/navigation.tsx'
-import { defaultAppearance, parseAppearance } from '../../../app/ui/public/preferences/settings-model.ts'
+import { parseSavedAppearance } from '../../../app/ui/public/preferences/appearance-engine.ts'
+import { createDefaultAppearancePrefs } from '../../../app/data/public/settings-defaults.ts'
 
 test('Account popover menu exposes all 6 /user settings routes plus Logout', async () => {
   const resolveClientEntry = async (_id: string, component: { name: string }) => ({
@@ -40,22 +41,14 @@ test('User Settings SSR routes (/user/:section) render left rail and section vie
   }
 })
 
-test('appearance profile accepts exactly the supported model and rejects injected or partial data', () => {
-  const fixture = defaultAppearance()
-  fixture.theme = 'light'
-  fixture.colors.call = '#ABCDEF'
-  expect(parseAppearance(JSON.stringify(fixture))).toEqual({
-    ...fixture,
-    colors: { ...fixture.colors, call: '#abcdef' },
-  })
-  expect(parseAppearance(JSON.stringify({ ...fixture, theme: 'sepia' }))).toBeNull()
-  expect(parseAppearance(JSON.stringify({ ...fixture, version: 2 }))).toBeNull()
-  expect(parseAppearance(JSON.stringify({ ...fixture, sendTo: 'https://example.com' }))).toBeNull()
-  expect(parseAppearance(JSON.stringify({ ...fixture, colors: { ...fixture.colors, call: 'url(example)' } }))).toBeNull()
-  expect(parseAppearance(JSON.stringify({ ...fixture, colors: { call: '#abcdef' } }))).toBeNull()
-  expect(parseAppearance(JSON.stringify({ ...fixture, colors: { ...fixture.colors, pog: '#abcdef' } }))).toBeNull()
-  expect(parseAppearance(' '.repeat(8193) + JSON.stringify(fixture))).toBeNull()
-  expect(defaultAppearance().colors.call).not.toBe(fixture.colors.call)
+test('saved appearance normalizes valid slots and discards invalid CSS before rendering', () => {
+  const defaults = createDefaultAppearancePrefs()
+  expect(parseSavedAppearance(JSON.stringify({
+    colors: { call: '#ABCDEF', check: 'url(example)', unknown: '#aaaaaa' },
+  }))?.colors).toEqual({ ...defaults.colors, call: '#abcdef' })
+  for (const invalid of [undefined, '{', '[]', 'null', '{}']) {
+    expect(parseSavedAppearance(invalid)).toBeUndefined()
+  }
 })
 
 test('replay arrow preference alone persists in local storage, defaults on, and handles stale values', async () => {

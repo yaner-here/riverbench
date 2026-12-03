@@ -1,3 +1,4 @@
+import { betSizeColor } from './matrix.ts'
 import { getUiLocale } from '../../../../ui/public/i18n/locale-scope.tsx'
 import { studyCopy } from '../copy.ts'
 import { on } from 'remix/component'
@@ -220,9 +221,9 @@ export function StudyFlopReports(handle: Handle<StudyFlopReportsProps>) {
                       <td>{row.ipEv.toFixed(2)}</td>
                       <td class="min-w-[140px]">
                         <div class="flex h-2.5 w-full overflow-hidden rounded-sm">
-                          <span style={{ width: `${b125 * 100}%`, background: 'var(--clr-R3)' }} />
-                          <span style={{ width: `${b75 * 100}%`, background: 'var(--clr-R2)' }} />
-                          <span style={{ width: `${b33 * 100}%`, background: 'var(--clr-R1)' }} />
+                          <span style={{ width: `${b125 * 100}%`, background: betSizeColor(125) }} />
+                          <span style={{ width: `${b75 * 100}%`, background: betSizeColor(75) }} />
+                          <span style={{ width: `${b33 * 100}%`, background: betSizeColor(33) }} />
                           <span style={{ width: `${chk * 100}%`, background: 'var(--clr-X)' }} />
                         </div>
                       </td>

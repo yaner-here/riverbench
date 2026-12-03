@@ -2,6 +2,8 @@ import type { ScriptEntry } from 'remix/assets'
 import type { Handle } from 'remix/component'
 import { ImportMap } from 'remix/component/server'
 
+import { createDefaultAppearancePrefs, type AppearancePrefs } from '../data/public/settings-defaults.ts'
+import { appearanceColorVariables } from '../ui/public/preferences/appearance-engine.ts'
 import type { PublicUser } from '../data/storage/interfaces.ts'
 import { WorkbenchGuide } from '../ui/guide.tsx'
 import { isGuideGroup } from '../ui/public/guide/guide-content.ts'
@@ -28,6 +30,7 @@ export interface DocumentProps {
   scriptEntry?: ScriptEntry
   nonce?: string
   studyLocation?: StudyUrlParams
+  initialAppearance?: AppearancePrefs
   currentUser?: PublicUser | null
   locale?: LocaleCode
 }
@@ -80,13 +83,21 @@ export function Document(handle: Handle<DocumentProps>) {
       nonce,
       scriptEntry,
       currentUser = null,
+      initialAppearance,
       locale = 'zh',
     } = handle.props
+    const appearance = initialAppearance ?? createDefaultAppearancePrefs()
     const guide = subpage === 'guide' && isGuideGroup(page) ? page : null
     const titleKey = guide ? guideTitleKeys[guide] : page === 'login' && subpage === 'register' ? 'page.register' : titleKeys[page]
 
     return (
-      <html lang={localeHtmlLang(locale)} data-locale={locale} data-title-key={titleKey}>
+      <html
+        lang={localeHtmlLang(locale)}
+        data-locale={locale}
+        data-title-key={titleKey}
+        data-theme={appearance.theme}
+        style={appearanceColorVariables(appearance)}
+      >
         <head>
           <meta charSet="utf-8" />
           <meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -118,7 +129,7 @@ export function Document(handle: Handle<DocumentProps>) {
           data-user-email={currentUser?.email ?? ''}
           data-user-tier={currentUser?.subscriptionTier ?? ''}
         >
-          {page !== 'login' && <WorkbenchNavigation page={page} subpage={subpage} initialLocale={locale} />}
+          {page !== 'login' && <WorkbenchNavigation initialAppearance={initialAppearance} page={page} subpage={subpage} initialLocale={locale} />}
           <main class="rw-main min-w-0">
             {guide ? (
               <WorkbenchGuide active={guide} locale={locale} />
@@ -135,7 +146,7 @@ export function Document(handle: Handle<DocumentProps>) {
             ) : page === 'analyze' ? (
               <AnalyzePage active subpage={subpage} initialLocale={locale} />
             ) : (
-              <UserPage section={subpage} initialLocale={locale} />
+              <UserPage initialAppearance={initialAppearance} section={subpage} initialLocale={locale} />
             )}
           </main>
         </body>

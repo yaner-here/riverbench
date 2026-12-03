@@ -516,6 +516,53 @@ describe('Study action rail and strategy inspector', () => {
     }
   }, 20_000)
 
+  test('Study uses the saved action colors on first paint and after refreshing with an old preview', async () => {
+    const { ctx, cdp: browser } = getWorkbench()
+    const settingsUrl = ctx.baseUrl + '/accounts/settings/'
+    const saved = await (await fetch(settingsUrl)).json()
+    const original = JSON.parse(saved.appearanceJson)
+    const colors = { ...original.colors, fold: '#123456', check: '#894512', small: '#654321' }
+    const save = (appearance: unknown) => fetch(settingsUrl, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ appearance }),
+    })
+    const url = ctx.baseUrl + '/study/study?gametype=Cash6mGeneral_6mNL50R50&depth=100&board=AsKd7c&preflop_actions=F-F-F-R2.5-F-C'
+    try {
+      expect((await save({ ...original, colors })).ok).toBe(true)
+      const html = await (await fetch(url)).text()
+      const root = html.match(/<html\b[^>]*>/)?.[0]
+      expect(root).toMatch(/--clr-F:\s*#123456/)
+      expect(root).toMatch(/--clr-X:\s*#894512/)
+      if (!browser) return
+
+      await browser.navigate(url)
+      const oldSlots = 'call check fold raise small medium large overbet range gradientStart gradientEnd oop ip oopPlus'.split(' ')
+      const oldPreview = { version: 1, theme: 'dark', colors: Object.fromEntries(oldSlots.map(key => [key, '#111111'])) }
+      await browser.eval(`localStorage.setItem('rw-v1-appearance-preview', JSON.stringify(${JSON.stringify(oldPreview)}))`)
+      await browser.navigate(url)
+      const samples = await browser.eval(`(() => {
+        const color = (selector, property) => getComputedStyle(document.querySelector(selector))[property]
+        return {
+          fold: color('.rw-rail-action-pill[data-action-code="F"]', 'backgroundColor'),
+          matrixFold: getComputedStyle(document.querySelector('.rw-study-matrix')).getPropertyValue('--clr-F').trim(),
+          check: color('.rw-rail-action-pill[data-action-code="X"]', 'backgroundColor'),
+          checkLegend: color('[data-tst="matrix-action-frequency-X"]', 'color'),
+          small: color('.rw-rail-action-pill[data-action-code="B33"]', 'backgroundColor'),
+          smallLegend: color('[data-tst="matrix-action-frequency-B33"]', 'color'),
+        }
+      })()`)
+      expect(samples).toEqual({
+        fold: 'rgb(18, 52, 86)', matrixFold: colors.fold,
+        check: 'rgb(137, 69, 18)', checkLegend: 'rgb(137, 69, 18)',
+        small: 'rgb(101, 67, 33)', smallLegend: 'rgb(101, 67, 33)',
+      })
+    } finally {
+      await save(original)
+      if (browser) await browser.eval("localStorage.removeItem('rw-v1-appearance-preview')")
+    }
+  }, 20_000)
+
   test('Study renders larger raises in a darker shade', async () => {
     const { ctx, cdp: browser } = getWorkbench()
     if (!browser) {

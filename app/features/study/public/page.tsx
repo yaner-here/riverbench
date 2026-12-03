@@ -19,7 +19,6 @@ import type { LocaleCode } from '../../../ui/public/i18n/i18n.ts'
 import { LocaleScope, watchLocale } from '../../../ui/public/i18n/locale-scope.tsx'
 
 import { routeHref } from '../../../ui/public/navigation/routes.ts'
-import { appearanceKey, parseAppearance } from '../../../ui/public/preferences/settings-model.ts'
 import { copyClassicRange, studyRangeExport } from './ranges/range-export.ts'
 import { formatStudySpotExport, type StudyWasmRun } from './spot/spot-export.ts'
 import {
@@ -238,7 +237,6 @@ export const StudyPage = clientEntry(
     let copyToast = ''
 
     // Dynamic appearance colors
-    let appearanceVars: Record<string, string> = {}
 
     let requestSeq = 0
     let reportsSeq = 0
@@ -363,26 +361,6 @@ export const StudyPage = clientEntry(
       },
       { once: true },
     )
-
-    const applyAppearanceFromStorage = () => {
-      if (typeof window === 'undefined') return
-      try {
-        const raw = window.localStorage.getItem(appearanceKey)
-        if (!raw) return
-        const parsed = parseAppearance(raw)
-        if (!parsed) return
-        appearanceVars = {
-          '--clr-F': parsed.colors.fold,
-          '--clr-C': parsed.colors.call,
-          '--clr-X': parsed.colors.check,
-          '--clr-R1': parsed.colors.raise,
-          '--clr-R2': parsed.colors.small,
-          '--clr-R3': parsed.colors.medium,
-          '--clr-R4': parsed.colors.large,
-          '--clr-hero': parsed.colors.range,
-        }
-      } catch {}
-    }
 
     const studyLocation = () => ({ variant, gametype, depth, board, preflopActions, flopActions, turnActions, riverActions, historySpot })
 
@@ -1062,7 +1040,6 @@ export const StudyPage = clientEntry(
         const raw = window.localStorage.getItem(STUDY_SOLVER_SETTINGS_KEY)
         if (raw) solverSettings = parseStudySolverSettings(JSON.parse(raw))
       } catch {}
-      applyAppearanceFromStorage()
 
       const rawSearchQ = new URLSearchParams(window.location.search)
       if (
@@ -1112,13 +1089,6 @@ export const StudyPage = clientEntry(
         void handle.update()
       }
 
-      const onStorage = (e: StorageEvent) => {
-        if (e.key === appearanceKey) {
-          applyAppearanceFromStorage()
-          void handle.update()
-        }
-      }
-
       const onPopState = () => {
         const [, section, subpage] = window.location.pathname.split('/')
         if (section !== 'study' && section !== 'solutions') return
@@ -1137,7 +1107,6 @@ export const StudyPage = clientEntry(
       }
 
       window.addEventListener('rwb:variant', onVariant, { signal: handle.signal })
-      window.addEventListener('storage', onStorage, { signal: handle.signal })
       window.addEventListener('popstate', onPopState, { signal: handle.signal })
     })
 
@@ -2032,7 +2001,7 @@ export const StudyPage = clientEntry(
           const c = matrixSpot.matrix[h]
           if (c && c.reach > 0.005) {
             nextGrads[h] = noActions
-              ? `linear-gradient(90deg, var(--clr-hero) ${(c.reach * 100).toFixed(1)}%, var(--palette-paper-elevation4) ${(c.reach * 100).toFixed(1)}%)`
+              ? `linear-gradient(90deg, var(--clr-range) ${(c.reach * 100).toFixed(1)}%, var(--palette-paper-elevation4) ${(c.reach * 100).toFixed(1)}%)`
               : buildMatrixGradient(c.probs, matrixSpot.actions)
           }
         }
@@ -2419,7 +2388,6 @@ export const StudyPage = clientEntry(
           data-view="study"
           class="rw-study-shell"
           aria-label={copy.workspace}
-          style={appearanceVars}
         >
           <div class="rw-study-workspace rw-study-workspace--with-rail">
             <div class="rw-study-action-panel rw-surface flex flex-col min-w-0" data-tst="study-action-panel">

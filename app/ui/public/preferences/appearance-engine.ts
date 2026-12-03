@@ -346,7 +346,7 @@ export function normalizeAppearancePrefs(raw: unknown): AppearancePrefs {
   const retiredPalette = RETIRED_ACTION_PALETTES.find((palette) =>
     colors.fold === palette.fold && colors.check === palette.check && colors.overbet === palette.overbet,
   )
-  if (retiredPalette) {
+  if (validPreset !== 'custom' && retiredPalette) {
     const presetColors = APPEARANCE_PRESETS.find((preset) => preset.id === validPreset)?.colors
     for (const key of Object.keys(retiredPalette) as Array<keyof typeof retiredPalette>) {
       if (colors[key] === retiredPalette[key] && (key !== 'call' || validPreset === 'default')) {
@@ -424,12 +424,53 @@ export function textShadowCssValue(style: TextShadowStyle): string {
   }
 }
 
+export function appearanceColorVariables({ colors, cardBack, deckColors }: AppearancePrefs) {
+  return {
+    '--clr-F': colors.fold,
+    '--clr-C': colors.call,
+    '--clr-X': colors.check,
+    '--clr-R1': colors.raise,
+    '--clr-R_default': colors.raise,
+    '--clr-R1_2': colors.small,
+    '--clr-R2': colors.medium,
+    '--clr-R3': colors.large,
+    '--clr-R4': colors.overbet,
+    '--clr-small': colors.small,
+    '--clr-medium': colors.medium,
+    '--clr-large': colors.large,
+    '--clr-overbet': colors.overbet,
+    '--clr-range': colors.range,
+    '--clr-gradient-start': colors.gradientStart,
+    '--clr-gradient-end': colors.gradientEnd,
+    '--clr-player_oop': colors.oop,
+    '--clr-player_ip': colors.ip,
+    '--clr-player_oop_plus': colors.oopPlus,
+    '--clr-card-back': cardBack,
+    '--clr-spades': colors.spades,
+    '--clr-hearts': colors.hearts,
+    '--clr-diamonds': deckColors === 2 ? colors.hearts : colors.diamonds,
+    '--clr-clubs': deckColors === 2 ? colors.spades : colors.clubs,
+  }
+}
+
+export function parseSavedAppearance(json?: string | null): AppearancePrefs | undefined {
+  if (!json) return undefined
+  try {
+    const value: unknown = JSON.parse(json)
+    if (value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length > 0) {
+      return normalizeAppearancePrefs(value)
+    }
+  } catch {
+    // Invalid saved data falls back to the next available preference source.
+  }
+  return undefined
+}
+
 export function loadAppearancePrefs(): AppearancePrefs {
   if (typeof window === 'undefined') return createDefaultAppearancePrefs()
   try {
     const raw = window.localStorage.getItem(APPEARANCE_STORAGE_KEY)
-    if (!raw) return createDefaultAppearancePrefs()
-    return normalizeAppearancePrefs(JSON.parse(raw))
+    return parseSavedAppearance(raw) ?? createDefaultAppearancePrefs()
   } catch {
     return createDefaultAppearancePrefs()
   }
@@ -453,35 +494,9 @@ export function applyAppearancePrefs(
   if (typeof document !== 'undefined') {
     const root = document.documentElement
     const s = root.style
-    const { colors } = prefs
-
-    s.setProperty('--clr-F', colors.fold)
-    s.setProperty('--clr-C', colors.call)
-    s.setProperty('--clr-X', colors.check)
-    s.setProperty('--clr-R1', colors.raise)
-    s.setProperty('--clr-R_default', colors.raise)
-    s.setProperty('--clr-R1_2', colors.small)
-    s.setProperty('--clr-R2', colors.medium)
-    s.setProperty('--clr-R3', colors.large)
-    s.setProperty('--clr-R4', colors.overbet)
-    s.setProperty('--clr-small', colors.small)
-    s.setProperty('--clr-medium', colors.medium)
-    s.setProperty('--clr-large', colors.large)
-    s.setProperty('--clr-overbet', colors.overbet)
-    s.setProperty('--clr-range', colors.range)
-    s.setProperty('--clr-gradient-start', colors.gradientStart)
-    s.setProperty('--clr-gradient-end', colors.gradientEnd)
-    s.setProperty('--clr-player_oop', colors.oop)
-    s.setProperty('--clr-player_ip', colors.ip)
-    s.setProperty('--clr-player_oop_plus', colors.oopPlus)
-    s.setProperty('--clr-card-back', prefs.cardBack)
-
-    // 2-color vs 4-color deck suit overrides
-    s.setProperty('--clr-spades', colors.spades)
-    s.setProperty('--clr-hearts', colors.hearts)
-    s.setProperty('--clr-diamonds', prefs.deckColors === 2 ? colors.hearts : colors.diamonds)
-    s.setProperty('--clr-clubs', prefs.deckColors === 2 ? colors.spades : colors.clubs)
-
+    for (const [property, color] of Object.entries(appearanceColorVariables(prefs))) {
+      s.setProperty(property, color)
+    }
     s.setProperty('--range-cell-text-shadow', textShadowCssValue(prefs.textShadow))
 
     // Theme palette tokens are defined in CSS (:root and :root[data-theme='light'])
@@ -525,6 +540,7 @@ export function applyAppearancePrefs(
   if (persistRemote && typeof fetch === 'function' && typeof window !== 'undefined') {
     void fetch(routes.workbenchApi.accountsSettingsPatch.href(), {
       method: 'PATCH',
+      keepalive: true,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ appearance: prefs }),
     }).catch(() => undefined)
@@ -535,22 +551,6 @@ export function applyAppearancePrefs(
   }
 
   return prefs
-}
-
-export function hydrateAppearanceFromServer(settings?: { appearanceJson?: string } | null): AppearancePrefs {
-  const local = loadAppearancePrefs()
-  if (!settings?.appearanceJson) {
-    return applyAppearancePrefs(local, { persistRemote: false })
-  }
-  try {
-    const parsed = JSON.parse(settings.appearanceJson) as unknown
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || Object.keys(parsed).length === 0) {
-      return applyAppearancePrefs(local, { persistRemote: false })
-    }
-    return applyAppearancePrefs(normalizeAppearancePrefs(parsed), { persistRemote: false })
-  } catch {
-    return applyAppearancePrefs(local, { persistRemote: false })
-  }
 }
 
 export function getPreferredSeat(prefs: AppearancePrefs, tableSize: number): number {

@@ -5,17 +5,10 @@ import type { Handle } from 'remix/component'
 import { CardMini } from '../../../../ui/public/icons.tsx'
 import type { SpotSolutionModel } from '../../../../data/public/spot-solution.ts'
 import { simulateHandProgression, type CurrentStreetStatus, type PostflopStreetSimulation, type PreflopActionAnalysis } from '../../../../data/public/hand-progression.ts'
+import { getActionColor } from '../strategy/matrix.ts'
 import type { RailStep, RailStepOption } from './action-rail-model.ts'
 import { studyHoldemRange, type StudyRangesByStreet } from '../ranges/range-overview.tsx'
 import { createStudyRangeWeightResolver, StudyRangeThumbnail, studyRangeBoardSizes } from '../ranges/thumbnail.tsx'
-
-function getActionColorByKind(kind: 'fold' | 'check' | 'call' | 'bet' | 'raise' | 'allin'): string {
-  if (kind === 'fold') return 'var(--clr-F)'
-  if (kind === 'call') return 'var(--clr-C)'
-  if (kind === 'check') return 'var(--clr-X)'
-  if (kind === 'allin') return 'var(--clr-R4)'
-  return 'var(--clr-R1)'
-}
 
 type StudyActionRailProps = {
   handleRailKeydown: (e: KeyboardEvent) => void
@@ -97,7 +90,7 @@ export function StudyActionRail(handle: Handle<StudyActionRailProps>) {
           data-action-code={opt.code}
           class="rw-rail-action-pill"
           data-picked={opt.picked ? 'true' : 'false'}
-          style={{ background: (!preflop || step.active ? colorByCode[opt.code] : undefined) ?? getActionColorByKind(opt.kind) }}
+          style={{ background: (step.active ? colorByCode[opt.code] : undefined) ?? getActionColor(opt) }}
           mix={on('click', () => select(opt, step))}
         >
           <span>{opt.label}</span>
