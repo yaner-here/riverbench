@@ -61,6 +61,20 @@ test('river strength counts only opponents compatible with the private blockers'
   }
 })
 
+test('BTN and the original bettor can reraise HJ’s flop raise until a stack runs out', () => {
+  const input = { ...headsUp, board: 'Tc9cJc', preflopActions: 'C-C-C-R2.5-C-F-C-C-F',
+    turnActions: '', riverActions: '' }
+  for (const [flopActions, actor] of [['B33-F-R19', 'BTN'], ['B33-F-R19-C', 'SB']] as const) {
+    const plan = prepareFullTreePlan({ ...input, flopActions }, 'vanilla', 1)
+    const result = solveFullTree(plan, getGtoWasmSync())
+    expect(plan.actorPos).toBe(actor)
+    expect(result.rows[0]!.actions).toContain('raise:3400')
+    expect(result.rows[0]!.actions).toContain('raise:9750')
+  }
+  const facingShove = prepareFullTreePlan({ ...input, flopActions: 'B33-F-R19-RAI-F' }, 'vanilla', 1)
+  expect(solveFullTree(facingShove, getGtoWasmSync()).rows[0]!.actions).toEqual(['fold', 'call'])
+})
+
 test('turn response on the reported line includes the legal minimum raise in native output', () => {
   const query = { ...headsUp, board: 'Tc9cJc7s', preflopActions: 'C-C-C-R2.5-C-F-C-C-F',
     flopActions: 'B33-F-R19-C-F', turnActions: 'X-B33', riverActions: '' }

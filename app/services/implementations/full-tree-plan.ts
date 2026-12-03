@@ -114,7 +114,9 @@ export function prepareFullTreePlan(
     kind: 'bb' as const, bb: postflopCommitmentTarget(`B${pct}`, Infinity, 0, current.startPotBb),
   })) : []
   const streetMenu: StreetTreeSpec = {
-    maxRaises: 2,
+    // The opening bet also counts toward the native cap. In no-limit Hold’em,
+    // stacks and the minimum raise determine when reraising ends.
+    maxRaises: holdEm ? null : 2,
     bets: [...openingSizes, ...(holdEm && street === 3 ? [ALL_IN] : [])],
     raises: [...(holdEm ? [{ kind: 'minraise' } as const] : []), { kind: 'pot', fraction: .75 }, ...(holdEm && (street === 3 || shortTable) ? [ALL_IN] : [])],
   }

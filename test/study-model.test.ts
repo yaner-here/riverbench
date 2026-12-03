@@ -143,7 +143,7 @@ test('entering a river bet preserves the rules used to compute that bet EV', () 
   const b = prepareFullTreePlan({ ...input, riverActions: 'B33' }, 'cfr_plus', 1, null)
   const rule = (p: typeof a) => p.model.split('\n').slice(p.model.split('\n').findIndex((line) => line.startsWith('street_tree 3')), -2)
   expect(rule(a)).toEqual(rule(b))
-  expect(rule(a).join(' ')).toContain('max_raises 2')
+  expect(rule(a).join(' ')).toContain('max_raises -1')
   expect(getProfileSpec(nl25).rake?.capBb).toBe(4)
 })
 
