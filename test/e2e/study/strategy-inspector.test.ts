@@ -386,7 +386,7 @@ describe('Study action rail and strategy inspector', () => {
     await checkCoverage(quadsBoard, 'BB', 40_000)
   }, 120_000)
 
-  test('Study shows range thumbnails below historical action nodes', async () => {
+  test('Study mirrors the settings range on every node of the same street and seat', async () => {
     const { ctx, cdp: browser } = getWorkbench()
     if (!browser) return
     const settingsKey = 'riverbench.study-solver-settings.v1'
@@ -411,21 +411,31 @@ describe('Study action rail and strategy inspector', () => {
       await browser.eval(`localStorage.setItem('${settingsKey}', JSON.stringify({turn: {cache:'only'}}))`)
       await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-F-F-R2.5-F-C&board=Ts7h3sAd&flop_actions=X-B33-C&history_spot=3`)
       await openStudyRangeSettings(browser)
+      await selectStudyRangeStreet(browser, 'flop')
+      const matchesSettings = `(() => {
+        const nodes = document.querySelectorAll('${historyThumbnail}[data-street="flop"]');
+        return [...nodes].map(node => {
+          const tile = document.querySelector('[data-tst="study-range-tile"][data-street="flop"][data-seat="' + node.dataset.seat + '"]');
+          return node.querySelector('canvas').toDataURL() === tile.querySelector('canvas').toDataURL();
+        });
+      })()`
+      expect(await browser.eval(matchesSettings)).toEqual([true, true, true])
       expect(await browser.eval(`[...document.querySelectorAll('${historyThumbnail}')].map(tile => tile.dataset.street)`))
-        .toEqual(['preflop', 'preflop', 'preflop', 'preflop', 'preflop', 'preflop', 'flop', 'flop', 'flop'])
+        .toEqual(['preflop', 'preflop', 'preflop', 'preflop', 'preflop', 'preflop', 'flop', 'flop', 'flop', 'turn'])
       expect(await browser.eval(`document.querySelectorAll('.rw-action-rail .rw-rail-node[data-active="true"]').length`)).toBe(1)
-      expect(await browser.eval(`document.querySelectorAll('.rw-rail-step .rw-rail-node[data-active="true"]').length`)).toBe(0)
-      expect(await browser.eval(layout)).toEqual(Array(9).fill(true))
+      expect(await browser.eval(`document.querySelectorAll('.rw-rail-step .rw-rail-node[data-active="true"]').length`)).toBe(1)
+      expect(await browser.eval(layout)).toEqual(Array(10).fill(true))
 
       await setStudyStreetRange(browser, 'flop', 'BB', 'AdAc')
       const deadline = Date.now() + 6_000
       const savedPixels = `(() => { const pixels = ${flopPixels}; return pixels?.[0] > 180 && pixels?.[1] < 160; })()`
       while (Date.now() < deadline && !(await browser.eval(savedPixels))) await sleep(40)
       expect(await browser.eval(savedPixels)).toBe(true)
+      expect(await browser.eval(matchesSettings)).toEqual([true, true, true])
       await browser.clickSelector('[data-tst="study-range-settings-close"]')
 
       await browser.setViewport(390, 844)
-      expect(await browser.eval(layout)).toEqual(Array(9).fill(true))
+      expect(await browser.eval(layout)).toEqual(Array(10).fill(true))
       expect(await browser.eval(`(() => {
         const rail = document.querySelector('.rw-action-rail'); return rail.scrollWidth > rail.clientWidth;
       })()`)).toBe(true)
@@ -624,7 +634,40 @@ describe('Study action rail and strategy inspector', () => {
     }
   }, 30_000)
 
-  test('Study shows the current seat range below the action node while solving', async () => {
+  test('Study uses ranges saved for upcoming seats as the preflop action advances', async () => {
+    const { ctx, cdp: browser } = getWorkbench()
+    if (!browser) return
+    const settingsKey = 'riverbench.study-solver-settings.v1'
+    const activeNode = '.rw-rail-node[data-active="true"]'
+    const thumbnail = '[data-tst="study-rail-range-thumbnail"]'
+    const configured = [['HJ', 'AA:0.5,AKs'], ['CO', '22']] as const
+    try {
+      await browser.navigate(`${ctx.baseUrl}/practice/play`)
+      await browser.eval(`localStorage.setItem('${settingsKey}', JSON.stringify({preflop: {cache:'bypass', wasmBudget:{iterations:1}}}))`)
+      await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=&board=&history_spot=0`)
+      await openStudyRangeSettings(browser)
+      const expected = new Map<string, string>()
+      for (const [seat, range] of configured) {
+        await setStudyStreetRange(browser, 'preflop', seat, range)
+        expected.set(seat, await browser.eval<string>(`document.querySelector('${studyRangeTile('preflop', seat)} canvas').toDataURL()`))
+      }
+      expect(expected.get('HJ')).not.toBe(expected.get('CO'))
+      await browser.clickSelector('[data-tst="study-range-settings-close"]')
+      for (const [seat] of configured) {
+        const fold = `${activeNode} [data-action-code="F"]`
+        const deadline = Date.now() + 8_000
+        while (Date.now() < deadline && !await browser.eval(`Boolean(document.querySelector('${fold}'))`)) await sleep(40)
+        await browser.clickSelector(fold)
+        expect(await browser.eval(`document.querySelector('${activeNode} + ${thumbnail}[data-seat="${seat}"] canvas')?.toDataURL()`))
+          .toBe(expected.get(seat))
+      }
+      expect(await browser.eval(`document.querySelector('${thumbnail}[data-seat="HJ"] canvas').toDataURL()`)).toBe(expected.get('HJ'))
+    } finally {
+      await browser.eval(`localStorage.removeItem('${settingsKey}')`)
+    }
+  }, 30_000)
+
+  test('Study keeps the configured seat range visible before, during and after solving', async () => {
     const { ctx, cdp: browser } = getWorkbench()
     if (!browser) return
     const settingsKey = 'riverbench.study-solver-settings.v1'
@@ -638,7 +681,13 @@ describe('Study action rail and strategy inspector', () => {
       await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=&board=&history_spot=0`)
       await openStudyRangeSettings(browser)
       await setStudyStreetRange(browser, 'preflop', 'UTG', 'AA')
-      expect(await browser.eval(`Boolean(document.querySelector('${thumbnail}'))`)).toBe(false)
+      const matchesUtg = `document.querySelector('${thumbnail}[data-seat="UTG"] canvas')?.toDataURL() ===
+        document.querySelector('${studyRangeTile('preflop', 'UTG')} canvas').toDataURL()`
+      expect(await browser.eval(matchesUtg)).toBe(true)
+      await browser.navigate(await browser.eval<string>('location.href'))
+      await openStudyRangeSettings(browser)
+      expect(await browser.eval(`document.querySelector('${studyRangeInput}').value`)).toBe('AA')
+      expect(await browser.eval(matchesUtg)).toBe(true)
       await browser.eval(`(() => {
         const postMessage = Worker.prototype.postMessage;
         window.restoreRailWorker = () => { Worker.prototype.postMessage = postMessage; };
@@ -662,7 +711,8 @@ describe('Study action rail and strategy inspector', () => {
           && tile.getBoundingClientRect().top >= tile.previousElementSibling.getBoundingClientRect().bottom;
       })()`)).toBe(true)
       await browser.clickSelector(stop)
-      expect(await browser.eval(`Boolean(document.querySelector('${thumbnail}'))`)).toBe(false)
+      await openStudyRangeSettings(browser)
+      expect(await browser.eval(matchesUtg)).toBe(true)
     } finally {
       await browser.eval(`window.restoreRailWorker?.(); localStorage.removeItem('${settingsKey}')`)
     }

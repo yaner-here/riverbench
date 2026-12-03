@@ -2402,9 +2402,7 @@ export const StudyPage = clientEntry(
                 colorByCode={colorByCode}
                 boardCardsList={boardCardsList}
                 preflopAnalysis={preflopAnalysis}
-                getPreflopRange={(seat) => getRangeOverview().getRange('preflop', seat)}
-                savedRanges={customSeatRanges}
-                solvingCfr={solvingCfr}
+                getRange={getRangeOverview().getRange}
                 flopSteps={flopSteps}
                 flopPotBb={flopPotBb}
                 flopAnalysis={flopAnalysis}
