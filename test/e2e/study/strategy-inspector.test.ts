@@ -556,6 +556,54 @@ describe('Study action rail and strategy inspector', () => {
     }
   }, 20_000)
 
+  test('Appearance restores the gray Fold default in the panel and on the Study action rail', async () => {
+    const { ctx, cdp: browser } = getWorkbench()
+    if (!browser) return
+    const settingsUrl = `${ctx.baseUrl}/accounts/settings/`
+    const readSaved = async () => JSON.parse((await (await fetch(settingsUrl)).json()).appearanceJson)
+    const original = await readSaved()
+    const save = (appearance: unknown) => fetch(settingsUrl, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ appearance }),
+    })
+    const foldColor = `document.querySelector('[data-tst="color-picker-fold"]').value`
+    const choosePreset = (id: string) => browser.eval(`(() => {
+      const picker = document.querySelector('#appearance-preset-select');
+      picker.value = ${JSON.stringify(id)};
+      picker.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`)
+    const waitForPreset = async (id: string) => {
+      const deadline = Date.now() + 4_000
+      while (Date.now() < deadline && (await readSaved()).preset !== id) await sleep(40)
+      expect((await readSaved()).preset).toBe(id)
+    }
+    try {
+      expect((await save({ ...original, preset: 'default', colors: { ...original.colors, fold: '#3f7197' } })).ok).toBe(true)
+      await browser.navigate(`${ctx.baseUrl}/user/appearance`)
+      expect(await browser.eval(foldColor)).toBe('#303036')
+      await choosePreset('aqua')
+      await waitForPreset('aqua')
+      expect(await browser.eval(foldColor)).toBe('#1e88e5')
+      await choosePreset('default')
+      await waitForPreset('default')
+      expect(await browser.eval(foldColor)).toBe('#303036')
+      await choosePreset('aqua')
+      await waitForPreset('aqua')
+      await browser.clickSelector('[data-tst="appearance-reset-all"]')
+      await waitForPreset('default')
+      expect(await browser.eval(foldColor)).toBe('#303036')
+      expect((await readSaved()).colors.fold).toBe('#303036')
+
+      await browser.navigate(`${ctx.baseUrl}/study/strategy`)
+      expect(await browser.eval(`getComputedStyle(document.querySelector('.rw-rail-action-pill[data-action-code="F"]')).backgroundColor`))
+        .toBe('rgb(48, 48, 54)')
+    } finally {
+      await save(original)
+      await browser.eval(`localStorage.removeItem('rwb:appearance-prefs')`)
+    }
+  }, 30_000)
+
   test('Study uses the saved action colors on first paint and after refreshing with an old preview', async () => {
     const { ctx, cdp: browser } = getWorkbench()
     const settingsUrl = ctx.baseUrl + '/accounts/settings/'
@@ -581,6 +629,10 @@ describe('Study action rail and strategy inspector', () => {
       const oldPreview = { version: 1, theme: 'dark', colors: Object.fromEntries(oldSlots.map(key => [key, '#111111'])) }
       await browser.eval(`localStorage.setItem('rw-v1-appearance-preview', JSON.stringify(${JSON.stringify(oldPreview)}))`)
       await browser.navigate(url)
+      const renderedActions = `Boolean(document.querySelector('[data-tst="matrix-action-frequency-B33"]'))`
+      const deadline = Date.now() + 8_000
+      while (Date.now() < deadline && !await browser.eval(renderedActions)) await sleep(40)
+      expect(await browser.eval(renderedActions)).toBe(true)
       const samples = await browser.eval(`(() => {
         const color = (selector, property) => getComputedStyle(document.querySelector(selector))[property]
         return {

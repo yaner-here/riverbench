@@ -80,7 +80,7 @@ export interface AppearancePrefs {
 export const DEFAULT_APPEARANCE_COLORS: CardColorPalette = {
   call: '#398861',
   check: '#469481',
-  fold: '#3f7197',
+  fold: '#303036',
   raise: '#ac5655',
   small: '#b77f55',
   medium: '#ab5f59',

@@ -15,6 +15,19 @@ import {
 } from '../../../app/ui/public/preferences/appearance-engine.ts'
 import { installDomGlobals } from '../../support/dom-globals.ts'
 
+test('the default preset restores the gray Fold while saved custom colors remain selectable', () => {
+  const defaults = createDefaultAppearancePrefs()
+  expect(defaults.colors.fold).toBe('#303036')
+
+  const oldColors = { ...defaults.colors, fold: '#3f7197', range: '#123456' }
+  const oldDefault = { ...defaults, colors: oldColors }
+  expect(parseSavedAppearance(JSON.stringify(oldDefault))?.colors).toEqual({ ...oldColors, fold: '#303036' })
+  expect(normalizeAppearancePrefs({ ...oldDefault, preset: 'custom' }).colors).toEqual(oldColors)
+  const aqua = applyPresetToPrefs(defaults, 'aqua')
+  expect(normalizeAppearancePrefs(aqua).colors).toEqual(aqua.colors)
+  expect(applyPresetToPrefs(aqua, 'default').colors.fold).toBe('#303036')
+})
+
 test('saved temporary action palettes return to the original preset colors', () => {
   const defaults = createDefaultAppearancePrefs()
   const bright = {

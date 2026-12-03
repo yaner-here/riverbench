@@ -41,7 +41,7 @@ export const APPEARANCE_PRESETS: ReadonlyArray<AppearancePresetDefinition> = [
   {
     id: 'default',
     name: 'Default',
-    subtitle: '经典 River 绿红蓝配色',
+    subtitle: '经典 River 绿红灰配色',
     feltBg: '#132520',
     feltRing: '#26262a',
     colors: { ...DEFAULT_APPEARANCE_COLORS },
@@ -342,6 +342,9 @@ export function normalizeAppearancePrefs(raw: unknown): AppearancePrefs {
       }
     }
   }
+
+  // Existing accounts may have a saved copy of the previous default palette.
+  if (validPreset === 'default' && colors.fold === '#3f7197') colors.fold = base.colors.fold
 
   const retiredPalette = RETIRED_ACTION_PALETTES.find((palette) =>
     colors.fold === palette.fold && colors.check === palette.check && colors.overbet === palette.overbet,

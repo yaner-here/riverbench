@@ -81,7 +81,7 @@ export function StudyMatrixActionSummary(handle: Handle<StudyMatrixActionSummary
                 <span class="h-2.5 w-2.5 rounded-xs" style={{ background: clr }} />
                 <span class="text-text-primary">{a.label}</span>
                 {spot.heroRangeCount > 0 && frequency !== undefined ? (
-                  <span data-tst={`matrix-action-frequency-${a.code}`} style={{ color: clr }}>
+                  <span data-tst={`matrix-action-frequency-${a.code}`} style={{ color: a.kind === 'fold' ? 'var(--palette-text-secondary)' : clr }}>
                     {(frequency * 100).toFixed(1)}%
                   </span>
                 ) : null}
