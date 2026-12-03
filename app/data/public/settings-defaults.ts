@@ -65,6 +65,7 @@ export interface AppearancePrefs {
   preset: AppearancePresetId
   deckColors: 2 | 4
   cardTheme: CardThemeMode
+  boardDealMotion: 'system' | 'full' | 'off'
   cardBack: string
   textShadow: TextShadowStyle
   showMatrixNumbers: boolean
@@ -106,6 +107,7 @@ export function createDefaultAppearancePrefs(): AppearancePrefs {
     preset: 'default',
     deckColors: 4,
     cardTheme: 'colored',
+    boardDealMotion: 'system',
     cardBack: DEFAULT_APPEARANCE_COLORS.cardBack,
     textShadow: 'drop',
     showMatrixNumbers: true,

@@ -306,6 +306,7 @@ export function normalizeAppearancePrefs(raw: unknown): AppearancePrefs {
   const theme = obj.theme === 'light' || obj.theme === 'dark' ? obj.theme : base.theme
   const deckColors = obj.deckColors === 2 || obj.deckColors === 4 ? obj.deckColors : base.deckColors
   const cardTheme = obj.cardTheme === 'blank' || obj.cardTheme === 'colored' ? obj.cardTheme : base.cardTheme
+  const boardDealMotion = obj.boardDealMotion === 'full' || obj.boardDealMotion === 'off' ? obj.boardDealMotion : base.boardDealMotion
   const textShadow =
     obj.textShadow === 'none' || obj.textShadow === 'drop' || obj.textShadow === 'raised' || obj.textShadow === 'outlined'
       ? obj.textShadow
@@ -383,6 +384,7 @@ export function normalizeAppearancePrefs(raw: unknown): AppearancePrefs {
     preset: validPreset,
     deckColors,
     cardTheme,
+    boardDealMotion,
     cardBack,
     textShadow,
     showMatrixNumbers,
@@ -522,6 +524,7 @@ export function applyAppearancePrefs(
 
     root.setAttribute('data-deck-colors', String(prefs.deckColors))
     root.setAttribute('data-card-theme', prefs.cardTheme)
+    root.setAttribute('data-board-deal-motion', prefs.boardDealMotion)
     root.setAttribute('data-deck-theme', prefs.cardTheme)
     root.setAttribute('data-theme', prefs.theme)
     root.setAttribute('data-preset', prefs.preset)

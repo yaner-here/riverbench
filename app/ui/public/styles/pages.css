@@ -910,6 +910,7 @@ button.rw-matrix-cell:hover,
   display: flex;
   flex: none;
   inline-size: var(--felt-board-card-width);
+  animation: var(--felt-board-deal-animation, rw-board-deal) 260ms ease-out;
 }
 
 .rw-felt-board-card + .rw-felt-board-card {
@@ -934,10 +935,18 @@ button.rw-matrix-cell:hover,
   line-height: 1.15;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .rw-felt-board-card {
-    animation: rw-board-deal 260ms ease-out;
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-board-deal-motion='full']) .rw-poker-table {
+    --felt-board-deal-animation: rw-board-deal-fade;
   }
+}
+
+:root[data-board-deal-motion='off'] .rw-poker-table {
+  --felt-board-deal-animation: none;
+}
+
+@keyframes rw-board-deal-fade {
+  from { opacity: 0; }
 }
 
 @keyframes rw-board-deal {

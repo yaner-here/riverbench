@@ -96,6 +96,7 @@ export function Document(handle: Handle<DocumentProps>) {
         data-locale={locale}
         data-title-key={titleKey}
         data-theme={appearance.theme}
+        data-board-deal-motion={appearance.boardDealMotion}
         style={appearanceColorVariables(appearance)}
       >
         <head>

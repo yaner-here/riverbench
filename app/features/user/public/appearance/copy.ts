@@ -38,6 +38,9 @@ const zh = {
   cardThemeDescription: '选择全彩或极简牌面。',
   cardThemes: { colored: '全彩', blank: '极简' },
   cardThemeSaved: (name: string) => '已切换为' + name + '牌面。',
+  boardDealMotion: '公共牌发牌动画',
+  boardDealMotionDescription: '跟随系统时，减少动态效果模式下只淡入新牌。',
+  boardDealMotionModes: { system: '跟随系统', full: '横移并淡入', off: '关闭' },
   cardBackColor: '自定义牌背颜色',
   cardBackPreview: '牌背预览',
   cardBacks: {
@@ -118,6 +121,9 @@ const en: typeof zh = {
   cardThemeDescription: 'Choose colored or minimal card faces.',
   cardThemes: { colored: 'Colored', blank: 'Minimal' },
   cardThemeSaved: (name) => 'Switched card style to ' + name + '.',
+  boardDealMotion: 'Community card animation',
+  boardDealMotionDescription: 'Follow system uses a fade when reduced motion is enabled.',
+  boardDealMotionModes: { system: 'Follow system', full: 'Slide and fade', off: 'Off' },
   cardBackColor: 'Custom card back color',
   cardBackPreview: 'Card back preview',
   cardBacks: {

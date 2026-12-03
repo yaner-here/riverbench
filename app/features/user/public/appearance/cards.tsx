@@ -74,6 +74,27 @@ export function AppearanceCards(handle: Handle<AppearanceCardsProps>) {
             </div>
           </div>
 
+          <div class="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-3">
+            <div>
+              <strong id="board-deal-motion-label" class="text-[13px] text-text-primary">{copy.boardDealMotion}</strong>
+              <p class="text-[11px] text-text-secondary">{copy.boardDealMotionDescription}</p>
+            </div>
+            <div class="rw-toggle-group flex-wrap" role="group" aria-labelledby="board-deal-motion-label">
+              {(['system', 'full', 'off'] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  class="rw-toggle-btn"
+                  data-tst={`board-deal-motion-${mode}`}
+                  aria-pressed={appearance.boardDealMotion === mode}
+                  mix={on('click', () => updateAppearance({ boardDealMotion: mode }))}
+                >
+                  {copy.boardDealMotionModes[mode]}
+                </button>
+              ))}
+            </div>
+          </div>
+
           {/* Suit Color Pickers */}
           <div class="grid grid-cols-2 gap-2.5 border-t border-white/[0.06] pt-3 sm:grid-cols-4">
             {(['spades', 'hearts', 'diamonds', 'clubs'] as const).map((key) => (

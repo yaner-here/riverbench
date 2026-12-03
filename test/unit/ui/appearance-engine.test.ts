@@ -15,6 +15,13 @@ import {
 } from '../../../app/ui/public/preferences/appearance-engine.ts'
 import { installDomGlobals } from '../../support/dom-globals.ts'
 
+test('community card motion defaults to following the system for older settings', () => {
+  expect(parseSavedAppearance('{"theme":"light"}')?.boardDealMotion).toBe('system')
+  expect(normalizeAppearancePrefs({ boardDealMotion: 'full' }).boardDealMotion).toBe('full')
+  expect(normalizeAppearancePrefs({ boardDealMotion: 'off' }).boardDealMotion).toBe('off')
+  expect(normalizeAppearancePrefs({ boardDealMotion: false }).boardDealMotion).toBe('system')
+})
+
 test('the default preset restores the gray Fold while saved custom colors remain selectable', () => {
   const defaults = createDefaultAppearancePrefs()
   expect(defaults.colors.fold).toBe('#303036')

@@ -87,12 +87,68 @@ describe('Study action rail and strategy inspector', () => {
           upright: cards.every(card => card.height > card.width),
           centered: Math.abs(cards[0].left + cards.at(-1).right - ring.left - ring.right) < 2,
           inside: cards[0].left >= ring.left && cards.at(-1).right <= ring.right,
-          animations: row.getAnimations({ subtree: true }).length,
+          animation: getComputedStyle(row.querySelector('[data-board-card]')).animationName,
         };
-      })()`)).toEqual({ count: 5, upright: true, centered: true, inside: true, animations: 0 })
+      })()`)).toEqual({ count: 5, upright: true, centered: true, inside: true, animation: 'rw-board-deal-fade' })
     } finally {
       await browser.send('Emulation.setEmulatedMedia', { features: [] })
       await browser.setViewport(1440, 900)
+    }
+  }, 25_000)
+
+  test('Study fades the turn in reduced motion and honors the saved appearance override', async () => {
+    const { ctx, cdp: browser } = getWorkbench()
+    if (!browser) return
+    const settings = `${ctx.baseUrl}/accounts/settings/`
+    const readAppearance = async () => JSON.parse((await (await fetch(settings)).json()).appearanceJson)
+    const original = await readAppearance()
+    const spot = `${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-F-F-R2.5-F-C&flop_actions=X-X&board=Ts7h3s&history_spot=2`
+    try {
+      await browser.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+      for (const [mode, motion] of [['system', 'rw-board-deal-fade'], ['full', 'rw-board-deal'], ['off', 'none']] as const) {
+        await browser.navigate(`${ctx.baseUrl}/user/appearance`)
+        await browser.clickSelector('[data-tst="appearance-tab-cards"]')
+        const option = `[data-tst="board-deal-motion-${mode}"]`
+        await browser.clickSelector(option)
+        expect(await browser.eval(`document.querySelector('${option}').getAttribute('aria-pressed')`)).toBe('true')
+        const deadline = Date.now() + 3_000
+        while (Date.now() < deadline && (await readAppearance()).boardDealMotion !== mode) await sleep(40)
+        expect((await readAppearance()).boardDealMotion).toBe(mode)
+
+        await browser.navigate(spot)
+        expect(await browser.eval('document.documentElement.dataset.boardDealMotion')).toBe(mode)
+        const deal = await browser.eval(`new Promise(resolve => {
+          const board = document.querySelector('[data-tst="study-poker-table"] [data-tst="table-board"]');
+          const observer = new MutationObserver(() => {
+            const cards = board.querySelectorAll('[data-board-card]');
+            if (cards.length !== 4) return;
+            const slot = cards[3];
+            const [animation] = slot.getAnimations();
+            observer.disconnect();
+            clearTimeout(timeout);
+            if (!animation) {
+              resolve({ name: 'none', opacity: getComputedStyle(slot).opacity, moves: false });
+              return;
+            }
+            animation.pause();
+            animation.currentTime = 0;
+            const opacity = getComputedStyle(slot).opacity;
+            const initialWidth = slot.getBoundingClientRect().width;
+            animation.finish();
+            resolve({ name: animation.animationName, opacity, moves: slot.getBoundingClientRect().width > initialWidth });
+          });
+          const timeout = setTimeout(() => { observer.disconnect(); resolve(null); }, 3000);
+          observer.observe(board, { childList: true });
+          document.querySelector('[data-tst="btn-deal-random-turn"]').click();
+        })`)
+        expect(deal).toEqual({ name: motion, opacity: mode === 'off' ? '1' : '0', moves: mode === 'full' })
+      }
+    } finally {
+      await fetch(settings, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ appearance: original }),
+      })
+      await browser.eval("localStorage.removeItem('rwb:appearance-prefs')")
+      await browser.send('Emulation.setEmulatedMedia', { features: [] })
     }
   }, 25_000)
 
