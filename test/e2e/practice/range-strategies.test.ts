@@ -196,13 +196,18 @@ test.skipIf(!findBrowserExecutable())('Practice compares the live draft and prev
     const warmup = await app.fetch(new Request(practiceUrl))
     await warmup.text()
     expect(warmup.ok).toBe(true)
+    const legacy = await fetch(new URL('/poker/practice/range-strategies/', server.url), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Saved BB defense', spotId: 'bb-vs-btn-srp',
+        gametype: reference.gametype, depth: reference.depth, grid: { AA: { [raiseCode]: 1 } } }),
+    })
+    expect(legacy.ok).toBe(true)
+    const [savedDefense] = await readStrategies()
     await cdp.navigate(practiceUrl)
     await cdp.clickSelector(tst('range-strategy-new'))
     expect(await cdp.eval(control('range-strategy-library') + '.innerText')).toMatch(/\p{Script=Han}/u)
-    const defensePreset = tst('range-strategy-preset-bb-vs-btn-srp')
-    await checkThumbnail(defensePreset, 'AQs', [[0.35, '--clr-R1'], [0.9, '--clr-R1']])
-    await checkThumbnail(defensePreset, 'A8o', [[0.1, '--clr-C'], [0.9, '--clr-C']])
-    await cdp.clickSelector(defensePreset)
+    expect(await cdp.eval(`document.querySelectorAll('[data-tst^="range-strategy-preset-bb-vs-"]').length`)).toBe(0)
+    await cdp.clickSelector(`${tst('range-strategy-load')}[data-strategy-id="${savedDefense.id}"]`)
     await cdp.clickSelector(tst('btn-rb-reset'))
     await paint(1, 1, 75)
     await paint(1, 2, 25)
@@ -222,7 +227,7 @@ test.skipIf(!findBrowserExecutable())('Practice compares the live draft and prev
     expect(await readScore()).toBe('100%')
     expect(referenceRequests).toHaveLength(1)
     expect(attemptRequests).toEqual([])
-    expect(await readStrategies()).toEqual([])
+    expect(await readStrategies()).toEqual([savedDefense])
     await cdp.clickSelector(tst('range-editor-view-user'))
     await save('Weighted BB defense')
     const strategies = await readStrategies()

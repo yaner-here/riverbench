@@ -3,6 +3,7 @@ import type { Handle } from 'remix/component'
 import { grid } from '../../../../data/public/poker.js'
 import { gradeRangeBuilderGrid } from '../../../../data/public/browser-cfr.ts'
 import { RANGE_STRATEGY_PRESETS } from '../../../../data/public/range-strategy-presets.ts'
+import { CASH_6MAX_100BB_CHARTS, CASH_6MAX_100BB_OPENERS } from '../../../../data/public/cash-6max-100bb-reference.ts'
 import { rangeStrategyActionKind, type RangeStrategyInput, type RangeStrategyRecord } from '../../../../data/public/range-strategies.ts'
 import { createRangeStrategy, listRangeStrategies, updateRangeStrategy } from '../../../../ui/public/ranges/range-strategies-api.ts'
 
@@ -38,6 +39,14 @@ interface RangeSpotPreset {
 const RANGE_SPOTS: ReadonlyArray<RangeSpotPreset> = [
   ...RANGE_STRATEGY_PRESETS.map(({ id, name, preflopActions, historySpot, actorPos }) => ({
     id, label: name.zh, labelEn: name.en, preflopActions, historySpot, actorPos, flopActions: '', board: '',
+  })),
+  // Keep the comparison context for analyses saved before the defense templates were removed.
+  ...CASH_6MAX_100BB_OPENERS.map((opener) => ({
+    id: `bb-vs-${opener.toLowerCase()}-srp`,
+    label: `BB 对 ${opener} 开池`, labelEn: `BB vs ${opener} open`,
+    preflopActions: CASH_6MAX_100BB_OPENERS.map((seat) =>
+      seat === opener ? `R${CASH_6MAX_100BB_CHARTS[opener].open.raiseToBb}` : 'F').join('-'),
+    historySpot: CASH_6MAX_100BB_OPENERS.length, actorPos: 'BB', flopActions: '', board: '',
   })),
   {
     id: 'btn-vs-co-3bet',

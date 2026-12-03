@@ -4,10 +4,12 @@ import { closeTopLayerDialog, handleDialogBackdropClick } from '../../../../ui/p
 import { HandMatrix } from '../../../../ui/public/poker/hand-matrix.tsx'
 import { WorkbenchIcon } from '../../../../ui/public/icons.tsx'
 import { getUiLocale } from '../../../../ui/public/i18n/locale-scope.tsx'
+import { BB_VS_BTN_REFERENCE_SOURCE } from '../../../../data/public/bb-vs-btn-reference.ts'
 import { RangeStrategyImport, type RangeStrategySelection } from '../../../../ui/public/ranges/range-strategy-import.tsx'
 import { studyCopy } from '../copy.ts'
 import { StudyRangeOverview, type RangeSelection, type StudyRangeOverviewData } from './range-overview.tsx'
 import { createStudyRangeWeightResolver } from './thumbnail.tsx'
+import { copyClassicRange } from './range-export.ts'
 import type { NodelockEntry } from '../solver/nodelock.ts'
 import { type StudyMatrixView } from '../url.ts'
 
@@ -37,11 +39,36 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
   let draft: { value: string; source?: RangeStrategySelection } | undefined
   let pendingLeave: (() => void) | undefined
   let confirmation: HTMLDialogElement | undefined
-  let editor: HTMLInputElement | undefined
+  let editor: HTMLTextAreaElement | undefined
+  let copyStatus = ''
+  let copyRequest = 0
+  let copyTimer: number | undefined
   const dialogRef = ref<HTMLDialogElement>((element) => { dialog = element })
   const confirmationRef = ref<HTMLDialogElement>((element) => { confirmation = element })
-  const editorRef = ref<HTMLInputElement>((element) => { editor = element })
+  const editorRef = ref<HTMLTextAreaElement>((element) => { editor = element })
   const getWeights = createStudyRangeWeightResolver()
+
+  const clearCopyStatus = () => {
+    ++copyRequest
+    window.clearTimeout(copyTimer)
+    copyStatus = ''
+  }
+
+  const copyRange = async () => {
+    const value = editor?.value
+    if (!value) return
+    clearCopyStatus()
+    const request = copyRequest
+    const ok = await copyClassicRange(value, navigator.clipboard)
+    if (handle.signal.aborted || request !== copyRequest) return
+    const copy = studyCopy(getUiLocale(handle))
+    copyStatus = ok ? copy.copyDone : copy.copyManually
+    void handle.update()
+    copyTimer = window.setTimeout(() => {
+      clearCopyStatus()
+      if (!handle.signal.aborted) void handle.update()
+    }, 2500)
+  }
 
   const open = async () => {
     if (handle.signal.aborted || dialog?.open) return
@@ -61,6 +88,7 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
   const selectRange = (next: RangeSelection, focus = false) => {
     selection = next
     draft = undefined
+    clearCopyStatus()
     void handle.update()
     if (focus) handle.queueTask((signal) => { if (!signal.aborted) editor?.focus() })
   }
@@ -100,8 +128,8 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
     const range = selected && overview
       ? draft ? editedRange ?? defaultRange ?? '' : overview.getRange(selected.street, selected.seat)
       : ''
-    const defaultSource = selected && overview?.isPresetDefault(selected.seat) ? copy.rangePreview.preset : copy.rangePreview.default
-    const previewSource = draft?.source?.label ?? (manualRange ? copy.rangePreview.manual : defaultSource)
+    const defaultSource = selected && overview ? overview.defaultSource(selected.seat) : 'default'
+    const previewSource = draft?.source?.label ?? (manualRange ? copy.rangePreview.manual : copy.rangePreview[defaultSource])
     const preview = selected ? getWeights(range, selectedBoard) : undefined
     const canSave = dirty && (editedRange === undefined || Boolean(preview?.size))
     const saveRange = () => {
@@ -147,6 +175,7 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
           if (event.target !== event.currentTarget) return
           selection = undefined
           draft = undefined
+          clearCopyStatus()
           void handle.update()
         }), on('cancel', (event) => {
           if (event.target !== event.currentTarget) return
@@ -179,25 +208,12 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
               </label> : null}
 
               {overview && selected ? (
-                <>
-                  <label class="flex flex-col gap-1">
-                    <span class="text-text-secondary">{copy.streets[selected.street]} · {copy.seatRange(selected.seat)}</span>
-                    <input type="text" data-tst="study-street-range-input" data-street={selected.street} data-seat={selected.seat}
-                      value={draft?.value ?? savedRange ?? defaultRange} spellcheck={false} aria-describedby="study-seat-range-help"
-                      class="h-8 min-w-0 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
-                      mix={[attrs({ autofocus: true }), editorRef, on('input', (event) => {
-                        draft = { value: event.currentTarget.value }
-                        void handle.update()
-                      })]}
-                    />
-                  </label>
-                  <p id="study-seat-range-help" class="text-text-secondary">{rangeHelp}</p>
-                  {dialog?.open ? <RangeStrategyImport testIdPrefix="study" selection={draft?.source}
-                    onSelect={(source) => {
-                      draft = { value: source.range, source }
-                      void handle.update()
-                    }} /> : null}
-                </>
+                dialog?.open ? <RangeStrategyImport testIdPrefix="study" selection={draft?.source}
+                  onSelect={(source) => {
+                    draft = { value: source.range, source }
+                    clearCopyStatus()
+                    void handle.update()
+                  }} /> : null
               ) : seatInputs ? (
                 <div class="grid grid-cols-1 gap-2" data-tst="study-custom-range-fields">
                   <p id="study-seat-range-help" class="text-text-secondary">{rangeHelp}</p>
@@ -258,7 +274,9 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
                   <span class="text-text-secondary">{copy.streets[selected.street]} · {selected.seat}</span>
                 </div>
                 <p class="text-text-secondary break-words" data-tst="study-range-preview-source">
-                  {previewSource}
+                  {!manualRange && !draft?.source && defaultSource === 'bbOnline'
+                    ? <a href={BB_VS_BTN_REFERENCE_SOURCE} target="_blank" rel="noreferrer" class="underline">{previewSource}</a>
+                    : previewSource}
                 </p>
                 <HandMatrix layout="square" aria-label={copy.rangePreview.title} mix={attrs({ 'data-tst': 'study-range-preview' })} renderCell={(hand) => {
                   const weight = preview?.get(hand) ?? 0
@@ -273,6 +291,26 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
                 <p class={preview?.size ? 'text-text-secondary' : 'text-error-light'} role="status">
                   {preview?.size ? copy.rangePreview.legend(preview.size) : preview ? copy.rangePreview.empty : copy.rangePreview.invalid}
                 </p>
+                {overview ? (
+                  <div class="grid min-w-0 gap-1">
+                    <label for="study-street-range-text" class="text-text-secondary">{copy.streets[selected.street]} · {copy.seatRange(selected.seat)}</label>
+                    <div class="flex min-w-0 items-start gap-2">
+                      <textarea id="study-street-range-text" data-tst="study-street-range-input" data-street={selected.street} data-seat={selected.seat}
+                        rows={2} value={draft?.value ?? savedRange ?? defaultRange} spellcheck={false} aria-describedby="study-seat-range-help"
+                        class="min-w-0 flex-1 resize-none rounded-sm border border-white/10 bg-paper-elevation4 px-2 py-1.5 text-text-primary outline-none focus:border-primary-main"
+                        mix={[attrs({ autofocus: true }), editorRef, on('input', (event) => {
+                          draft = { value: event.currentTarget.value }
+                          clearCopyStatus()
+                          void handle.update()
+                        })]}
+                      />
+                      <button type="button" class="rw-btn rw-btn-sm rw-btn-outline shrink-0" data-tst="study-range-copy"
+                        mix={on('click', copyRange)}>{copy.rangePreview.copy}</button>
+                    </div>
+                    <p role="status" class="text-text-secondary" data-tst="study-range-copy-status">{copyStatus}</p>
+                    <p id="study-seat-range-help" class="text-text-secondary">{rangeHelp}</p>
+                  </div>
+                ) : null}
               </section>
             ) : null}
           </div>

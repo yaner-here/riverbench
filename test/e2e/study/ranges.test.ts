@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { cards, cardText, handClass, parseRange } from '../../../app/data/public/poker.js'
 import { cash6Max100BbChart } from '../../../app/data/public/cash-6max-100bb-reference.ts'
+import { BB_VS_BTN_REFERENCE } from '../../../app/data/public/bb-vs-btn-reference.ts'
 import type { BrowserSolveRequest } from '../../../app/data/public/solver-client.ts'
 import { nativeCardToJs } from '../../../app/data/public/wasm-solver.ts'
 import type { StudyWasmRun } from '../../../app/features/study/public/spot/spot-export.ts'
@@ -69,10 +70,10 @@ describe('Study range editing and solving', () => {
       await openStudyRangeSettings(browser)
       await browser.clickSelector(studyRangeTile('flop', 'BB'))
       const chart = cash6Max100BbChart('BTN')!
-      expect(await browser.eval(`document.querySelector('${studyRangeInput}').value`)).toBe(chart.bbDefense.callRange)
+      expect(await browser.eval(`document.querySelector('${studyRangeInput}').value`)).toBe(BB_VS_BTN_REFERENCE.callRange)
       const defaultDeadline = Date.now() + 8_000
       while (Date.now() < defaultDeadline && !(await browser.eval('window.studyFlopRequests.length'))) await sleep(40)
-      expect(await browser.eval('window.studyFlopRequests[0]')).toMatchObject({ oopRange: chart.bbDefense.callRange, ipRange: chart.open.range })
+      expect(await browser.eval('window.studyFlopRequests[0]')).toMatchObject({ oopRange: BB_VS_BTN_REFERENCE.callRange, ipRange: chart.open.range })
       expect(await browser.eval('window.studyLibraryLookups')).toBe(0)
     } finally {
       await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: hook.identifier })
@@ -230,7 +231,7 @@ describe('Study range editing and solving', () => {
       const initial = await readSolve()
       expect(initial.seatRanges).toEqual({ BB: bb, BTN: btn })
       expect(bb.includes('*')).toBe(false)
-      expect(inputClassNames(initial)).toMatchObject({ count: parseRange(cash6Max100BbChart('BTN')!.bbDefense.callRange, cards(board)).length })
+      expect(inputClassNames(initial)).toMatchObject({ count: parseRange(BB_VS_BTN_REFERENCE.callRange, cards(board)).length })
       expect(await paintedHands()).toEqual(inputClassNames(initial).hands)
       expect(await paintedHands()).not.toContain('72o')
       expect(await browser.eval(`document.querySelector('button.rw-matrix-cell[data-hand="72o"]').title`)).toBe('不在当前输入范围内')
@@ -425,7 +426,7 @@ describe('Study range editing and solving', () => {
       })
       expect(hands.toSorted()).toEqual([...Array(6).fill('AA'), ...Array(4).fill('AKs')])
       expect(Number(lines[seats[5]!]!.split(' ').at(-1)))
-        .toBe(parseRange(cash6Max100BbChart('BTN')!.bbDefense.range).length)
+        .toBe(parseRange(BB_VS_BTN_REFERENCE.range).length)
 
       const modelEvidence = `document.querySelector('[data-tst="study-full-tree-evidence"]')?.textContent`
       await waitFor(`${modelEvidence}?.includes('BTN 10')`)

@@ -4,12 +4,13 @@ import { CASH_6MAX_100BB_CHARTS as charts, CASH_6MAX_100BB_OPENERS as openers } 
 import { analyzePreflopActions, simulateHandProgression } from '../../../app/data/public/hand-progression.ts'
 import { parseRange } from '../../../app/data/public/poker.js'
 import { RANGE_STRATEGY_PRESETS } from '../../../app/data/public/range-strategy-presets.ts'
+import { BB_VS_BTN_REFERENCE } from '../../../app/data/public/bb-vs-btn-reference.ts'
 import { parseRangeStrategyGrid, strategyRangeText } from '../../../app/data/public/range-strategies.ts'
 
 const context = { gametype: 'Cash6mGeneral_6mNL50R50', depth: '100' }
 
 test('6-max 100 BB templates retain the published action combo counts and legal starting nodes', () => {
-  expect(RANGE_STRATEGY_PRESETS).toHaveLength(10)
+  expect(RANGE_STRATEGY_PRESETS.map(({ actorPos }) => actorPos)).toEqual([...openers])
   const expected = [
     [190, 86, 204],
     [250, 86, 256],
@@ -32,6 +33,23 @@ test('6-max 100 BB templates retain the published action combo counts and legal 
     expect(node.actorPos).toBe(preset.actorPos)
     expect(node.steps).toHaveLength(preset.historySpot)
   }
+})
+
+test('NL25 uses the sourced BB mix only against a clean 2.5 BB BTN open', () => {
+  const spot = { gametype: 'Cash6mGeneral_6mNL25R25', depth: '30' }
+  const drafts: StudyRangesByStreet = { preflop: {}, flop: {}, turn: {}, river: {} }
+  const preflopActions = 'F-F-F-R2.5-F'
+  const decision = simulateHandProgression({ ...spot, preflopActions })
+  const called = simulateHandProgression({ ...spot, preflopActions: `${preflopActions}-C`, board: 'Ts7h3s' })
+  expect(studyHoldemSeatRanges(decision, drafts, spot).BB).toBe(BB_VS_BTN_REFERENCE.range)
+  expect(studyHoldemSeatRanges(called, drafts, spot).BB).toBe(BB_VS_BTN_REFERENCE.callRange)
+  expect(BB_VS_BTN_REFERENCE.range).toContain('A4o:0.615')
+  expect(BB_VS_BTN_REFERENCE.callRange).toContain('A4o:0.382')
+
+  const larger = simulateHandProgression({ ...spot, preflopActions: 'F-F-F-R3-F' })
+  expect(studyHoldemSeatRanges(larger, drafts, spot).BB).toBe('*')
+  drafts.flop.BB = 'AA'
+  expect(studyHoldemSeatRanges(called, drafts, spot).BB).toBe('AA')
 })
 
 test('Study shares the five opening presets and selects BB defense by the preflop action', () => {

@@ -4,6 +4,7 @@ import { getProfileSpec } from '../../../app/data/gto/profile-specs.ts'
 import { solveFullTree, type FullTreePlan } from '../../../app/data/public/full-tree.ts'
 import { cards, cardText, handClass, parseRange } from '../../../app/data/public/poker.js'
 import { cash6Max100BbChart } from '../../../app/data/public/cash-6max-100bb-reference.ts'
+import { BB_VS_BTN_REFERENCE } from '../../../app/data/public/bb-vs-btn-reference.ts'
 import { getGtoWasmSync, nativeCardToJs } from '../../../app/data/public/wasm-solver.ts'
 import { createDrizzleStorageContext } from '../../../app/data/storage/index.ts'
 import { createAppRouter } from '../../../app/router.ts'
@@ -74,19 +75,18 @@ test('six-seat Study preflop overrides reach the full-tree WASM without changing
   expect(await readPlan(opening)).toEqual(automatic)
 }, 25_000)
 
-test('NL25 30 BB clean BTN versus BB flop uses the system raise and call presets in the native model', async () => {
+test('NL25 30 BB BTN versus BB flop uses the opening preset and sourced call weights in the native model', async () => {
   const node = { preflop_actions: 'F-F-F-R2.5-F-C', board: 'Ts7h3s', history_spot: '0' }
   const plan = await readPlan(node)
   const chart = cash6Max100BbChart('BTN')!
-  for (const [seat, range] of [['BTN', chart.open.range], ['BB', chart.bbDefense.callRange]] as const) {
+  for (const [seat, range] of [['BTN', chart.open.range], ['BB', BB_VS_BTN_REFERENCE.callRange]] as const) {
     const hands = seatHands(plan, seat)
-    const actual = hands.map(({ combo }) => {
+    const actual = hands.map(({ combo, weight }) => {
       const [a, b] = cards(combo)
-      return handClass(a!, b!)
+      return `${handClass(a!, b!)}:${weight}`
     })
-    const expected = parseRange(range, cards(node.board)).map(({ a, b }) => handClass(a, b))
+    const expected = parseRange(range, cards(node.board)).map(({ a, b, w }) => `${handClass(a, b)}:${w}`)
     expect(actual.sort()).toEqual(expected.sort())
-    expect(hands.every(({ weight }) => weight === 1)).toBe(true)
   }
   const custom = await readPlan(node, { BB: 'AhAc:0.6' })
   const btnHands = parseRange(chart.open.range, cards(`${node.board}AhAc`)).length

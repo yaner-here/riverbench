@@ -1,4 +1,5 @@
 import { cash6Max100BbChart } from './cash-6max-100bb-reference.ts'
+import { BB_VS_BTN_REFERENCE } from './bb-vs-btn-reference.ts'
 import { analyzePreflopActions, derivePreflopRangeForSeat, type PreflopActionAnalysis } from './hand-progression.ts'
 import { NL25_LIMP_PROFILE } from './nl25-game-modes.ts'
 export type StudyRangeContext = { gametype: string; depth: string | number }
@@ -15,10 +16,15 @@ export function studyHoldemPresetRange(preflop: PreflopActionAnalysis, seat: str
   const opener = preflop.steps.find(({ kind }) => kind === 'raise' || kind === 'allin')
   if (opener?.kind === 'allin' || preflop.steps.some(({ kind, index }) => kind === 'call' && (!opener || index < opener.index))) return
   if (seat === 'BB') {
-    const defense = opener && cash6Max100BbChart(opener.pos)?.bbDefense
-    if (nl25Preset && preflop.steps.some(({ pos, kind }) => pos !== 'BB' && kind === 'call')) return
-    if (preflop.steps.some(({ pos, kind }) => pos === 'BB' && kind === 'call')) return defense?.callRange
-    if (nl25Preset && preflop.actorPos === 'BB') return defense?.range
+    const called = preflop.steps.some(({ pos, kind }) => pos === 'BB' && kind === 'call')
+    if (nl25Preset) {
+      if (opener?.pos !== 'BTN' || opener.committedAfter !== 2.5 ||
+        preflop.steps.some(({ pos, kind }) => pos !== 'BB' && kind === 'call')) return
+      if (called) return BB_VS_BTN_REFERENCE.callRange
+      if (preflop.actorPos === 'BB') return BB_VS_BTN_REFERENCE.range
+      return
+    }
+    return called && opener ? cash6Max100BbChart(opener.pos)?.bbDefense.callRange : undefined
   }
   // Folded seats can show their positional reference without constraining the deal.
   if (opener?.pos === seat || (nl25Preset && preflop.folded.has(seat))) return cash6Max100BbChart(seat)?.open.range

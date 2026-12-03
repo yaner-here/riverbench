@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { DEFAULT_SOLVED_NLH_SPOT as DEFAULT_OFFLINE_SPOT } from '../../../app/features/study/public/spot/default-solved-spot.ts'
 import { cards, handClass, parseRange } from '../../../app/data/public/poker.js'
 import { RANGE_STRATEGY_PRESETS } from '../../../app/data/public/range-strategy-presets.ts'
+import { BB_VS_BTN_REFERENCE, BB_VS_BTN_REFERENCE_SOURCE } from '../../../app/data/public/bb-vs-btn-reference.ts'
 import { strategyRangeText } from '../../../app/data/public/range-strategies.ts'
 import { sleep } from '../support/chromium.ts'
 import { openStudyRangeSettings, studyRangeTile, studyRangeInput, selectStudyRangeStreet, setStudyStreetRange, configureStudySolver } from '../support/study-controls.ts'
@@ -320,13 +321,54 @@ describe('Study action rail and strategy inspector', () => {
     })()`)
     expect(ranges.map(({ seat }) => seat)).toEqual(['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB'])
     expect(ranges.filter(({ matches }) => !matches)).toEqual([])
+    expect(await browser.eval(`document.querySelectorAll('[data-tst="study-range-preset"][data-strategy-id^="preset:bb-vs-"]').length`)).toBe(0)
     for (const { seat } of ranges) {
-      const presetId = seat === 'BB' ? 'bb-vs-btn-srp' : `${seat.toLowerCase()}-rfi`
-      const preset = RANGE_STRATEGY_PRESETS.find(({ id }) => id === presetId)!
       await browser.clickSelector(studyRangeTile('preflop', seat))
-      expect(await browser.eval(`document.querySelector('${studyRangeInput}').value`))
-        .toBe(strategyRangeText(preset.grid, seat === 'BB' ? 'call' : 'raise'))
-      expect(await browser.eval(`document.querySelector('[data-tst="study-range-preview-source"]').textContent`)).toContain('系统预设')
+      const value = await browser.eval(`document.querySelector('${studyRangeInput}').value`)
+      if (seat === 'BB') {
+        expect(value).toBe(BB_VS_BTN_REFERENCE.callRange)
+        expect(await browser.eval(`document.querySelector('[data-tst="study-range-preview-source"] a').href`)).toBe(BB_VS_BTN_REFERENCE_SOURCE)
+      } else {
+        const preset = RANGE_STRATEGY_PRESETS.find(({ id }) => id === `${seat.toLowerCase()}-rfi`)!
+        expect(value).toBe(strategyRangeText(preset.grid, 'raise'))
+        expect(await browser.eval(`document.querySelector('[data-tst="study-range-preview-source"]').textContent`)).toContain('系统预设')
+      }
+    }
+  }, 30_000)
+
+  test('Study puts a two-line range editor and copy button below the preview', async () => {
+    const { ctx, cdp: browser } = getWorkbench()
+    if (!browser) return
+    const copyButton = '[data-tst="study-range-copy"]'
+    const typed = 'AA:0.5,\nKQs'
+    await browser.navigate(`${ctx.baseUrl}/study/strategy`)
+    await openStudyRangeSettings(browser)
+    await browser.eval(`Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      writeText: async (text) => { window.copiedStudyRange = text; },
+    } })`)
+    try {
+      for (const width of [1440, 390]) {
+        await browser.setViewport(width, 900)
+        expect(await browser.eval(`(() => {
+          const field = document.querySelector('${studyRangeInput}');
+          const matrix = document.querySelector('[data-tst="study-range-preview"]').getBoundingClientRect();
+          const editor = field.getBoundingClientRect();
+          const button = document.querySelector('${copyButton}').getBoundingClientRect();
+          return [field.rows, editor.top >= matrix.bottom, button.left >= editor.right];
+        })()`)).toEqual([2, true, true])
+      }
+      await browser.eval(`(() => {
+        const field = document.querySelector('${studyRangeInput}');
+        field.value = ${JSON.stringify(typed)};
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`)
+      await browser.clickSelector(copyButton)
+      expect(await browser.eval('window.copiedStudyRange')).toBe(typed)
+      expect(await browser.eval(`document.querySelector('[data-tst="study-range-copy-status"]').textContent`)).toContain('已复制')
+      expect(await browser.eval(`document.querySelector('[data-tst="study-range-save"]').disabled`)).toBe(false)
+    } finally {
+      await browser.setViewport(1440, 900)
+      await browser.navigate(`${ctx.baseUrl}/practice/play`)
     }
   }, 30_000)
 
@@ -1037,7 +1079,7 @@ describe('Study action rail and strategy inspector', () => {
       await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-F-F-R2.5-F-C&board=Ts7h3s`)
       await openStudyRangeSettings(browser)
       await browser.clickSelector(studyRangeTile('flop', 'BB'))
-      expect(await browser.eval(`document.querySelector('[data-tst="study-range-preview-source"]').textContent`)).toContain('系统预设')
+      expect(await browser.eval(`document.querySelector('[data-tst="study-range-preview-source"]').textContent`)).toContain('Poker Practice')
       expect(await premiumWeights()).toEqual([0, 0, 0, 0, 0])
     } finally {
       await browser.eval(`localStorage.removeItem('${solverKey}')`)
