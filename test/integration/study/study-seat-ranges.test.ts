@@ -172,3 +172,10 @@ test('custom full-tree plan rejects malformed, empty, blocked and misassigned ra
     expect(body.plan).toBeUndefined()
   }
 })
+
+test('coverage counts the classes actually serialized after required opponent blockers', async () => {
+  const plan = await readPlan(threeWayFlop, { SB: 'AsQs,7c7d', BB: 'AsAh', BTN: 'JcJd' })
+  expect(plan.actorRangeClasses).toBe(1)
+  expect(plan.combinationsBySeat.SB).toBe(1)
+  expect(exactHoles(plan)).toEqual(['7c7d'])
+})

@@ -196,6 +196,7 @@ export function analyzePreflopActions(
     lastActionBySeat,
     potBb: Number(potBb.toFixed(2)),
     highestBet: Number(highestBet.toFixed(2)),
+    facingBetBb: actorPos ? Math.min(remainingBySeat[actorPos]!, Math.max(0, Number((highestBet - committed[actorPos]!).toFixed(2)))) : 0,
     raisesCount,
     lastAggressorPos,
     actorPos,

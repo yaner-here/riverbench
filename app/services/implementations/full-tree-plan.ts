@@ -149,10 +149,10 @@ export function prepareFullTreePlan(
   ].join(' ')
   const holeCount = holdEm ? 2 : profile.variant === 'plo5' ? 5 : 4
   const fullCombos = holdemCombos(board.length, holeCount)
-  const manualActorHands = overrides.get(profile.seats[actor]!)
+  const actorHands = ranges.hands[actor]!
   const actorClasses = holdEm
-    ? manualActorHands?.length
-      ? manualActorHands.map(({ cards: hole }) => {
+    ? actorHands.length
+      ? actorHands.map(({ cards: hole }) => {
         const [a, b] = cards(hole.join('')) as number[]
         return handClass(a!, b!)
       })

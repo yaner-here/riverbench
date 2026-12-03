@@ -44,6 +44,7 @@ export interface PreflopActionAnalysis {
   remainingBySeat: Record<string, number>
   lastActionBySeat: Record<string, string>
   potBb: number
+  facingBetBb: number
   highestBet: number
   raisesCount: number
   lastAggressorPos: string | null

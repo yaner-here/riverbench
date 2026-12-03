@@ -141,7 +141,6 @@ export function simulateHandProgression(params: {
 
   if (street === 'preflop') {
     const actor = preflop.actorPos
-    const actorIdx = actor ? preflop.seats.indexOf(actor) : -1
     const actorRemaining = actor ? (preflop.remainingBySeat[actor] ?? depthVal) : depthVal
     return {
       gametype: params.gametype, board: params.board ?? '',
@@ -163,11 +162,8 @@ export function simulateHandProgression(params: {
       currentStreetCommittedBySeat: preflop.committed,
       actorPos: actor,
       villainPos: preflop.villainPos,
-      facingBetBb:
-        actor && !preflop.closed
-          ? Math.max(0, Number((preflop.highestBet - (preflop.committed[actor] ?? 0)).toFixed(2)))
-          : 0,
-      actorStreetStartStackBb: actorIdx >= 0 ? depthVal : depthVal,
+      facingBetBb: preflop.facingBetBb,
+      actorStreetStartStackBb: actor ? Number((actorRemaining + preflop.committed[actor]!).toFixed(2)) : depthVal,
       actorStackBeforeBb: Number(actorRemaining.toFixed(2)),
       currentEffectiveStackBb: Number(actorRemaining.toFixed(2)),
       potType: basePotType,

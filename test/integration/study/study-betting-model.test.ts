@@ -5,6 +5,8 @@ import { cards, score, parseRange } from '../../../app/data/public/poker.js'
 import { holdemPercentiles } from '../../../app/data/public/study-range-conditioning.ts'
 import { studyHoldemSeatRanges } from '../../../app/features/study/public/ranges/range-overview.tsx'
 import { analyzeStreetActions, ensureClosedNonFoldStreet } from '../../../app/data/public/hand-progression.ts'
+import { prepareTableSolve } from '../../../app/data/public/gto-solver.ts'
+import { computePreflopFallbackSpot } from '../../../app/data/public/preflop-spot.ts'
 import { solveCustomSpotAsync } from '../../../app/data/public/browser-cfr.ts'
 import { solveFullTree } from '../../../app/data/public/full-tree.ts'
 import { getGtoWasmSync, nativeCardToJs } from '../../../app/data/public/wasm-solver.ts'
@@ -131,5 +133,47 @@ test('straddle sets the first full raise increment and PKO uses bounty utility f
     if (method.kind !== 'sampled') throw Error('missing table utility')
     expect(method.algorithm).toBe(algorithm === 'dcfr' ? 'dcfr' : 'cfr_plus')
     expect(prepareFullTreePlan({ gametype: pko.id, depth: String(pko.depthsBb[0]), preflopActions: '' }, method.algorithm, 1).model).toContain('utility chip_ev_pko')
+  }
+})
+
+test('five-way screenshot replays the eight actions and the same flop state in TS and WASM', () => {
+  const spot = { gametype: 'Cash6mGeneral_6mNL25R25', depth: '30', preflopActions: 'C-C-R2.5-C-F-C-C-C',
+    board: '5hKc7d' }
+  const state = simulateHandProgression(spot)
+  expect(state.currentActivePositions).toEqual(['BB', 'UTG', 'HJ', 'CO', 'BTN'])
+  const request = prepareTableSolve(spot, { policy: 'bypass' }, state)
+  expect(request.model).toMatchObject({ actorPos: 'BB', pot: 13, stack: 27.5, facingBetBb: 0, numOpponents: 4 })
+  const plan = prepareFullTreePlan(spot, 'vanilla', 1)
+  expect(plan.trace).toContain('act 0 call act 1 call act 2 raise:250 act 3 call act 4 fold act 5 call act 0 call act 1 call flop 5s Kc 7h')
+  const native = solveFullTree(plan, getGtoWasmSync())
+  expect(native).toMatchObject({ chipsPerBb: 100, pot: 1300, stack: 2750, call: 0 })
+  expect(native.rows[0]!.actions).toEqual(['check', 'raise:430', 'raise:980', 'raise:1630'])
+})
+
+test('a BB ante reduces both the available call and the live all-in target', () => {
+  const spot = { gametype: 'Cash9mAnte_9mNL100R100', depth: '50', board: '', preflopActions: 'RAI-F-F-F-F-F-F-F' }
+  const state = simulateHandProgression(spot)
+  const request = prepareTableSolve(spot, { policy: 'bypass' }, state)
+  expect(request.model).toMatchObject({ actorPos: 'BB', stack: 48, facingBetBb: 48 })
+  expect(state.actorStreetStartStackBb).toBe(49)
+  const preview = computePreflopFallbackSpot({ ...spot, historySpot: 8, solve: false })
+  expect(preview.stackBb).toBe(48)
+  expect(preview.actions.find(action => action.kind === 'call')?.sizeBb).toBe(48)
+  const native = solveFullTree(prepareFullTreePlan(spot, 'vanilla', 1), getGtoWasmSync())
+  expect(native).toMatchObject({ pot: 5250, stack: 4800, call: 4800, allInTo: 4900 })
+  expect(native.rows[0]!.actions).toEqual(['fold', 'call'])
+})
+
+test('compact pot-sized raise adds the price to the pot after calling', async () => {
+  const input = { board: 'As7c2d4s9h', pot: 10, stack: 50, facingBetBb: 5, oopRange: 'KhKd', ipRange: 'QhQd',
+    iterationBudget: 1, raiseSizes: [100] }
+  for (const options of [{}, { sizeUnit: 'bb' as const, raiseSizes: [25] }]) {
+    let model = ''
+    const result = await solveCustomSpotAsync({ ...input, ...options }, undefined, undefined, trace => { model = trace.input.model })
+    expect(model).toContain('raises 1 1 to 25000')
+    expect(result.actions.map(action => action.code)).toEqual(['F', 'C', 'R25'])
+  }
+  for (const board of ['As', 'AsKd', 'AsKdQcJhTs9d']) {
+    await expect(solveCustomSpotAsync({ ...input, board })).rejects.toThrow('公共牌')
   }
 })

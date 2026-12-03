@@ -50,6 +50,7 @@ export function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmC
   const potLimit = variant !== 'nlhe'
 
   const boardCards = cards(req.board || '') as number[]
+  if (![0, 3, 4, 5].includes(boardCards.length)) throw new Error('公共牌必须为 0、3、4 或 5 张。')
   const street: BrowserSolveResult['street'] =
     boardCards.length === 0
       ? 'preflop'
@@ -89,7 +90,7 @@ export function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmC
           ...(!callOrFoldOnly && maxRaiseTarget > price
             ? (node ? [0, ...rawRaiseSizes] : rawRaiseSizes).map((s) => {
                 const fraction = (pot + facing * 2) * (s / 100)
-                const rawBb = sizeUnit === 'bb' ? s : node ? price + fraction : Number(fraction.toFixed(1))
+                const rawBb = sizeUnit === 'bb' ? s : price + fraction
                 const bb = Number(Math.min(maxRaiseTarget, Math.max(minRaiseBb, rawBb)).toFixed(node ? 2 : 1))
                 const isAllin = bb >= stack
                 return {

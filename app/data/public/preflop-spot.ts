@@ -44,8 +44,9 @@ export function computePreflopFallbackSpot(
   const actorPos = pf.actorPos ?? pf.winnerPos ?? pf.lastAggressorPos ?? pf.seats[0]!
   const villainPos = pf.villainPos
   const committedActor = pf.committed[actorPos] ?? 0
-  const actorRemainingBeforeBb = Math.max(0, Number((depthVal - committedActor).toFixed(1)))
-  const toCall = Math.max(0, Number((pf.highestBet - committedActor).toFixed(2)))
+  const actorRemainingBeforeBb = pf.remainingBySeat[actorPos]!
+  const actorCap = Number((committedActor + actorRemainingBeforeBb).toFixed(2))
+  const toCall = pf.facingBetBb
   const isBbOption = actorPos === 'BB' && toCall <= 0.01 && pf.raisesCount === 0
   const isPlo = /^PLO/i.test(params.gametype)
   const isNoColdCall = /Simple|NoLimp/i.test(params.gametype)
@@ -69,8 +70,8 @@ export function computePreflopFallbackSpot(
     if (pf.raisesCount === 0) {
       if (isBbOption) {
         rawActions.push({ code: 'X', label: 'Check', sizeBb: null, kind: 'check', totalFreq: 0, combosCount: 0 })
-        const isoAmt = Math.min(depthVal, Number((3 + limpersCount * 0.5).toFixed(1)))
-        if (isoAmt < depthVal) {
+        const isoAmt = Math.min(actorCap, Number((3 + limpersCount * 0.5).toFixed(1)))
+        if (isoAmt < actorCap) {
           rawActions.push({
             code: `R${isoAmt}`,
             label: `Iso ${isoAmt}`,
@@ -83,8 +84,8 @@ export function computePreflopFallbackSpot(
         if (!isPlo) {
           rawActions.push({
             code: 'RAI',
-            label: `Allin ${depthVal}`,
-            sizeBb: depthVal,
+            label: `Allin ${actorCap}`,
+            sizeBb: actorCap,
             kind: 'allin',
             totalFreq: 0,
             combosCount: 0,
@@ -106,10 +107,10 @@ export function computePreflopFallbackSpot(
           })
         }
         const openOrIsoAmt = Math.min(
-          depthVal,
+          actorCap,
           hasLimpers ? Number((2.5 + limpersCount * 1.0).toFixed(1)) : defaultOpenAmt,
         )
-        if (openOrIsoAmt < depthVal) {
+        if (openOrIsoAmt < actorCap) {
           rawActions.push({
             code: `R${openOrIsoAmt}`,
             label: hasLimpers ? `Iso ${openOrIsoAmt}` : `Raise ${openOrIsoAmt}`,
@@ -122,8 +123,8 @@ export function computePreflopFallbackSpot(
         if (!isPlo) {
           rawActions.push({
             code: 'RAI',
-            label: `Allin ${depthVal}`,
-            sizeBb: depthVal,
+            label: `Allin ${actorCap}`,
+            sizeBb: actorCap,
             kind: 'allin',
             totalFreq: 0,
             combosCount: 0,
@@ -136,7 +137,7 @@ export function computePreflopFallbackSpot(
       if (allowColdCall) {
         rawActions.push({ code: 'C', label: 'Call', sizeBb: toCall, kind: 'call', totalFreq: 0, combosCount: 0 })
       }
-      if (pf.highestBet < depthVal * 0.85) {
+      if (pf.highestBet < actorCap * 0.85) {
         const coldCallersCount =
           pf.raisesCount === 1
             ? pf.steps.slice(pf.steps.findIndex((s) => s.kind === 'raise') + 1).filter((s) => s.kind === 'call').length
@@ -146,7 +147,7 @@ export function computePreflopFallbackSpot(
             ? (actorPos === 'SB' || actorPos === 'BB' ? 4 : 3) + coldCallersCount
             : 2.5
         const nextRaise = Number((pf.highestBet * mult).toFixed(1))
-        if (nextRaise > pf.highestBet && nextRaise < depthVal * 0.85) {
+        if (nextRaise > pf.highestBet && nextRaise < actorCap * 0.85) {
           rawActions.push({
             code: `R${nextRaise}`,
             label: `Raise ${nextRaise}`,
@@ -157,11 +158,11 @@ export function computePreflopFallbackSpot(
           })
         }
       }
-      if (!isPlo && pf.highestBet < depthVal) {
+      if (!isPlo && pf.highestBet < actorCap) {
         rawActions.push({
           code: 'RAI',
-          label: `Allin ${depthVal}`,
-          sizeBb: depthVal,
+          label: `Allin ${actorCap}`,
+          sizeBb: actorCap,
           kind: 'allin',
           totalFreq: 0,
           combosCount: 0,
@@ -202,7 +203,7 @@ export function computePreflopFallbackSpot(
       villainPos,
       potType: resolvedPotType,
       potBb: pf.potBb,
-      stackBb: actorRemainingBeforeBb || depthVal,
+      stackBb: actorRemainingBeforeBb,
       exactPrecomputed: false,
       solvedInBrowser: false,
       actions: rawActions,
@@ -240,7 +241,7 @@ export function computePreflopFallbackSpot(
   const request: BrowserSolveRequest = {
     board: '',
     pot: Math.max(0.5, Number((pf.potBb - toCall).toFixed(2))),
-    stack: depthVal,
+    stack: actorCap,
     oopRange: cfrActor === 'OOP' ? heroRangeStr : villainRangeStr,
     ipRange: cfrActor === 'IP' ? heroRangeStr : villainRangeStr,
     actor: cfrActor,
@@ -249,7 +250,7 @@ export function computePreflopFallbackSpot(
     numOpponents: pf.activePositions.length - 1,
     facingBetBb: isBbOption ? 0 : toCall,
     displayPotBb: pf.potBb,
-    displayStackBb: actorRemainingBeforeBb || depthVal,
+    displayStackBb: actorRemainingBeforeBb,
     customActions: rawActions,
     sizeUnit: 'bb',
     preserveHeroClasses: true,
@@ -271,7 +272,7 @@ export function computePreflopFallbackSpot(
     villainPos,
     potType: resolvedPotType,
     potBb: pf.potBb,
-    stackBb: actorRemainingBeforeBb || depthVal,
+    stackBb: actorRemainingBeforeBb,
     exactPrecomputed: false,
     solvedInBrowser: true,
     solverEngine: cfrRes.solverEngine,
