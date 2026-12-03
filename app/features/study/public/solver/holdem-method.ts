@@ -39,7 +39,6 @@ export function customHoldemSolveUnavailable(
     .find((round) => round.invalidAction)?.invalidAction
   if (invalidAction) return copy.invalidAction(invalidAction)
   if (closed || !progression.actorPos) return copy.noDecision
-  if (settings.cache === 'only') return copy.offlineOnly
   const method = holdemStudyMethod(progression, settings, street, true)
   if (method.kind === 'unavailable') return copy[method.reason]
 }

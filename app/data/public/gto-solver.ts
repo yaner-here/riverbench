@@ -1,4 +1,6 @@
-import { solveStudyFullTree } from './planned-solution.ts'
+import { createStudySpotPreview } from './spot-preview.ts'
+import { matchesSampledPreflopSpot } from './preflop-spot.ts'
+import { solveStudyFullTree, type TablePlanBuilder } from './planned-solution.ts'
 import type { FullTreeAlgorithm, FullTreeBudget, FullTreePlan } from './full-tree.ts'
 import type { WasmSolveTrace } from './wasm-solver.ts'
 import { routes, spotSolutionSearchParams } from '../../routes.ts'
@@ -10,11 +12,11 @@ import type { GtoSpotPayload, GtoSpotQuery, SpotAction } from './gto-library-typ
 import { hasConditionalGtoStats } from './gto-sample-evidence.ts'
 import { DEFAULT_HOLDEM_BET_PCTS, headsUpBettingNode, simulateHandProgression } from './hand-progression.ts'
 import { normalizeBrowserSolve, normalizeSpotSolution } from './normalize-solution.ts'
-import { cards, cardText, handClass, parseRange } from './poker.js'
+import { cards, cardText, grid, handClass, parseRange } from './poker.js'
 import { runBrowserCfrSolve } from './solver-client.ts'
 import type { SpotSolutionModel } from './spot-solution.ts'
 import { conditionStudyHoldemRange } from './study-range-conditioning.ts'
-import { defaultStudyHoldemRange } from './study-holdem-ranges.ts'
+import { defaultStudyHoldemRange, studyHoldemPresetRange, usesNl25StudyPresets } from './study-holdem-ranges.ts'
 import { jsCardToNative, nativeCardToJs } from './wasm-solver.ts'
 
 export type CachePolicy = 'prefer' | 'only' | 'bypass'
@@ -49,6 +51,7 @@ export interface GtoSolverRequest {
     ranges: Ranges; manualRanges?: Ranges; locks?: BrowserSolveRequest['locks'] }
 }
 export interface SolveControls {
+  localPlan?: TablePlanBuilder
   signal?: AbortSignal
   onProgress?: (percent: number) => void
   onWasmTrace?: (trace: WasmSolveTrace, model: BrowserSolveRequest) => void
@@ -56,6 +59,38 @@ export interface SolveControls {
 }
 export interface GtoSolverService {
   solve(request: GtoSolverRequest, controls?: SolveControls): Promise<SpotSolutionModel>
+}
+
+/** Build the sampled table model from the complete public history and all live seats. */
+export function prepareTableSolve(location: Location, options: {
+  policy: CachePolicy
+  algorithm?: FullTreeAlgorithm
+  budget?: FullTreeBudget
+  seatRanges?: Ranges
+  locks?: BrowserSolveRequest['locks']
+  lockSource?: SpotSolutionModel
+  acceptPublishedProfile?: boolean
+  requireActionEvs?: boolean
+}, state = simulateHandProgression(location)): GtoSolverRequest {
+  const preview = options.lockSource ?? createStudySpotPreview({ ...location, flopActions: location.flopActions ?? '',
+    turnActions: location.turnActions ?? '', riverActions: location.riverActions ?? '', historySpot: location.historySpot ?? 0 }, state)
+  const variant = /^PLO5/i.test(location.gametype) ? 'plo5' : /^PLO4/i.test(location.gametype) ? 'plo4' : 'nlhe'
+  const manualRanges = Object.fromEntries(Object.entries(options.seatRanges ?? {}).filter(([, range]) => range.trim()))
+  const ranges = Object.fromEntries(state.currentActivePositions.map(seat => [seat, manualRanges[seat] ??
+    (variant === 'nlhe' ? conditionStudyHoldemRange(defaultStudyHoldemRange(state.preflop, seat, location), state, state.street, seat) : '*')]))
+  const preset = usesNl25StudyPresets(location)
+  const legacyRangesMatch = !preset || (state.street !== 'preflop' || Boolean(location.preflopActions)) &&
+    (options.policy === 'only' || !state.currentActivePositions.some(pos => studyHoldemPresetRange(state.preflop, pos, location)))
+  const actorPos = state.actorPos ?? preview.actorPos
+  const villainPos = state.villainPos
+  const model: BrowserSolveRequest = { variant, board: location.board, pot: preview.potBb, stack: preview.stackBb,
+    actorPos, villainPos, facingBetBb: state.facingBetBb, numOpponents: state.currentActivePositions.length - 1,
+    oopRange: ranges[actorPos] ?? '*', ipRange: ranges[villainPos] ?? '*' }
+  return { location, model, policy: options.policy, requireActionEvs: options.requireActionEvs,
+    acceptPublishedProfile: legacyRangesMatch && (options.acceptPublishedProfile ?? true) && !Object.keys(manualRanges).length &&
+      !options.locks?.length && options.budget?.iterations === undefined && options.budget?.nashConvTarget === undefined,
+    fullTree: { preview, algorithm: options.algorithm ?? (state.street === 'preflop' ? 'cfr_plus' : 'vanilla'), budget: options.budget ?? {},
+      ranges, manualRanges, locks: options.locks } }
 }
 
 export function preparePostflopModel(location: Location, snapshot: BrowserSolveRequest,
@@ -136,23 +171,33 @@ function treeOptions(model: BrowserSolveRequest) {
 }
 
 function canonicalCombo(combo: string) {
-  const [a, b] = cards(combo)
-  if (a === undefined || b === undefined || a === b) throw new Error('底牌组合无效。')
-  return cardText(Math.min(a, b)) + cardText(Math.max(a, b))
+  const hole = cards(combo).filter(card => card !== undefined)
+  if (![2, 4, 5].includes(hole.length) || new Set(hole).size !== hole.length) throw new Error('底牌组合无效。')
+  return hole.sort((a, b) => a - b).map(cardText).join('')
 }
 
 function sameCombo(a: string, b: string) { return canonicalCombo(a) === canonicalCombo(b) }
 
-export async function postflopModelId({ location, model, fullTree }: Pick<GtoSolverRequest, 'location' | 'model' | 'fullTree'>) {
+export async function gtoModelId({ location, model, fullTree }: Pick<GtoSolverRequest, 'location' | 'model' | 'fullTree'>) {
   // Sort object keys recursively, preserving ordered cards, action menus and range sampling order.
   const publicLine = [location.gametype, location.depth, location.board, location.preflopActions,
     location.flopActions ?? '', location.turnActions ?? '', location.riverActions ?? '', location.historySpot ?? 0]
-  const json = JSON.stringify(['postflop-v1', publicLine, model, fullTree && { algorithm: fullTree.algorithm, budget: fullTree.budget, ranges: fullTree.ranges, manualRanges: fullTree.manualRanges, locks: fullTree.locks }], (_, value) =>
+  const locked = Boolean(fullTree?.locks?.length)
+  const table = fullTree && {
+    algorithm: fullTree.algorithm, budget: fullTree.budget, ranges: fullTree.ranges, manualRanges: fullTree.manualRanges,
+    locks: locked ? fullTree.locks : undefined,
+    lockedActions: locked ? fullTree.preview.actions.map(a => [a.code, a.kind, a.sizeBb]) : undefined,
+    lockedHands: locked && model.variant !== 'nlhe'
+      ? fullTree.locks!.map(lock => fullTree.preview.combos.find(c => c.hand === lock.hand)?.combo) : undefined,
+  }
+  const json = JSON.stringify([fullTree ? 'table-v1' : 'postflop-v1', publicLine, model, table], (_, value) =>
     value && typeof value === 'object' && !Array.isArray(value)
       ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value)
   const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(json))
   return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('')
 }
+
+export const postflopModelId = gtoModelId
 
 export async function lookupPublishedSpot(location: GtoSpotQuery, signal?: AbortSignal, seats?: Pick<BrowserSolveRequest, 'actorPos' | 'villainPos'>): Promise<GtoSpotPayload | null> {
   const query = spotSolutionSearchParams(location)
@@ -186,24 +231,43 @@ export class ApiCachedSolver implements GtoSolverProvider {
       (req.requireActionEvs && !hasConditionalGtoStats(cached)) ||
       (req.model.canRaise === false && req.model.facingBetBb && cached.actions.some(a => a.kind === 'raise' || a.kind === 'allin'))) return
     if (!Array.isArray(cached.combos) || !cached.matrix || !Array.isArray(cached.actions)) return
+    if (req.fullTree && !cached.modelId) {
+      const state = simulateHandProgression(req.location)
+      if (state.street === 'preflop' && !matchesSampledPreflopSpot(cached, req.location, state.preflop)) return
+      if (state.street !== 'preflop' && state.currentActivePositions.length > 2) return
+    }
+    if (!cached.modelId && req.location.board && req.model.variant === 'nlhe') {
+      const state = simulateHandProgression(req.location)
+      if (state.isMultiwayPreflop) {
+        const legal = new Set(parseRange('*', cards(req.location.board)).map(({ a, b }) => handClass(a, b)))
+        if (state.currentActivePositions.length !== 2 || grid.some(hand => {
+          const cell = cached.matrix[hand]
+          return legal.has(hand) ? !cell?.combos || !cached.actions.some(a => cell.probs[a.code] > 0) : cell?.combos > 0
+        })) return
+      }
+    }
     const evaluated = req.requiredCombo
       ? cached.combos.filter(row => sameCombo(row.combo, req.requiredCombo!))
-      : [...cached.combos, ...Object.values(cached.matrix).filter(cell => cell.combos > 0)]
+      : [...cached.combos, ...Object.values(cached.ploBuckets ?? cached.matrix).filter(cell => cell.combos > 0)]
     if ((req.requiredCombo || req.requireActionEvs) && (!evaluated.length ||
       !cached.actions.length || evaluated.some(row => cached.actions.some(action => !Number.isFinite(row.probs[action.code]) ||
         (req.requireActionEvs && !Number.isFinite(row.actionEvs?.[action.code])))))) return
     const result = normalizeSpotSolution(cached)
     result.solvedInBrowser = false
-    result.solverCursor = cursorFor(req.model, cached.modelId ?? 'library:' + cached.spotKey, req.location)
-    result.solverCursor.source = 'database'
-    if (cached.modelId) {
+    const solutionId = cached.modelId ?? 'library:' + cached.spotKey
+    if (!req.fullTree) {
+      result.solverCursor = cursorFor(req.model, cached.modelId ?? 'library:' + cached.spotKey, req.location)
+      result.solverCursor.source = 'database'
       result.solverCursor.tree = cached.strategyTree
+    }
+    if (cached.modelId) {
+      result.fullTreeEvidence = cached.fullTreeEvidence
       result.iterations = cached.iterations
       result.browserConvergence = cached.convergence
       result.rangeCoverage = cached.rangeCoverage
       result.handCoverage = cached.handCoverage
     }
-    result.solverProvenance = { source: 'database', solutionId: result.solverCursor.solutionId, match: cached.modelId ? 'model' : 'published-profile' }
+    result.solverProvenance = { source: 'database', solutionId, match: cached.modelId ? 'model' : 'published-profile' }
     return result
   }
 }
@@ -216,7 +280,10 @@ export class BrowserWasmSolver implements GtoSolverProvider {
     if (req.fullTree) {
       const { preview, algorithm, budget, locks, ranges, manualRanges } = req.fullTree
       const solved = await solveStudyFullTree(preview, algorithm, budget, controls.signal ?? new AbortController().signal,
-        controls.onProgress, locks, ranges, controls.onPlanTrace, manualRanges)
+        controls.onProgress, locks, ranges, controls.onPlanTrace, manualRanges, controls.localPlan)
+      if (req.requiredCombo && !solved.combos.some(row => sameCombo(row.combo, req.requiredCombo!))) {
+        throw new Error('当前范围中没有该底牌组合的策略。')
+      }
       solved.solverProvenance = { source: 'wasm', solutionId: id, match: 'root' }
       return solved
     }
@@ -249,7 +316,7 @@ export function createGtoSolverService(database: GtoSolverProvider = new ApiCach
   return { async solve(req, controls = {}) {
     controls.signal?.throwIfAborted()
     if (req.continuation && !continuesAt(req.continuation, req.location)) throw new Error('后续节点的公共行动线与父节点不符。')
-    if (req.continuation || req.requiredCombo) {
+    if (!req.fullTree && (req.continuation || req.requiredCombo)) {
       const { model, continuation } = req
       const oop = model.actor === 'IP' ? model.villainPos! : model.actorPos!
       const ip = model.actor === 'IP' ? model.actorPos! : model.villainPos!
@@ -257,7 +324,7 @@ export function createGtoSolverService(database: GtoSolverProvider = new ApiCach
         ipRange: continuation?.ranges[ip] ?? model.ipRange,
         preferredHeroHands: req.requiredCombo ? [canonicalCombo(req.requiredCombo)] : model.preferredHeroHands } }
     }
-    const id = await postflopModelId(req)
+    const id = await gtoModelId(req)
     const parent = req.continuation
     if (parent?.tree && treeOptions(parent.root) === treeOptions(req.model) && !req.fullTree && !(req.policy === 'only' && parent.source !== 'database') &&
       !(req.policy === 'bypass' && parent.source === 'database')) {

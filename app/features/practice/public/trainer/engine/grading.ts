@@ -1,3 +1,5 @@
+import { parseOmahaStudyRange } from '../../../../../data/public/omaha-range.ts'
+import { classifyOmahaBucket } from '../../../../../data/public/browser-cfr/ranges.ts'
 import type { GtoSpotAction } from '../../../../../data/public/gto-library-types.ts'
 import { GRADE_META } from '../../hands/grades.ts'
 import type { TrainerSettings } from '../settings/model.ts'
@@ -25,7 +27,7 @@ export interface TrainerHandStrategy {
   actionEvs: Record<string, number>
 }
 
-export function lookupHandStrategy(spot: SpotSolutionPayload, heroHole: [string, string]): TrainerHandStrategy {
+export function lookupHandStrategy(spot: SpotSolutionPayload, heroHole: readonly string[]): TrainerHandStrategy {
   const unavailable: TrainerHandStrategy = { handCls: '—', source: 'unavailable', probs: {}, actionEvs: {} }
   let hole: ReturnType<typeof cards>
   try {
@@ -35,22 +37,29 @@ export function lookupHandStrategy(spot: SpotSolutionPayload, heroHole: [string,
   }
   const [first, second] = hole
   if (first == null || second == null) return unavailable
-  const handCls = handClass(first, second)
+  const omaha = /^PLO[45]/i.test(spot.gametype)
+  const size = omaha ? Number(spot.gametype[3]) : 2
+  if (hole.length !== size || new Set(hole).size !== size || hole.some(c => c === undefined)) return unavailable
+  const ids = hole as number[]
+  const handCls = omaha ? classifyOmahaBucket(ids) : handClass(first, second)
   unavailable.handCls = handCls
   const boardCards = cards(spot.board)
-  if (boardCards.includes(first) || boardCards.includes(second)) return unavailable
-
-  const a = cardText(first)
-  const b = cardText(second)
-  const direct = spot.combos.find(({ combo }) => combo === a + b || combo === b + a)
+  if (ids.some(card => boardCards.includes(card))) return unavailable
+  const key = [...heroHole].sort().join('')
+  if (omaha && spot.heroInputRange && spot.heroInputRange !== '*') {
+    const exact = parseOmahaStudyRange(spot.heroInputRange.trim().split(/[\s,;]+/), size, boardCards as number[])
+    const sorted = [...ids].sort((a, b) => a - b)
+    if (!exact.some(h => h.cards.every((card, i) => card === sorted[i]))) return unavailable
+  }
+  const direct = spot.combos.find(({ combo }) => combo.match(/../g)?.sort().join('') === key)
   const exactMix = getTrainerActionMix(spot.actions, direct?.probs)
   if (exactMix && direct) {
-    return { handCls, source: 'combo', probs: Object.fromEntries(spot.actions.map(({ code }, i) => [code, exactMix[i]!])), actionEvs: direct.actionEvs }
+    return { handCls, source: spot.fullTreeEvidence?.sampledStudy || spot.fullTreeEvidence?.sampledPreflop ? 'hand-class' : 'combo', probs: Object.fromEntries(spot.actions.map(({ code }, i) => [code, exactMix[i]!])), actionEvs: direct.actionEvs }
   }
-  const cell = spot.matrix[handCls]
+  const cell = (omaha ? spot.ploBuckets : spot.matrix)?.[handCls]
   const classMix = getTrainerActionMix(spot.actions, cell?.probs)
   if (!classMix || !cell) return unavailable
-  if (spot.heroInputRange && !parseRange(spot.heroInputRange, boardCards).some(({ a, b }) =>
+  if (!omaha && spot.heroInputRange && !parseRange(spot.heroInputRange, boardCards).some(({ a, b }) =>
     a === Math.min(first, second) && b === Math.max(first, second))) {
     return unavailable
   }
@@ -92,7 +101,7 @@ export function resolveRngTargetAction(
 
 export function gradeTrainerDecision(params: {
   spot: SpotSolutionPayload
-  heroHole: [string, string]
+  heroHole: readonly string[]
   chosenCode: string
   rngMode: TrainerSettings['rngMode']
   rngRoll: number
@@ -100,6 +109,7 @@ export function gradeTrainerDecision(params: {
   const { spot, heroHole, chosenCode, rngMode, rngRoll } = params
   const { handCls, source, probs, actionEvs } = lookupHandStrategy(spot, heroHole)
   if (source === 'unavailable') throw new Error('当前底牌缺少策略数据，无法评分。')
+  if (spot.actions.some(a => !Number.isFinite(actionEvs[a.code]))) throw new Error('当前底牌缺少逐行动 EV，无法评分。')
   const actions = spot.actions
   const chosenAct = actions.find((a) => a.code === chosenCode) ?? actions[0]
 
@@ -199,12 +209,13 @@ export function gradeTrainerDecision(params: {
 
 export function gradeFrequencyInput(params: {
   spot: SpotSolutionPayload
-  heroHole: [string, string]
+  heroHole: readonly string[]
   userFreqs: Record<string, number> // 0..100 percentages
 }): TrainerDecisionResult {
   const { spot, heroHole, userFreqs } = params
   const { handCls, source, probs, actionEvs } = lookupHandStrategy(spot, heroHole)
   if (source === 'unavailable') throw new Error('当前底牌缺少策略数据，无法评分。')
+  if (spot.actions.some(a => !Number.isFinite(actionEvs[a.code]))) throw new Error('当前底牌缺少逐行动 EV，无法评分。')
 
   let diffSum = 0
   let bestAct = spot.actions[0]

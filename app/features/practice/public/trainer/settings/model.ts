@@ -18,7 +18,7 @@ export function readTrainerTableSetup(config: Record<string, unknown>): TrainerT
   const savedSeats = typeof config.seatCount === 'string' ? Number(config.seatCount) : config.seatCount
   const seatCount = SPARRING_SEAT_COUNTS.find((count) => count === savedSeats) ?? 2
   const style = config.opponentStyle
-  const opponentStyle = style === 'balanced' || style === 'tight' || style === 'aggressive'
+  const opponentStyle = style === 'gto' || style === 'balanced' || style === 'tight' || style === 'aggressive'
     ? style : seatCount > 2 ? 'balanced' : 'gto'
   return {
     seatCount,
@@ -40,8 +40,8 @@ export function parseTrainerDrillConfig(raw: string): Record<string, unknown> {
   return {}
 }
 
-export function trainerSimulationStyle(setup: TrainerTableSetup): OpponentStyle | null {
-  return setup.opponentStyle === 'gto' ? (setup.seatCount > 2 ? 'balanced' : null) : setup.opponentStyle
+export function trainerSimulationStyle(setup: TrainerTableSetup & { gametype?: string }): OpponentStyle | null {
+  return setup.opponentStyle === 'gto' || /^plo/i.test(setup.gametype ?? '') ? null : setup.opponentStyle
 }
 
 export interface TrainerSettings extends TrainerTableSetup {
@@ -86,6 +86,7 @@ export interface TrainerSettings extends TrainerTableSetup {
   // Tab 4: 模式
   tablesCount: 1 | 2 | 3 | 4
   gameMode: 'full_hand' | 'street' | 'spot'
+  cachePolicy: 'prefer' | 'only' | 'bypass'
   difficulty: 'standard' | 'simple'
   inputMode: 'actions' | 'frequency'
   showResultAfter: 'off' | 'mistakes' | 'actions'
@@ -151,6 +152,7 @@ export const DEFAULT_TRAINER_SETTINGS: TrainerSettings = {
 
   tablesCount: 1,
   gameMode: 'full_hand',
+  cachePolicy: 'prefer',
   difficulty: 'standard',
   inputMode: 'actions',
   showResultAfter: 'actions',

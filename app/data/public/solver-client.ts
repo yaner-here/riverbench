@@ -7,7 +7,7 @@ import {
 } from './browser-cfr.ts'
 import { preloadGtoWasm, resolveGtoWasmUrl, type WasmSolveTrace, type WasmTraceReceiver } from './wasm-solver.ts'
 import type { LivePreflopOutcome, LivePreflopPlan, LivePreflopProgress } from './live-preflop.ts'
-import type { FullTreePlan, FullTreeResult } from './full-tree.ts'
+import { solveFullTree, type FullTreePlan, type FullTreeResult } from './full-tree.ts'
 import type { CfrWorkerRequest } from './cfr-worker.ts'
 
 export { isCfrAbortError }
@@ -229,6 +229,11 @@ export async function runLivePreflopSolve(
 export async function runFullTreeSolve(plan: FullTreePlan, signal: AbortSignal, onProgress?: (percent: number) => void,
   onWasmTrace?: WasmTraceReceiver): Promise<FullTreeResult> {
   if (signal.aborted) throw createAbortError()
+  if (typeof window === 'undefined') {
+    const wasm = await preloadGtoWasm()
+    signal.throwIfAborted()
+    return solveFullTree(plan, wasm, onProgress, onWasmTrace)
+  }
   if (typeof Worker === 'undefined' || typeof WebAssembly === 'undefined') throw new Error('浏览器无法启动全树求解器。')
   const worker = new Worker(resolveWorkerHref(), { type: 'module' })
   return new Promise((resolve, reject) => {

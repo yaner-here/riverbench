@@ -6,15 +6,15 @@
  * /solutions/aggregated-reports/, /solutions/saved-spots/
  * and client-side Web Worker CFR (`runBrowserCfrSolve`) for Custom AI, fallback spots, and Nodelocking.
  */
-import { advanceGtoSolution, continuesAt, GtoCacheMiss, gtoSolver, lookupPublishedSpot, preparePostflopModel, type CachePolicy, type SolverCursor } from '../../../data/public/gto-solver.ts'
+import { advanceGtoSolution, continuesAt, GtoCacheMiss, gtoSolver, prepareTableSolve, preparePostflopModel, type CachePolicy, type SolverCursor } from '../../../data/public/gto-solver.ts'
 import { clientEntry, on, ref } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 
-import { cards, cardText, grid, handClass, parseRange } from '../../../data/public/poker.js'
+import { cards, cardText, grid } from '../../../data/public/poker.js'
 import { isCfrAbortError, type BrowserSolveRequest } from '../../../data/public/solver-client.ts'
-import type { GtoFlopReportRow, GtoGameMode, GtoSpotPayload, ComboItem, SpotAction } from '../../../data/public/gto-library-types.ts'
+import type { GtoFlopReportRow, GtoGameMode, ComboItem, SpotAction } from '../../../data/public/gto-library-types.ts'
 import type { FullTreeAlgorithm, FullTreeBudget, StudySeatRanges } from '../../../data/public/full-tree.ts'
-import { routes, spotSolutionSearchParams } from '../../../routes.ts'
+import { routes } from '../../../routes.ts'
 import { closeTopLayerDialog } from '../../../ui/public/dialog-utils.ts'
 import type { LocaleCode } from '../../../ui/public/i18n/i18n.ts'
 import { LocaleScope, watchLocale } from '../../../ui/public/i18n/locale-scope.tsx'
@@ -55,7 +55,6 @@ import type { SavedSpotItem } from './spot/saved-spot.ts'
 import {
   createClosedSpotState,
   createStudySpotPreview,
-  normalizeSpotSolution,
 } from './spot/solution-model.ts'
 import { buildTableSeatsState } from './spot/table-seats.ts'
 import { actionColorMap, buildMatrixGradient } from './strategy/matrix.ts'
@@ -71,7 +70,7 @@ import {
   type StudyTab,
   type StudyUrlParams,
 } from './url.ts'
-import { computePreflopFallbackSpot, matchesSampledPreflopSpot } from '../../../data/public/preflop-spot.ts'
+import { computePreflopFallbackSpot } from '../../../data/public/preflop-spot.ts'
 import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 import {
   StudyBoardPicker,
@@ -98,9 +97,8 @@ import { StudySolverSettingsDialog } from './solver/settings-dialog.tsx'
 import { studyFoldSettlement } from './spot/fold-settlement.ts'
 import { cashStudyRake } from '../../../data/public/cash-study-rake.ts'
 import { studyHoldemPresetRange, usesNl25StudyPresets } from '../../../data/public/study-holdem-ranges.ts'
-import { NL25_LIMP_PROFILE, NL25_SB_COMPLETE_PROFILE } from '../../../data/public/nl25-game-modes.ts'
+import { NL25_SB_COMPLETE_PROFILE } from '../../../data/public/nl25-game-modes.ts'
 import { boardStreet, customHoldemSolveUnavailable, holdemStudyMethod, usesSeatRanges } from './solver/holdem-method.ts'
-import { solveStudyFullTree } from './solver/full-tree.ts'
 import { solveStudyPloSpot } from './omaha/solver.ts'
 import {
   fullTreeAlgorithm, studyLiveMethod, parseStudySolverSettings, postflopBrowserMethod, postflopNashConvTarget,
@@ -108,15 +106,6 @@ import {
 } from './solver/settings.ts'
 
 const STUDY_DATA_TABS = ['overview', 'breakdown', 'reports'] as const
-
-function hasCompletePostflopMatrix(spot: GtoSpotPayload, board: string) {
-  const legalHands = new Set(parseRange('*', cards(board)).map(({ a, b }) => handClass(a, b)))
-  return grid.every((hand) => {
-    const cell = spot.matrix[hand]
-    if (!legalHands.has(hand)) return !(cell && cell.combos > 0)
-    return cell && cell.combos > 0 && spot.actions.some((action) => (cell.probs[action.code] ?? 0) > 0)
-  })
-}
 
 // The fixed options cover the live solver and packed GTO library classifications.
 const MADE_FILTER_CATEGORIES = [
@@ -394,6 +383,7 @@ export const StudyPage = clientEntry(
       cacheKeyToSave?: string,
       describeFailure?: (err: unknown) => string,
       livePreflop = false,
+      cacheMissMessage?: string,
     ) => {
       cancelActiveCfr()
       const seq = ++requestSeq
@@ -423,7 +413,7 @@ export const StudyPage = clientEntry(
         if (seq !== requestSeq || ctrl.signal.aborted || isCfrAbortError(err)) return
         if (err instanceof GtoCacheMiss) {
           spot = createClosedSpotState(spot)
-          statusMessage = studyCopy(locale()).solveStatus.cacheMiss
+          statusMessage = cacheMissMessage ?? studyCopy(locale()).solveStatus.cacheMiss
           return
         }
         statusMessage = describeFailure?.(err) ?? studyCopy(locale()).solveStatus.failed(err instanceof Error ? err.message : String(err))
@@ -444,18 +434,19 @@ export const StudyPage = clientEntry(
       algorithm: FullTreeAlgorithm,
       budget: FullTreeBudget,
       reason: string,
-      { cacheKey, locks, seatRanges }: { cacheKey?: string; locks?: readonly NodelockEntry[]; seatRanges: StudySeatRanges },
+      { cacheKey, locks, seatRanges, policy = 'bypass', published = false, cacheMissMessage }: { cacheMissMessage?: string; policy?: CachePolicy; published?: boolean; cacheKey?: string; locks?: readonly NodelockEntry[]; seatRanges: StudySeatRanges },
     ) => {
       return solveStudySpot(async (onProgress, signal, runs) => {
-        const solved = await solveStudyFullTree(preview, algorithm, budget, signal, onProgress, locks, seatRanges,
-          ({ model, trace, ...workerInput }, wasm) => {
-            runs.push({ phase: 'solve', seatRanges, workerInput, wasm })
-          }, Object.fromEntries(Object.entries(customSeatRanges[preview.street]).filter(([pos]) => pos in seatRanges)))
+        const request = prepareTableSolve(preview, { policy, algorithm, budget, locks: locks ? [...locks] : undefined,
+          lockSource: locks?.length ? preview : undefined, acceptPublishedProfile: published,
+          seatRanges: Object.fromEntries(Object.entries(customSeatRanges[preview.street]).filter(([pos]) => pos in seatRanges)) })
+        const solved = await gtoSolver.solve(request, { signal, onProgress,
+          onPlanTrace: ({ model, trace, ...workerInput }, wasm) => runs.push({ phase: 'solve', seatRanges, workerInput, wasm }) })
         signal.throwIfAborted()
         appliedSeatRanges.set(solved, seatRanges)
         if (locks?.length) fullTreeLockSource = solved
         return solved
-      }, reason, cacheKey, (error) => error instanceof Error ? error.message : String(error))
+      }, reason, cacheKey, (error) => error instanceof Error ? error.message : String(error), false, cacheMissMessage)
     }
 
     const runCfrForSpot = (
@@ -662,9 +653,6 @@ export const StudyPage = clientEntry(
           : ''
       }
 
-      const multiwayPostflop = boardCards.length >= 3 && handProg.isMultiwayPreflop
-      const liveMultiwayHoldem = variant === 'nlholdem' && handProg.street !== 'preflop' &&
-        handProg.currentActivePositions.length > 2
       const custom = activeTab === 'custom'
       const rangeContext = { gametype, depth }
       const seatRanges = studyHoldemSeatRanges(handProg, customSeatRanges, rangeContext)
@@ -673,8 +661,6 @@ export const StudyPage = clientEntry(
         handProg.currentActivePositions.some((seat) => studyHoldemPresetRange(handProg.preflop, seat, rangeContext))
       const method = holdemStudyMethod(handProg, settings, street, customSolve)
       const fullTree = method.kind === 'sampled' ? method.algorithm : undefined
-      const callOrFoldOnly = handProg.preflop.readyForFlop && handProg.street !== 'preflop' &&
-        handProg.facingBetBb > 0 && !handProg[handProg.street].canRaise
       const streetStatus = streetStatusFromProgression(boardCards.length, handProg)
 
       // Closing the street replaces the visible strategy with a board-picker preview.
@@ -737,7 +723,7 @@ export const StudyPage = clientEntry(
       }
 
       cancelActiveCfr()
-      const seq = ++requestSeq
+      ++requestSeq
       const locksKey = !fullTree && customDraft.locks.length
         ? customDraft.locks.map((l) => `${l.hand}:${JSON.stringify(l.probs)}`).join('|')
         : ''
@@ -763,25 +749,9 @@ export const StudyPage = clientEntry(
         spot = preview
         const reason = `${studyCopy(locale()).solveStatus.running} · ${studySampledProgressLabel(algorithm, locale())}`
         if (lockPreview) fullTreeLockSource = lockPreview
-        if (variant === 'nlholdem' && street !== 'preflop' && handProg.currentActivePositions.length === 2) {
-          const actor = handProg.actorPos!, villain = handProg.villainPos
-          const model = preparePostflopModel(location, { board, actor: holdemActorRole(actor, villain),
-            pot: handProg.currentPotBb, stack: handProg.actorStreetStartStackBb, facingBetBb: handProg.facingBetBb,
-            actorPos: actor, villainPos: villain, oopRange: '*', ipRange: '*' }, seatRanges, handProg)
-          const manualRanges = Object.fromEntries(Object.entries(customSeatRanges[street]).filter(([pos]) => pos in seatRanges))
-          return solveStudySpot(async (onProgress, signal, runs) => {
-            const solved = await gtoSolver.solve({ location, model, policy: policy ?? 'bypass',
-              acceptPublishedProfile: acceptsPublishedProfile(policy),
-              fullTree: { preview: lockPreview ?? preview, algorithm, budget: wasmBudget, ranges: seatRanges, manualRanges,
-                locks: lockPreview ? customDraft.locks : undefined } }, { onProgress, signal,
-              onPlanTrace: ({ model, trace, ...workerInput }, wasm) => runs.push({ phase: 'solve', seatRanges, workerInput, wasm }) })
-            appliedSeatRanges.set(solved, seatRanges)
-            if (lockPreview) fullTreeLockSource = solved
-            return solved
-          }, reason, cacheKey)
-        }
         return runStudyFullTree(lockPreview ?? preview, algorithm, wasmBudget, reason, {
-          cacheKey,
+          cacheKey, cacheMissMessage: method.kind === 'unavailable' && cachePolicy !== 'only' ? studyCopy(locale()).solveStatus[method.reason] : undefined,
+          policy, published: !customSolve,
           locks: lockPreview ? customDraft.locks : undefined,
           seatRanges,
         })
@@ -871,71 +841,11 @@ export const StudyPage = clientEntry(
         return
       }
 
-      if (variant === 'nlholdem' && street !== 'preflop' && handProg.currentActivePositions.length === 2) {
-        if (fullTree) await solveFullTreeNode(fullTree, cachePolicy)
-        else await solvePostflopNode(cachePolicy)
-        return
-      }
-      const preflopParams = { gametype, depth, preflopActions, historySpot, playersCount: activePlayers }
-      const calibratedOpening = street === 'preflop' && gametype === NL25_LIMP_PROFILE &&
-        depthNum === 30 && handProg.preflop.steps.length === 0
-      spot = street === 'preflop'
-        ? computePreflopFallbackSpot({ ...preflopParams, solve: false })
-        : createCurrentNodePreview()
-      // The offline library has no preset-range provenance or opening update-rule metadata.
-      if (cachePolicy === 'bypass' || (cachePolicy === 'prefer' && (usePresetInputs || (fullTree && calibratedOpening)))) {
-        if (fullTree) await solveFullTreeNode(fullTree)
-        else await solvePostflopNode()
-        return
-      }
-      loadingSpot = true
-      const { solveStatus } = studyCopy(locale())
-      statusMessage = solveStatus.querying
-      void handle.update()
-
-      try {
-        const query = location
-        const librarySpot = await lookupPublishedSpot(query, handle.signal)
-        if (seq !== requestSeq || handle.signal.aborted) return
-        const precomputedUsable = librarySpot && !liveMultiwayHoldem && (fullTree || customDraft.locks.length === 0) &&
-          (!callOrFoldOnly || librarySpot.actions.every((action) => action.kind === 'fold' || action.kind === 'call')) &&
-          (!multiwayPostflop || (librarySpot.actorPos === handProg.actorPos && hasCompletePostflopMatrix(librarySpot, board))) &&
-          (boardCards.length === 0
-            ? matchesSampledPreflopSpot(librarySpot, query, handProg.preflop)
-            : true)
-
-        if (precomputedUsable) {
-          spot = normalizeSpotSolution(librarySpot)
-          if (cacheKey) cacheSpot(cacheKey, spot)
-          statusMessage = ''
-          loadingSpot = false
-          void handle.update()
-          return
-        }
-
-        if (cachePolicy === 'only') {
-          const { solveStatus } = studyCopy(locale())
-          showUnavailable(liveMultiwayHoldem ? solveStatus.unverifiedMultiway : solveStatus.cacheMiss)
-          return
-        }
-        if (fullTree) {
-          await solveFullTreeNode(fullTree)
-          return
-        }
-
-        await solvePostflopNode()
-      } catch (err) {
-        if (seq !== requestSeq || handle.signal.aborted) return
-        if (fullTree && cachePolicy !== 'only') {
-          await solveFullTreeNode(fullTree)
-          return
-        }
-        if (cachePolicy !== 'only') {
-          await solvePostflopNode()
-          return
-        }
-        showUnavailable(studyCopy(locale()).solveStatus.loadFailed(err instanceof Error ? err.message : String(err)))
-      }
+      if (fullTree) await solveFullTreeNode(fullTree, cachePolicy)
+      else if (method.kind === 'unavailable' && cachePolicy !== 'bypass') {
+        // A stored strategy can still be inspected when this live method cannot run.
+        await solveFullTreeNode('vanilla', 'only')
+      } else await solvePostflopNode(cachePolicy)
     }
 
     const currentReportsKey = () => `${gametype}|${depth}|${preflopActions}`

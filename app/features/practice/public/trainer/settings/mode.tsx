@@ -21,6 +21,12 @@ export function TrainerModeSettings(handle: Handle<TrainerModeSettingsProps>) {
     return (
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-[12px]">
         <TrainerTableSetupFields id="trainer-setup" setup={settings} onUpdate={onUpdate} />
+        {!simulated && <div class="flex flex-col gap-1.5">
+          <span>{text('策略来源', 'Strategy source')}</span>
+          <SegmentedControl label={text('策略来源', 'Strategy source')} value={settings.cachePolicy}
+            options={[[ 'prefer', text('缓存优先', 'Prefer cache') ], [ 'only', text('仅缓存', 'Cache only') ],
+              [ 'bypass', text('浏览器求解', 'Browser WASM') ]]} onChange={(cachePolicy) => onUpdate({ cachePolicy })} />
+        </div>}
         {simulated ? (
           <div class="flex flex-col gap-1.5">
             <label for="trainer-setup-depth" class="text-text-secondary">{text('你的起始筹码（BB）', 'Your starting stack (BB)')}</label>

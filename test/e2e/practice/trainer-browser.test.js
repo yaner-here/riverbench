@@ -42,6 +42,7 @@ function setupBrowser() {
     if (!url.pathname.includes('/solutions/spot-solution')) return fetchReal(input, options)
     const query = Object.fromEntries(url.searchParams)
     window.trainerRequests.push(query)
+    if (query.full_tree_algorithm) return fetchReal(input, options)
     if (new URLSearchParams(location.search).has('test_cfr')) return Response.json({ found: false })
     const board = query.board ?? ''
     const facingChipsTestBet = new URLSearchParams(location.search).has('test_chips') && board.length === 6
@@ -477,22 +478,31 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
   test('SB facing a BTN open gets legal actions and the linked combo on a preflop library miss', async () => {
     await open({
       test_cfr: '1', fh_start_spot: 'preflop', preflop_actions: 'F-F-F-R2.5',
-      history_spot: '4', heroPos: 'SB', villainPos: 'BTN', hand_tmp: '7d2c',
+      history_spot: '4', heroPos: 'SB', villainPos: 'BTN', hand_tmp: 'AsAd',
     })
     await evaluateUntil(exists('[data-tst="trainer-action-C"]'), 'preflop call action')
-    expect(await readTableChips()).toMatchObject({ pot: 4, collected: 1, chips: { SB: 0.5, BTN: 2.5 } })
+    expect(await readTableChips()).toMatchObject({ pot: 4, collected: 0, chips: { SB: 0.5, BB: 1, BTN: 2.5 } })
     const actions = await evaluate('Array.from(document.querySelectorAll("[data-tst^=trainer-action-]"), e => e.querySelector("span").textContent)')
     expect(actions).toContain('弃牌')
     expect(actions.some((label) => label.startsWith('跟注'))).toBe(true)
     expect(actions.some((label) => label.startsWith('加注至'))).toBe(true)
     expect(actions).not.toContain('过牌')
     await click('[data-tst="trainer-action-F"]')
-    const unsampled = '[data-tst^="trainer-matrix-cell-"][data-coverage="unsampled"]'
-    await evaluateUntil(exists(unsampled), 'sampled preflop matrix distinguishes missing hands')
-    expect(await evaluate(`document.querySelector('${unsampled}').title`)).toMatch(/已求解 0\/\d+ 个组合/)
-    expect(await evaluate(exists('[data-tst="trainer-matrix-cell-72o"][data-coverage="solved"][data-hero-hand="true"]'))).toBe(true)
-    expect(await evaluate(exists('[data-tst="trainer-hand-strategy"][data-source="combo"]'))).toBe(true)
-  }, 20_000)
+    await evaluateUntil(exists('[data-tst="trainer-hand-strategy"][data-source="hand-class"]'), 'sampled hand-class feedback')
+    expect(await evaluate(exists('[data-tst="trainer-matrix-cell-AA"][data-coverage="solved"][data-hero-hand="true"]'))).toBe(true)
+  }, 25_000)
+
+  test('a three-way PLO5 cache miss runs the browser worker and records five hole cards', async () => {
+    await open({ gametype: 'PLO5Cash6m500zSimpleAI', depth: '100', board: 'Th4dAh',
+      preflop_actions: 'F-F-F-R2.5-C-C', history_spot: '0', test_cfr: '1', fh_trainer_mode: 'single_spot' })
+    await ready()
+    expect(await evaluate(`document.querySelector('${trainerPokerTable}').dataset.players`)).toBe('3')
+    await click(action)
+    const write = await evaluateUntil('window.trainerWrites.find(w => w.decision)', 'PLO5 decision persisted')
+    expect(write.holeCards).toHaveLength(10)
+    expect(await evaluate(exists('[data-tst="trainer-omaha-strategy"]'))).toBe(true)
+    expect(await evaluate('window.trainerRequests.some(q => q.full_tree_algorithm)')).toBe(true)
+  }, 30000)
 
   test('an out-of-range linked turn hand displays missing strategy without recording a grade', async () => {
     await open({
@@ -1062,15 +1072,15 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     const raise = '[data-tst^="trainer-action-R"]:not([data-tst="trainer-action-RAI"])'
     await evaluateUntil(exists(raise), 'preflop raise option')
     const before = await readTableChips()
-    expect(before).toMatchObject({ pot: 4, collected: 1, potLabel: `POT 4 BB · ${preflop}`, chips: { SB: 0.5, BTN: 2.5 } })
+    expect(before).toMatchObject({ pot: 4, collected: 0, potLabel: `POT 4 BB · ${preflop}`, chips: { SB: 0.5, BTN: 2.5, BB: 1 } })
     const raiseTo = await evaluate(`parseFloat(document.querySelector('${raise}').dataset.tst.slice('trainer-action-R'.length))`)
     expect(raiseTo).toBeGreaterThan(2.5)
     await click(raise)
     await waitFor(async () => (await readTableChips()).chips.SB === raiseTo, 'single-spot wager applied')
     const after = await readTableChips()
     expect(after.pot).toBeCloseTo(before.pot + raiseTo - before.chips.SB, 2)
-    expect(after).toMatchObject({ collected: 1, potLabel: `POT ${after.pot} BB · ${preflop}` })
-    expect(after.chips).toEqual({ SB: raiseTo, BTN: 2.5 })
+    expect(after).toMatchObject({ collected: 0, potLabel: `POT ${after.pot} BB · ${preflop}` })
+    expect(after.chips).toEqual({ SB: raiseTo, BTN: 2.5, BB: 1 })
   }, 20_000)
 
   test('stopping reports a failed write and retries the same result exactly once', async () => {

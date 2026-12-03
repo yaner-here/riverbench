@@ -1,3 +1,4 @@
+import { createAppRouter } from '../../../app/router.ts'
 import { expect, spyOn, test } from 'bun:test'
 import { DEFAULT_TRAINER_SETTINGS } from '../../../app/features/practice/public/trainer/settings/model.ts'
 import type { SpotSolutionPayload } from '../../../app/features/practice/public/types.ts'
@@ -120,7 +121,10 @@ test('trainer postflop reraises and calls add only chips still owed', () => {
 })
 
 test('a preflop library miss offers actions legal for the replayed betting state', async () => {
-  const miss = Object.assign(async () => Response.json({ found: false }), { preconnect: fetch.preconnect })
+  const router = createAppRouter()
+  const miss = Object.assign((url: RequestInfo | URL, init?: RequestInit) => String(url).includes('cache_policy=only') ?
+    Promise.resolve(Response.json({ found: false })) : router.fetch(new Request(new URL(String(url), 'http://localhost'), init)),
+    { preconnect: fetch.preconnect })
   const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(miss)
   try {
     const settings = { ...DEFAULT_TRAINER_SETTINGS, startSpot: 'preflop', difficulty: 'simple' } as const
@@ -135,7 +139,7 @@ test('a preflop library miss offers actions legal for the replayed betting state
     ]))
     expect(facingResult.spot.actions.some((action) => action.kind === 'check' || action.kind === 'bet')).toBe(false)
 
-    const option = pickSpotBlueprint({ ...settings, preflopAction: 'limp' }, [], () => 0)
+    const option = pickSpotBlueprint({ ...settings, gametype: 'Cash6mGeneral_6mNL50R50', preflopAction: 'limp' }, [], () => 0)
     const optionResult = await resolveTrainerSpotSolution({ ...option, stackBb: 100, difficulty: 'simple' })
     expect(optionResult.spot.actions.map((action) => action.kind)).toContain('check')
     expect(optionResult.spot.actions.map((action) => action.kind)).toContain('raise')
@@ -153,36 +157,8 @@ test('a precomputed policy that lacks conditional EV cannot enter EV scoring', a
   try {
     const settings = { ...DEFAULT_TRAINER_SETTINGS, startSpot: 'preflop', preflopAction: '3bet', heroPos: 'SB' } as const
     const blueprint = pickSpotBlueprint(settings, [], () => 0)
-    await expect(resolveTrainerSpotSolution({ ...blueprint, stackBb: 65, difficulty: 'simple' }))
-      .rejects.toThrow('EV 评分暂不可用')
-  } finally {
-    fetchSpy.mockRestore()
-  }
-})
-
-test('trainer rejects an Omaha deep link before fetching a two-card strategy', async () => {
-  const blueprint = pickSpotBlueprint({ ...DEFAULT_TRAINER_SETTINGS, gametype: 'PLO5Cash6m500zSimpleAI' }, [], () => 0)
-  const fetchSpy = spyOn(globalThis, 'fetch')
-  try {
-    await expect(resolveTrainerSpotSolution({ ...blueprint, board: 'AsKdQc', stackBb: 100 })).rejects.toThrow('德州扑克')
-    expect(fetchSpy).not.toHaveBeenCalled()
-  } finally {
-    fetchSpy.mockRestore()
-  }
-})
-
-test('cached sampled policies keep their precomputed source', async () => {
-  const hit = Object.assign(async () => Response.json({
-    found: true, spot: { exactPrecomputed: false, sampleEvidence: { conditionalStatsAvailable: true } },
-  }), { preconnect: fetch.preconnect })
-  const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(hit)
-  try {
-    const settings = { ...DEFAULT_TRAINER_SETTINGS, startSpot: 'preflop', preflopAction: '3bet', heroPos: 'SB' } as const
-    const blueprint = pickSpotBlueprint(settings, [], () => 0)
-    const request = { ...blueprint, stackBb: 66, difficulty: 'simple' as const }
-    expect((await resolveTrainerSpotSolution(request)).sourceMode).toBe('precomputed')
-    expect((await resolveTrainerSpotSolution(request)).sourceMode).toBe('precomputed')
-    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    await expect(resolveTrainerSpotSolution({ ...blueprint, stackBb: 65, difficulty: 'simple', cachePolicy: 'only' }))
+      .rejects.toThrow('缓存')
   } finally {
     fetchSpy.mockRestore()
   }

@@ -1,3 +1,4 @@
+import { holdemActorRole, inferPlayersCountFromGametype, simulateHandProgression } from '../../../../../data/public/hand-progression.ts'
 import type { TrainerSettings } from '../settings/model.ts'
 import type { TrainerActionTrailStep } from '../table-state.ts'
 import type { PotTypeKey, SeatPos, GtoGameModeItem } from '../../types.ts'
@@ -415,6 +416,38 @@ export function pickSpotBlueprint(
   }
 
   const isPreflop = settings.startSpot === 'preflop'
+  const seats = inferPlayersCountFromGametype(settings.gametype)
+  if (settings.seatCount > 2 || seats !== 6 || /^PLO/i.test(settings.gametype)) {
+    const count = Math.min(settings.seatCount, seats)
+    const preflop = [...Array<string>(seats - count).fill('F')]
+    const potType = normalizePotKey(settings.preflopAction)
+    const straddle = /straddle/i.test(settings.gametype)
+    const opening = straddle ? 'R4' : 'R2.5'
+    const raises = [opening, straddle ? 'R10' : 'R6', 'R14', 'R30']
+    const raiseCount = potType === '5bet' ? 4 : potType === '4bet' ? 3 : potType === '3bet' ? 2 : 1
+    if (potType === 'limp') {
+      preflop.push(...Array<string>(isPreflop ? 1 : count - 1).fill('C'))
+      if (!isPreflop) preflop.push('X')
+    } else {
+      if (potType === 'iso') preflop.push('C')
+      if (settings.preflopAction === 'squeeze' && count > 2) preflop.push(raises.shift()!, 'C')
+      const needed = raiseCount - (isPreflop ? 1 : 0) - (settings.preflopAction === 'squeeze' && count > 2 ? 1 : 0)
+      preflop.push(...raises.slice(0, needed))
+      if (!isPreflop) preflop.push(...Array<string>(count - 1).fill('C'))
+    }
+    const checks = Array<string>(count).fill('X').join('-')
+    const line = { gametype: settings.gametype, depth, preflopActions: preflop.join('-'),
+      flopActions: !isPreflop && settings.street !== 'flop' ? checks : '',
+      turnActions: !isPreflop && settings.street === 'river' ? checks : '', riverActions: '' }
+    const board = isPreflop ? '' : 'AsKdQcJhTs'.slice(0, settings.street === 'river' ? 10 : settings.street === 'turn' ? 8 : 6)
+    const state = simulateHandProgression({ ...line, board })
+    const actorPos = state.actorPos as SeatPos
+    const villainPos = state.villainPos as SeatPos
+    return { ...line, format, potType, historySpot: isPreflop ? preflop.length :
+      state.flop.steps.length + state.turn.steps.length, actorPos, villainPos,
+      heroRelPos: holdemActorRole(actorPos, villainPos), potBb: state.currentPotBb,
+      isFacingBet: state.facingBetBb > 0, facingBetBb: state.facingBetBb, initialTrail: [] }
+  }
   const pool: ReadonlyArray<ScenarioTemplate> = isPreflop ? PREFLOP_SCENARIOS : POSTFLOP_SCENARIOS
 
   let candidates: ReadonlyArray<ScenarioTemplate> = pool.filter((s) => {

@@ -133,6 +133,7 @@ export interface GtoSampleEvidence {
 
 export interface GtoSpotPayload {
   modelId?: string
+  fullTreeEvidence?: import('./full-tree.ts').FullTreeEvidence
   strategyTree?: import('./wasm-solver.ts').CompactSolveOutput
   rangeCoverage?: import('./browser-cfr/types.ts').BrowserRangeCoverage
   handCoverage?: import('./browser-cfr/types.ts').BrowserSolveResult['handCoverage']

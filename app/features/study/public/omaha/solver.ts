@@ -1,15 +1,12 @@
 import type { StudySeatRanges } from '../../../../data/public/full-tree.ts'
-import type { GtoSpotPayload } from '../../../../data/public/gto-library-types.ts'
 import type { SpotSolutionModel } from '../../../../data/public/spot-solution.ts'
-import { routes, spotSolutionSearchParams } from '../../../../routes.ts'
+import { gtoSolver, GtoCacheMiss, prepareTableSolve } from '../../../../data/public/gto-solver.ts'
 import type { LocaleCode } from '../../../../ui/public/i18n/i18n.ts'
 import { studyCopy, studySampledProgressLabel } from '../copy.ts'
 import { studyPloCopy } from './copy.ts'
-import { solveStudyFullTree } from '../solver/full-tree.ts'
 import { PLO_SOLVED_SPOT_PRESETS, type PloSolvedSpotPreset } from '../game-modes/catalog.ts'
 import { studyLiveMethod, type StudySolverSettings } from '../solver/settings.ts'
 import type { NodelockEntry } from '../solver/nodelock.ts'
-import { createStudySpotPreview, normalizeSpotSolution } from '../spot/solution-model.ts'
 
 type PloSpotRequest = {
   mode: 'plo4' | 'plo5'
@@ -53,29 +50,22 @@ export async function solveStudyPloSpot(
   const settings = readSettings()[meta.street]
   const { cache: cachePolicy, wasmBudget } = settings
   const edited = seatRanges && Object.values(seatRanges).some((range) => range.trim())
-  if (!edited && !locks?.length && cachePolicy !== 'bypass') {
-    const q = spotSolutionSearchParams(meta)
-    q.set('cache_policy', 'only')
-    const res = await fetch(`${routes.workbenchApi.spotSolution.href()}?${q}`, { signal })
-    if (!res.ok) throw new Error(`HTTP ${res.status}`)
-    const data = (await res.json()) as { found: boolean; spot: GtoSpotPayload | null }
-    if (signal.aborted) return
-    if (data.found && data.spot && (meta.street !== 'preflop' || data.spot.solverSource === 'sampled_mccfr')) {
-      return { spot: normalizeSpotSolution(data.spot), status: '' }
-    }
-  }
   const { solveStatus } = studyCopy(locale)
-  if (cachePolicy === 'only') return { status: edited ? solveStatus.offlineOnly : solveStatus.cacheMiss }
   const method = studyLiveMethod(settings, { canSample: true, canSolveHeadsUp: false })
-  if (method.kind === 'unavailable') return { status: solveStatus[method.reason] }
-  if (method.kind === 'heads-up') return { status: solveStatus.headsUpSolverOnly }
-  const fullTree = method.algorithm
-  onProgress(`${solveStatus.running} · ${studySampledProgressLabel(fullTree, locale)}`, 'solving')
-  if (locks?.length && (!previousSpot || previousSpot.board !== meta.board || previousSpot.gametype !== meta.gametype)) {
+  const algorithm = method.kind === 'sampled' ? method.algorithm : 'vanilla'
+  if (locks?.length && (!previousSpot || Object.entries(meta).some(([key, value]) => key in previousSpot && previousSpot[key as keyof typeof previousSpot] !== value))) {
     throw new Error(studyPloCopy(locale).changedNode)
   }
-  const preview = locks?.length ? previousSpot! : createStudySpotPreview(meta)
-  const result = await solveStudyFullTree(preview, fullTree, wasmBudget, signal, undefined, locks, seatRanges)
-  if (signal.aborted) return
-  return { spot: result, status: '', locks: locks ?? [] }
+  const request = prepareTableSolve(meta, { policy: method.kind === 'sampled' ? cachePolicy : 'only',
+    algorithm, budget: wasmBudget, seatRanges, locks, lockSource: locks?.length ? previousSpot : undefined })
+  if (method.kind !== 'sampled' && cachePolicy === 'bypass') return { status: solveStatus.headsUpSolverOnly }
+  try {
+    const result = await gtoSolver.solve(request, { signal, onProgress: () =>
+      onProgress(`${solveStatus.running} · ${studySampledProgressLabel(algorithm, locale)}`, 'solving') })
+    if (!signal.aborted) return { spot: result, status: '', locks: locks ?? [] }
+  } catch (error) {
+    if (!(error instanceof GtoCacheMiss)) throw error
+    return { status: method.kind === 'unavailable' && cachePolicy !== 'only' ? solveStatus[method.reason] :
+      edited ? solveStatus.offlineOnly : solveStatus.cacheMiss }
+  }
 }

@@ -90,19 +90,15 @@ function scaleSampledEvidence(evidence: FullTreeResult['sampledPreflop'], evScal
   return { ...evidence, nashConvEstimate, responseUpperBound }
 }
 
-export async function solveStudyFullTree(
-  preview: SpotSolutionModel, algorithm: FullTreeAlgorithm, { iterations }: FullTreeBudget, signal: AbortSignal,
-  onProgress?: (percent: number) => void,
-  locks: readonly NodelockEntry[] = [],
-  seatRanges?: StudySeatRanges,
-  onWasmTrace?: (plan: FullTreePlan, trace: WasmSolveTrace) => void,
-  manualRanges = seatRanges,
-): Promise<SpotSolutionModel> {
+export type TablePlanBuilder = (location: SpotSolutionModel, algorithm: FullTreeAlgorithm, iterations?: number,
+  target?: number | null, ranges?: StudySeatRanges) => FullTreePlan
+
+async function fetchTablePlan(preview: SpotSolutionModel, algorithm: FullTreeAlgorithm, iterations: number | undefined,
+  manualRanges: StudySeatRanges | undefined, signal: AbortSignal) {
   const params = spotSolutionSearchParams(preview)
   params.set('cache_policy', 'bypass')
   params.set('full_tree_algorithm', algorithm)
   if (iterations !== undefined) params.set('full_tree_iterations', String(iterations))
-  const edited = seatRanges && Object.values(seatRanges).some((range) => range.trim())
   const response = manualRanges && Object.values(manualRanges).some(range => range.trim())
     ? await fetch(`${routes.workbenchApi.fullTreePlan.href()}?${params}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ seatRanges: manualRanges }), signal,
@@ -110,7 +106,21 @@ export async function solveStudyFullTree(
     : await fetch(`${routes.workbenchApi.spotSolution.href()}?${params}`, { signal })
   const payload = await response.json() as { plan?: FullTreePlan; error?: string }
   if (!response.ok || !payload.plan) throw new Error(payload.error ?? `无法准备全树模型（HTTP ${response.status}）`)
-  const plan = payload.plan
+  return payload.plan
+}
+
+export async function solveStudyFullTree(
+  preview: SpotSolutionModel, algorithm: FullTreeAlgorithm, { iterations }: FullTreeBudget, signal: AbortSignal,
+  onProgress?: (percent: number) => void,
+  locks: readonly NodelockEntry[] = [],
+  seatRanges?: StudySeatRanges,
+  onWasmTrace?: (plan: FullTreePlan, trace: WasmSolveTrace) => void,
+  manualRanges = seatRanges,
+  localPlan?: TablePlanBuilder,
+): Promise<SpotSolutionModel> {
+  const edited = seatRanges && Object.values(seatRanges).some((range) => range.trim())
+  const plan = localPlan ? localPlan(preview, algorithm, iterations, undefined, manualRanges) :
+    await fetchTablePlan(preview, algorithm, iterations, manualRanges, signal)
   const plo = plan.variant !== 'nlhe'
   const boardCards = cards(preview.board).filter((card) => card !== undefined)
   const actorRange = !plo ? seatRanges?.[plan.actorPos]?.trim() : undefined
@@ -163,7 +173,7 @@ export async function solveStudyFullTree(
     const stats = { totalFreq: 0, combosCount: 0 }
     if (action === 'fold') return { ...stats, code: 'F', label: 'Fold', kind: 'fold' }
     if (action === 'check') return { ...stats, code: 'X', label: 'Check', kind: 'check' }
-    if (action === 'call') return { ...stats, code: 'C', label: result.sampledPreflop ? 'Limp 1' : 'Call', kind: 'call', sizeBb: result.call / result.chipsPerBb }
+    if (action === 'call') return { ...stats, code: 'C', label: preview.street === 'preflop' && !/R/i.test(preview.preflopActions) && result.call === result.chipsPerBb ? 'Limp 1' : 'Call', kind: 'call', sizeBb: result.call / result.chipsPerBb }
     const chips = Number(action.slice(6))
     const sizeBb = chips / result.chipsPerBb
     if (chips === result.allInTo) return { ...stats, code: 'RAI', label: `All-in ${sizeBb}`, kind: 'allin', sizeBb }

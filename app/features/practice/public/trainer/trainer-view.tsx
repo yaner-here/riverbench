@@ -1,3 +1,5 @@
+import { advanceTablePlay } from './engine/table-play.ts'
+import { dealTableHoldings } from './engine/table-deal.ts'
 import { advanceGtoSolution } from '../../../../data/public/gto-solver.ts'
 
 import type { Handle, Dispatched } from 'remix/component'
@@ -5,7 +7,7 @@ import type { Handle, Dispatched } from 'remix/component'
 import { routes } from '../../../../routes.ts'
 import { closeTopLayerDialog, isImeComposing } from '../../../../ui/public/dialog-utils.ts'
 import { WorkbenchIcon } from '../../../../ui/public/icons.tsx'
-import { analyzePreflopActions, simulateHandProgression, type HandProgressionState } from '../../../../data/public/hand-progression.ts'
+import { analyzePreflopActions, holdemActorRole, simulateHandProgression, type HandProgressionState } from '../../../../data/public/hand-progression.ts'
 import type { PracticeDecisionInput, PracticeHandWrite } from '../../../../data/public/practice-records.ts'
 
 import {
@@ -88,10 +90,11 @@ function actionToneColor(actions: readonly GtoSpotAction[], idx: number): string
 }
 
 interface TrainerDeal {
+  holdings?: Record<string, string[]>
   blueprint: SpotBlueprint
   board: string[]
-  hero: [string, string]
-  villain: [string, string]
+  hero: string[]
+  villain: string[]
 }
 
 type PracticeHandResult = NonNullable<PracticeHandWrite['result']>
@@ -112,6 +115,7 @@ function applyRecordedAction(
   const potBb = table.potBb
   const wagerToBeat = Math.max(0, ...Object.values(table.streetCommitted))
   applyTrainerWager(table, actor, addedBb, committed)
+  if (table.stacks) table.stacks = { ...table.stacks, [actor]: actor === table.heroPos ? table.heroStackBb : table.villainStackBb }
   const paid = table.streetCommitted[actor] ?? 0
   const actualAddedBb = Number((table.potBb - potBb).toFixed(2))
   return {
@@ -180,10 +184,10 @@ function startingTrail(progression: HandProgressionState, blueprint: SpotBluepri
 
 function dealFromLink(link: TrainerUrlInit): Partial<TrainerDeal> {
   const board = link.boardStr.match(/../g) ?? []
-  const [first, second] = link.heroCardsStr.match(/../g) ?? []
+  const hole = link.heroCardsStr.match(/../g) ?? []
   return {
     board: board.length || link.patch.customHistorySpot !== undefined ? board : undefined,
-    hero: first && second ? [first, second] : undefined,
+    hero: hole.length ? hole : undefined,
   }
 }
 
@@ -425,7 +429,8 @@ export function PracticeTrainerView(handle: Handle<{
 
   const beginTableDecision = (table: TrainerTableState) => {
     const actions = table.spot?.actions ?? []
-    if (table.spot && lookupHandStrategy(table.spot, table.heroHole).source === 'unavailable') {
+    const hand = table.spot && lookupHandStrategy(table.spot, table.heroHole)
+    if (hand && (hand.source === 'unavailable' || !actions.every(a => Number.isFinite(hand.actionEvs[a.code])))) {
       table.phase = 'hand_complete'
       table.error = text('当前底牌缺少可用的策略数据，无法评分。', 'There is no strategy data for these hole cards, so this decision cannot be scored.')
       return
@@ -527,11 +532,6 @@ export function PracticeTrainerView(handle: Handle<{
 
   const customRangeOverrides = () => ({ heroRange: settings.customHeroRange, villainRange: settings.customVillainRange })
 
-  const preferredPreflopHands = (fixed?: [string, string]) => [
-    ...(fixed ? [fixed.join('')] : []),
-    ...(settings.handsMode === 'manual' ? settings.manualHands : []),
-  ]
-
   const dealNewHandForTable = async (
     tIdx: number,
     fixed: Partial<TrainerDeal> = {},
@@ -556,12 +556,13 @@ export function PracticeTrainerView(handle: Handle<{
       const bp = fixed.blueprint ?? pickSpotBlueprint(settings, gameModes)
       const reports = !fixed.board && settings.startSpot !== 'preflop' ? await fetchMatchingFlopReports(bp, settings) : []
       if (handle.signal.aborted || tableDealSeq.get(tIdx) !== dealSeq) return
-      const boardCards = fixed.board ?? dealPracticeBoard(settings, reports)
+      const boardCards = fixed.board?.slice() ?? dealPracticeBoard(settings, reports)
       const boardStr = boardCards.join('')
       const street: TrainerTableState['street'] =
         boardCards.length >= 5 ? 'river' : boardCards.length === 4 ? 'turn' : boardCards.length === 3 ? 'flop' : 'preflop'
       const stackBb = Number(bp.depth) || settings.customStackBb || 100
-      const replay = settings.startSpot === 'custom' && settings.customHistorySpot === null ? undefined : simulateHandProgression({
+      const manualHeadsUp = settings.startSpot === 'custom' && settings.customHistorySpot === null && !/^PLO/i.test(bp.gametype) && settings.seatCount === 2
+      const replay = manualHeadsUp ? undefined : simulateHandProgression({
         ...bp, board: boardStr, fallbackPotBb: bp.potBb, fallbackStackBb: stackBb,
       })
       const progression = replay && replay.street === street &&
@@ -577,6 +578,7 @@ export function PracticeTrainerView(handle: Handle<{
 
       const overrides = customRangeOverrides()
       const resolved = await resolveTrainerSpotSolution({
+        tableModel: settings.seatCount > 2,
         gametype: bp.gametype,
         depth: bp.depth,
         preflopActions: bp.preflopActions,
@@ -595,17 +597,20 @@ export function PracticeTrainerView(handle: Handle<{
         facingBetBb,
         committedBb: progression?.currentStreetCommittedBySeat[bp.actorPos],
         ...overrides,
-        preferredHeroHands: street === 'preflop' ? preferredPreflopHands(fixed.hero) : undefined,
-        difficulty: settings.difficulty,
+        difficulty: settings.difficulty, cachePolicy: settings.cachePolicy,
       })
       if (handle.signal.aborted || tableDealSeq.get(tIdx) !== dealSeq) return
 
       const heroHole = fixed.hero ?? dealHeroHand(settings, resolved.spot, boardCards)
       const heroPos = resolved.spot.actorPos || bp.actorPos
       const villainPos = resolved.spot.villainPos || bp.villainPos
-      const inputRanges = getTrainerInputRanges({ ...bp, ...overrides, board: boardStr, actorPos: heroPos, villainPos })
-      const dealRanges = resolved.spot.solverCursor?.ranges
-      const villainHole = fixed.villain ?? dealVillainHand(boardCards, heroHole, dealRanges?.[villainPos] ?? inputRanges.villainRange)
+      const seatRanges = resolved.spot.seatRanges
+      const count = /^PLO5/i.test(bp.gametype) ? 5 : /^PLO4/i.test(bp.gametype) ? 4 : 2
+      const holdings = seatRanges ? dealTableHoldings(boardCards, seatRanges, count,
+        { ...fixed.holdings, [heroPos]: heroHole, ...(fixed.villain ? { [villainPos]: fixed.villain } : {}) }) : undefined
+      const villainHole = holdings?.[villainPos] ?? fixed.villain ?? dealVillainHand(boardCards, heroHole,
+        resolved.spot.solverCursor?.ranges[villainPos] ?? getTrainerInputRanges({ ...bp, ...overrides, board: boardStr,
+          actorPos: heroPos, villainPos }).villainRange)
       const callAction = resolved.spot.actions.find((a) => a.kind === 'call')
       const resolvedFacingBetBb = callAction
         ? progression?.actorPos === heroPos ? progression.facingBetBb : Number(callAction.sizeBb ?? facingBetBb)
@@ -614,7 +619,7 @@ export function PracticeTrainerView(handle: Handle<{
       if (!progression && resolvedFacingBetBb > 0) streetCommitted[villainPos] = resolvedFacingBetBb
 
       totalHandsDealt++
-      tableStarts.set(tIdx, { blueprint: bp, board: boardCards, hero: heroHole, villain: villainHole })
+      tableStarts.set(tIdx, { blueprint: bp, board: boardCards.slice(), hero: heroHole, villain: villainHole, holdings })
       Object.assign(tbl, {
         handNo: totalHandsDealt,
         handWriteKey: crypto.randomUUID(),
@@ -629,8 +634,10 @@ export function PracticeTrainerView(handle: Handle<{
         boardCards,
         heroPos,
         villainPos,
-        heroRelPos: bp.heroRelPos,
+        heroRelPos: holdings ? holdemActorRole(heroPos, villainPos) : bp.heroRelPos,
         heroHole,
+        holdings, folded: [], stacks,
+        rangeOverrides: { [heroPos]: overrides.heroRange, [villainPos]: overrides.villainRange },
         villainHole,
         villainRevealed: false,
         potBb: progression?.currentPotBb ?? (resolved.spot.potBb || bp.potBb),
@@ -785,6 +792,13 @@ export function PracticeTrainerView(handle: Handle<{
       return { kind: 'exercise', potBb: tbl.potBb }
     }
 
+    if (tbl.holdings) {
+      const outcome = await advanceTablePlay(tbl, heroPostflop?.code ?? chosenAction.code, settings,
+        () => !handle.signal.aborted && trainerLive && tableDealSeq.get(tbl.tableIndex) === dealSeq)
+      if (tbl.phase === 'awaiting_action') beginTableDecision(tbl)
+      return outcome
+    }
+
     const appendActs = (prev: string, extra: string[]) =>
       [...prev.split('-').filter(Boolean), ...extra].join('-')
 
@@ -844,7 +858,7 @@ export function PracticeTrainerView(handle: Handle<{
         committedBb: villainPaid,
         heroRange: overrides.villainRange,
         villainRange: overrides.heroRange,
-        difficulty: settings.difficulty,
+        difficulty: settings.difficulty, cachePolicy: settings.cachePolicy,
       })
       if (handle.signal.aborted || !trainerLive || tableDealSeq.get(tbl.tableIndex) !== dealSeq) return
 
@@ -902,8 +916,7 @@ export function PracticeTrainerView(handle: Handle<{
               facingBetBb: heroToCall,
               committedBb: tbl.streetCommitted[tbl.heroPos],
               ...overrides,
-              preferredHeroHands: tbl.street === 'preflop' ? preferredPreflopHands(tbl.heroHole) : undefined,
-              difficulty: settings.difficulty,
+              difficulty: settings.difficulty, cachePolicy: settings.cachePolicy,
             })
             if (handle.signal.aborted || !trainerLive || tableDealSeq.get(tbl.tableIndex) !== dealSeq) return
             tbl.spot = heroResp.spot
@@ -1005,7 +1018,7 @@ export function PracticeTrainerView(handle: Handle<{
         facingBetBb: 0,
         heroRange: overrides.villainRange,
         villainRange: overrides.heroRange,
-        difficulty: settings.difficulty,
+        difficulty: settings.difficulty, cachePolicy: settings.cachePolicy,
       })
       if (handle.signal.aborted || !trainerLive || tableDealSeq.get(tbl.tableIndex) !== dealSeq) return
 
@@ -1043,7 +1056,7 @@ export function PracticeTrainerView(handle: Handle<{
       isFacingBet: nextFacingBetBb > 0,
       facingBetBb: nextFacingBetBb,
       ...overrides,
-      difficulty: settings.difficulty,
+      difficulty: settings.difficulty, cachePolicy: settings.cachePolicy,
     })
     if (handle.signal.aborted || !trainerLive || tableDealSeq.get(tbl.tableIndex) !== dealSeq) return
     tbl.spot = resolved.spot
@@ -1325,7 +1338,7 @@ export function PracticeTrainerView(handle: Handle<{
 
     try {
       const [modesRes] = await Promise.all([
-        apiListGameModes({ variant: 'nlholdem' }).catch(() => ({ results: [] })),
+        apiListGameModes().catch(() => ({ results: [] })),
         refreshOverallTotals(),
       ])
       if (handle.signal.aborted) return

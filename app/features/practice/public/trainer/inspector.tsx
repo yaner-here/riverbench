@@ -44,6 +44,15 @@ function TrainerStrategyMatrix(handle: Handle<{
     const copy = practiceCopy(handle)
     const { text } = copy
     const { spot, heroClass, actionColors } = handle.props
+    if (/^PLO/i.test(spot.gametype)) return (
+      <table class="text-[11px] tabular-nums" data-tst="trainer-omaha-strategy">
+        <thead><tr><th>{text('手牌分组', 'Hand bucket')}</th>
+          {spot.actions.map(a => <th key={a.code}>{copy.action(a.label)}</th>)}</tr></thead>
+        <tbody>{Object.entries(spot.ploBuckets ?? {}).map(([bucket, row]) =>
+          <tr key={bucket}><th>{bucket}</th>{spot.actions.map(a =>
+            <td key={a.code}>{((row.probs[a.code] ?? 0) * 100).toFixed(1)}%</td>)}</tr>)}</tbody>
+      </table>
+    )
     const mixes = new Map<string, number[]>()
     for (const [hand, cell] of Object.entries(spot.matrix)) {
       const mix = getTrainerActionMix(spot.actions, cell.probs)
@@ -240,7 +249,7 @@ export function TrainerInspector(handle: Handle<TrainerInspectorProps>) {
             ) : (
               <div class="rw-surface-2 p-3 text-[12px] text-text-secondary leading-relaxed">
                 {settings.showHints
-                  ? text('作答后查看当前节点的 13×13 GTO 矩阵、频率和 EV。开启学习模式可提前预览。', 'Decide to see the 13 × 13 GTO matrix, frequencies, and EVs. Learning mode shows them before you act.')
+                  ? text('作答后查看当前节点的 GTO 策略、频率和 EV。开启学习模式可提前预览。', 'Decide to see the GTO strategy, frequencies, and EVs. Learning mode shows them before you act.')
                   : text('作答后显示 GTO 策略矩阵与 EV 评估。', 'The GTO matrix and EVs appear after you act.')}
               </div>
             )

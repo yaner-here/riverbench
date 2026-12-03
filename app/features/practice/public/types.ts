@@ -51,6 +51,8 @@ export interface SpotComboDetail {
 }
 
 export interface SpotSolutionPayload {
+  fullTreeEvidence?: import('../../../data/public/full-tree.ts').FullTreeEvidence
+  ploBuckets?: Record<string, GtoHandClassCell>
   solverCursor?: import('../../../data/public/gto-solver.ts').SolverCursor
   solverProvenance?: import('../../../data/public/spot-solution.ts').SpotSolutionModel['solverProvenance']
   browserConvergence?: BrowserSolveResult['convergence']
@@ -75,6 +77,7 @@ export interface SpotSolutionPayload {
   solvedInBrowser?: boolean
   rangeCoverage?: BrowserSolveResult['rangeCoverage']
   handCoverage?: BrowserSolveResult['handCoverage']
+  seatRanges?: Record<string, string>
   heroInputRange?: string
   actions: GtoSpotAction[]
   heroRangeCount: number

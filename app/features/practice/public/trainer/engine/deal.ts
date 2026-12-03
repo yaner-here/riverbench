@@ -158,14 +158,16 @@ export function dealHeroHand(
   spot: SpotSolutionPayload,
   boardCards: string[],
   rand = Math.random,
-): [string, string] {
+): string[] {
+  const omaha = /^PLO[45]/i.test(spot.gametype)
+  const holeCount = omaha ? Number(spot.gametype[3]) : 2
   const blocked = new Set(boardCards)
   const manualSet = settings.handsMode === 'manual' && settings.manualHands.length > 0 ? new Set(settings.manualHands) : null
 
   const minFreq = Math.min(settings.freqMin, settings.freqMax) / 100
   const maxFreq = Math.max(settings.freqMin, settings.freqMax) / 100
 
-  type Candidate = { c1: string; c2: string; weight: number; evDelta: number }
+  type Candidate = { hole: string[]; weight: number; evDelta: number }
   const candidates: Candidate[] = []
   const allCombos: Array<{ combo: string; hand: string; probs: Record<string, number>; actionEvs: Record<string, number>; reach: number }> = []
   const seenHands = new Set<string>()
@@ -178,7 +180,7 @@ export function dealHeroHand(
   }
 
   // Some stored spots provide only class-level strategies.
-  for (const { a, b } of parseRange(spot.heroInputRange ?? '*', cards(boardCards.join('')))) {
+  for (const { a, b } of omaha ? [] : parseRange(spot.heroInputRange ?? '*', cards(boardCards.join('')))) {
     const hc = handClass(a, b)
     if (seenHands.has(hc) || (manualSet && !manualSet.has(hc))) continue
     const cell = spot.matrix[hc]
@@ -187,9 +189,8 @@ export function dealHeroHand(
   }
 
   for (const item of allCombos) {
-    const c1 = item.combo.slice(0, 2)
-    const c2 = item.combo.slice(2, 4)
-    if (!c1 || !c2 || blocked.has(c1) || blocked.has(c2) || c1 === c2) continue
+    const hole = item.combo.match(/../g) ?? []
+    if (hole.length !== holeCount || new Set(hole).size !== holeCount || hole.some(card => blocked.has(card))) continue
     if (manualSet && !manualSet.has(item.hand)) continue
     if (settings.handsMode === 'hand_type' && !matchesHandType(item.hand, settings.handType)) continue
 
@@ -201,8 +202,7 @@ export function dealHeroHand(
     if (settings.handsMode === 'close_decisions' && evDelta > 0.45) continue
 
     candidates.push({
-      c1,
-      c2,
+      hole,
       weight: Math.max(0.05, item.reach),
       evDelta,
     })
@@ -214,17 +214,17 @@ export function dealHeroHand(
     candidates.sort((a, b) => a.evDelta - b.evDelta)
     const topSlice = candidates.slice(0, Math.max(4, Math.ceil(candidates.length * 0.35)))
     const pick = topSlice[Math.floor(rand() * topSlice.length)]!
-    return [pick.c1, pick.c2]
+    return pick.hole
   }
 
   const totalW = candidates.reduce((s, c) => s + c.weight, 0)
   let r = rand() * totalW
   for (const c of candidates) {
     r -= c.weight
-    if (r <= 0) return [c.c1, c.c2]
+    if (r <= 0) return c.hole
   }
   const last = candidates[candidates.length - 1]!
-  return [last.c1, last.c2]
+  return last.hole
 }
 
 export function deriveTrainerDefaultRange(pos: string, potType: string, isPreflop: boolean): string {
@@ -284,7 +284,7 @@ export function getTrainerInputRanges(params: {
 
 export function dealVillainHand(
   boardCards: string[],
-  heroHole: [string, string],
+  heroHole: readonly string[],
   randOrRange: (() => number) | string = Math.random,
   randArg = Math.random,
 ): [string, string] {
@@ -317,7 +317,7 @@ export function dealVillainHand(
 
 export function sampleSpotActionForHand(
   spot: SpotSolutionPayload,
-  hole: [string, string],
+  hole: readonly string[],
   rand = Math.random,
 ): GtoSpotAction | null {
   if (spot.actions.length === 0) return null
@@ -355,8 +355,8 @@ export function dealRandomCardExcluding(used: Set<string>, rand = Math.random): 
 
 export function evaluateShowdownWinner(
   boardCards: string[],
-  heroHole: [string, string],
-  villainHole: [string, string],
+  heroHole: readonly string[],
+  villainHole: readonly string[],
 ): 'hero' | 'villain' | 'tie' {
   const b = cards(boardCards.join('')) as number[]
   const h = cards(heroHole.join('')) as number[]

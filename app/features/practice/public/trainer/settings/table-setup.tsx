@@ -7,7 +7,7 @@ import { practiceCopy } from '../../copy.ts'
 
 type Props = {
   id: string
-  setup: TrainerTableSetup
+  setup: TrainerTableSetup & { gametype?: string }
   onUpdate: (patch: Partial<TrainerTableSetup>) => void
 }
 
@@ -16,7 +16,7 @@ export function TrainerTableSetupFields(handle: Handle<Props>) {
     const copy = practiceCopy(handle)
     const { text } = copy
     const { id, setup, onUpdate } = handle.props
-    const multiplayer = setup.seatCount > 2
+    const omaha = /^plo/i.test(setup.gametype ?? '')
     const selectClass = 'rounded-md border border-white/15 bg-paper-elevation3 px-3 py-2 text-[13px]'
 
     return (
@@ -30,7 +30,6 @@ export function TrainerTableSetupFields(handle: Handle<Props>) {
                 <input id={`${id}-seats-${count}`} name={`${id}-seats`} type="radio" checked={setup.seatCount === count}
                   mix={on('change', () => onUpdate({
                     seatCount: count,
-                    opponentStyle: count > 2 && setup.opponentStyle === 'gto' ? 'balanced' : setup.opponentStyle,
                   }))} />
                 <label for={`${id}-seats-${count}`}>{text(`${count} 人`, String(count))}</label>
               </span>
@@ -39,15 +38,15 @@ export function TrainerTableSetupFields(handle: Handle<Props>) {
         </fieldset>
         <div class="flex flex-col gap-1">
           <label for={`${id}-opponents`} class="text-text-secondary">{text('对手策略', 'Opponent strategy')}</label>
-          <select id={`${id}-opponents`} class={selectClass} value={setup.opponentStyle}
+          <select id={`${id}-opponents`} class={selectClass} value={omaha ? 'gto' : setup.opponentStyle} disabled={omaha}
             mix={on('change', (event) => onUpdate({ opponentStyle: event.currentTarget.value as TrainerTableSetup['opponentStyle'] }))}>
-            <option value="gto" disabled={multiplayer}>{text('GTO 策略', 'GTO strategy')}</option>
+            <option value="gto">{text('GTO 策略', 'GTO strategy')}</option>
             {(Object.keys(OPPONENT_STYLES) as OpponentStyle[]).map((key) => (
               <option key={key} value={key}>{text('模拟', 'Simulation')} · {copy.opponent(key)}</option>
             ))}
           </select>
         </div>
-        {setup.opponentStyle !== 'gto' ? (
+        {!omaha && setup.opponentStyle !== 'gto' ? (
           <div class="flex flex-col gap-1">
             <label for={`${id}-stacks`} class="text-text-secondary">{text('起始筹码分布', 'Starting stack distribution')}</label>
             <select id={`${id}-stacks`} class={selectClass} value={setup.stackDistribution}

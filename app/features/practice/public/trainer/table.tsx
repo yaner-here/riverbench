@@ -226,7 +226,13 @@ export function TrainerTables(handle: Handle<TrainerTablesProps>) {
                   : trainerLive && isFocused && tbl.phase === 'awaiting_action' ? tbl.heroPos : undefined}
                 boardCards={(hand?.board ?? (trainerLive ? tbl.boardCards : PREVIEW_BOARD)).map((code) => ({ code, ...parseCardCode(code) }))}
                 emptyBoard={hand ? copy.street('preflop') : text('翻前行动节点', 'Preflop decision')}
-                seats={hand ? simulationSeats(hand, copy.locale) : [
+                seats={hand ? simulationSeats(hand, copy.locale) : trainerLive && tbl.holdings ? Object.entries(tbl.holdings).map(([pos, hole]) => ({
+                  pos, remainingBb: tbl.stacks?.[pos] ?? Number(tbl.depth), committedBb: tbl.streetCommitted[pos],
+                  isHero: pos === tbl.heroPos, isVillain: pos !== tbl.heroPos, isFolded: tbl.folded?.includes(pos),
+                  holeCards: pos === tbl.heroPos || (tbl.villainRevealed && !tbl.folded?.includes(pos))
+                    ? hole.map(code => ({ code, ...parseCardCode(code) })) : hole.map(() => null),
+                  holeCardsTestId: pos === tbl.heroPos ? `hero-cards-${tIdx}` : undefined,
+                })) : [
                   {
                     pos: tbl.heroPos,
                     remainingBb: tbl.heroStackBb,

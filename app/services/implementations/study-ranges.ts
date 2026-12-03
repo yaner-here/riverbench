@@ -1,6 +1,8 @@
+import { parseOmahaStudyRange } from '../../data/public/omaha-range.ts'
+import { madeStrength } from '../../data/public/made-strength.ts'
 import { chanceOfAction, holdemPercentiles, postflopObservation, strengthPercentiles, type Observation } from '../../data/public/study-range-conditioning.ts'
 import type { StudySeatRanges } from '../../data/public/full-tree.ts'
-import { cards, cardText, deck, parseRange, score } from '../../data/public/poker.js'
+import { cards, cardText, deck, parseRange } from '../../data/public/poker.js'
 import type { HandProgressionState } from '../../data/public/hand-progression.ts'
 import type { ProfileSpec } from '../../data/gto/profile-specs.ts'
 import { StudySeatRangeError } from '../solutions.ts'
@@ -21,44 +23,12 @@ function preflopStrength(hole: number[]) {
   return Math.min(1, best)
 }
 
-function madeStrength(hole: number[], board: number[]) {
-  if (hole.length === 2) return score([...hole, ...board])
-  let best = 0
-  for (let a = 0; a < hole.length; a++) for (let b = a + 1; b < hole.length; b++) {
-    for (let x = 0; x < board.length; x++) for (let y = x + 1; y < board.length; y++) {
-      for (let z = y + 1; z < board.length; z++) best = Math.max(best, score([hole[a]!, hole[b]!, board[x]!, board[y]!, board[z]!]))
-    }
-  }
-  return best
-}
-
 const SUIT_PERMUTATIONS = [0, 1, 2, 3].flatMap((a, _, suits) =>
   suits.filter((b) => b !== a).flatMap((b) => {
     const [c, d] = suits.filter((suit) => suit !== a && suit !== b)
     return [[a, b, c!, d!], [a, b, d!, c!]]
   }))
 const FACTORIAL = [1, 1, 2, 6, 24]
-
-function parseOmahaStudyRange(terms: readonly string[], holeCount: number, blocked: readonly number[]) {
-  const holdings = new Map<string, { cards: number[]; weight: number }>()
-  for (const term of terms) {
-    const [token, rawWeight, ...extra] = term.split(':')
-    const weight = rawWeight === undefined ? 1 : Number(rawWeight)
-    if (extra.length || rawWeight === '' || !Number.isFinite(weight) || weight < 0 || weight > 1) {
-      throw new StudySeatRangeError('范围权重须介于 0 和 1。', 'Weights must be between 0 and 1.')
-    }
-    const hole = (cards(token) as number[]).sort((a, b) => a - b)
-    if (hole.length !== holeCount) {
-      throw new StudySeatRangeError(`每个范围项须提供 ${holeCount} 张不同的底牌。`,
-        `Each range entry needs ${holeCount} distinct hole cards.`)
-    }
-    if (hole.some((card) => blocked.includes(card))) continue
-    const key = hole.join(',')
-    if (weight > 0) holdings.set(key, { cards: hole, weight })
-    else holdings.delete(key)
-  }
-  return [...holdings.values()]
-}
 
 export function manualStudyHands(
   profile: ProfileSpec,

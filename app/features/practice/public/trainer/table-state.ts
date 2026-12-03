@@ -39,6 +39,10 @@ export interface TrainerDecisionResult {
 }
 
 export interface TrainerTableState {
+  holdings?: Record<string, string[]>
+  stacks?: Record<string, number>
+  folded?: string[]
+  rangeOverrides?: Record<string, string>
   simulation?: SparringHand
   tableIndex: number
   handNo: number
@@ -55,8 +59,8 @@ export interface TrainerTableState {
   heroPos: string
   villainPos: string
   heroRelPos: 'IP' | 'OOP'
-  heroHole: [string, string]
-  villainHole: [string, string]
+  heroHole: string[]
+  villainHole: string[]
   villainRevealed: boolean
   potBb: number
   facingBetBb?: number
