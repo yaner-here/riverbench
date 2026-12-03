@@ -6,7 +6,7 @@ import { WorkbenchIcon } from '../../../../ui/public/icons.tsx'
 import { getUiLocale } from '../../../../ui/public/i18n/locale-scope.tsx'
 import { BB_VS_BTN_REFERENCE_SOURCE } from '../../../../data/public/bb-vs-btn-reference.ts'
 import { rangeCellBoundaries, strategyRangeActions, strategyRangeText, type RangeStrategyAction } from '../../../../data/public/range-strategies.ts'
-import { BB_VS_BTN_PRESET_ID, RANGE_STRATEGY_PRESETS } from '../../../../data/public/range-strategy-presets.ts'
+import { RANGE_STRATEGY_PRESETS } from '../../../../data/public/range-strategy-presets.ts'
 import { RangeStrategyImport, type RangeStrategySelection } from '../../../../ui/public/ranges/range-strategy-import.tsx'
 import { studyCopy } from '../copy.ts'
 import { StudyRangeOverview, type RangeSelection, type StudyRangeOverviewData } from './range-overview.tsx'
@@ -264,7 +264,6 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
 
               {overview && selected ? (
                 dialog?.open ? <RangeStrategyImport testIdPrefix="study" selection={draft?.source}
-                  preferredAction={defaultSource === 'bbPresetThreeBet' ? { presetId: BB_VS_BTN_PRESET_ID, action: 'raise' } : undefined}
                   onSelect={(source) => {
                     draft = { value: source.range, source }
                     clearCopyStatus()

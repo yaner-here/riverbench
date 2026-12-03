@@ -62,7 +62,7 @@ export function studyRangeOverview(
   }
   return { street: state.street, actor: state.actorPos, seats, rows, getDefaultRange, drafts, onEdit,
     defaultSource: (street: StudyStreet, seat: string) => {
-      if (street === 'preflop' && usesStudyOpeningCharts(preflopInput, context)) return seat === 'BB' ? 'bbPresetCall' : 'preset'
+      if (street === 'preflop' && usesStudyOpeningCharts(preflopInput, context)) return seat === 'BB' ? 'bbPresetContinue' : 'preset'
       if (street === 'preflop' && getDefaultRange(street, seat) === '*') return 'fullPreflop'
       const presetRange = studyHoldemPresetRange(street === 'preflop' ? preflopInput : state.preflop, seat, context)
       if (!presetRange) return 'default'

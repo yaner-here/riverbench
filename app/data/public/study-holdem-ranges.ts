@@ -18,8 +18,8 @@ export function usesStudyOpeningCharts(preflop: PreflopActionAnalysis, context: 
 }
 
 export function studyOpeningChartRange(seat: string): string | undefined {
-  // BB has no first-in chart. Its library preset imports the call column by default.
-  return seat === 'BB' ? BB_VS_BTN_REFERENCE.callRange : cash6Max100BbChart(seat)?.open.range
+  // BB has no first-in chart. Use all continuing hands from its defense reference.
+  return seat === 'BB' ? BB_VS_BTN_REFERENCE.range : cash6Max100BbChart(seat)?.open.range
 }
 
 export function studyHoldemPresetRange(preflop: PreflopActionAnalysis, seat: string, context: StudyRangeContext): string | undefined {

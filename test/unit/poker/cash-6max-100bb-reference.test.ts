@@ -91,7 +91,7 @@ test('Study shares the five opening presets and selects BB defense by the preflo
     const opened = simulateHandProgression({ ...context, preflopActions: [...Array(i).fill('F'), 'R2.5'].join('-') })
     expect(studyHoldemSeatRanges(opened, drafts, context)[seat]).toBe(charts[seat].open.raiseRange)
   }
-  expect(defaults.BB).toBe(BB_VS_BTN_REFERENCE.callRange)
+  expect(defaults.BB).toBe(BB_VS_BTN_REFERENCE.range)
 
   const vsCo = 'F-F-R2.5-F-F'
   const bbDecision = simulateHandProgression({ ...context, preflopActions: vsCo })

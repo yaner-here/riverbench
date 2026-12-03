@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { DEFAULT_SOLVED_NLH_SPOT as DEFAULT_OFFLINE_SPOT } from '../../../app/features/study/public/spot/default-solved-spot.ts'
 import { cards, handClass, parseRange } from '../../../app/data/public/poker.js'
-import { BB_VS_BTN_PRESET_ID, RANGE_STRATEGY_PRESETS } from '../../../app/data/public/range-strategy-presets.ts'
+import { BB_VS_BTN_PRESET_ID, RANGE_STRATEGY_PRESETS, STUDY_OPENING_PRESETS } from '../../../app/data/public/range-strategy-presets.ts'
 import { BB_VS_BTN_REFERENCE, BB_VS_BTN_REFERENCE_SOURCE, BTN_VS_BB_THREE_BET_REFERENCE } from '../../../app/data/public/bb-vs-btn-reference.ts'
 import { strategyRangeText } from '../../../app/data/public/range-strategies.ts'
 import { sleep } from '../support/chromium.ts'
@@ -497,6 +497,9 @@ describe('Study action rail and strategy inspector', () => {
     await browser.clickSelector('[data-tst="study-range-action-continue"]')
     await browser.clickSelector(studyRangeTile('preflop', 'BB'))
     await browser.clickSelector(bbPreset)
+    expect(await browser.eval(`document.querySelector('[data-tst="study-range-action-continue"]').getAttribute('aria-pressed')`)).toBe('true')
+    expect(await browser.eval(`document.querySelector('${studyRangeInput}').value`)).toBe(BB_VS_BTN_REFERENCE.range)
+    await browser.clickSelector('[data-tst="study-range-action-call"]')
     await browser.clickSelector('[data-preview-hand="A4o"]')
     expect(await browser.eval(`document.querySelector('[data-tst="study-range-hand-decisions"]').textContent`))
       .toBe('A4o · 3-bet 23.3% · 跟注 38.2% · 弃牌 38.5%')
@@ -519,8 +522,9 @@ describe('Study action rail and strategy inspector', () => {
     expect(await browser.eval(`${input}.value`)).toBe(BB_VS_BTN_REFERENCE.raiseRange)
     expect(await browser.eval(`${source}.textContent`)).toContain('BB 3-bet 范围')
     await browser.clickSelector(`[data-tst="study-range-preset"][data-strategy-id="preset:${BB_VS_BTN_PRESET_ID}"]`)
+    expect(await browser.eval(`${input}.value`)).toBe(BB_VS_BTN_REFERENCE.range)
+    await browser.clickSelector('[data-tst="study-range-action-raise"]')
     expect(await browser.eval(`${input}.value`)).toBe(BB_VS_BTN_REFERENCE.raiseRange)
-    expect(await browser.eval(`document.querySelector('[data-tst="study-range-action-raise"]').getAttribute('aria-pressed')`)).toBe('true')
     await browser.clickSelector(studyRangeTile('flop', 'BTN'))
     expect(await browser.eval(`${input}.value`)).toBe(BTN_VS_BB_THREE_BET_REFERENCE.callRange)
     expect(await browser.eval(`${source}.textContent`)).toContain('BTN 跟注 BB 3-bet 范围')
@@ -738,9 +742,10 @@ describe('Study action rail and strategy inspector', () => {
         expect(await browser.eval(`window.studyPlans['${seat}']['${seat}']`)).toBe(expectedCombos)
         await openStudyRangeSettings(browser)
         if (seat === 'UTG') {
-          for (const chart of RANGE_STRATEGY_PRESETS.filter(p => p.id.endsWith('-rfi') || p.id === BB_VS_BTN_PRESET_ID)) {
-            const value = strategyRangeText(chart.grid, chart.defaultImportAction ?? 'continue')
+          for (const chart of STUDY_OPENING_PRESETS) {
+            const value = strategyRangeText(chart.grid, 'continue')
             await browser.clickSelector(studyRangeTile('preflop', chart.actorPos))
+            expect(await browser.eval(`document.querySelector('[data-tst="study-range-action-continue"]').getAttribute('aria-pressed')`)).toBe('true')
             expect(await browser.eval(`document.querySelector('${studyRangeInput}').value`)).toBe(value)
             expect(await browser.eval(`document.querySelector('[data-tst="study-range-preview-source"]').textContent`)).toContain('系统预设')
             expect(await browser.eval(`window.studyPlans.UTG['${chart.actorPos}']`)).toBe(parseRange(value).length)

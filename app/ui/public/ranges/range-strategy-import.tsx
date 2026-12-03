@@ -27,7 +27,6 @@ const selectClass = 'h-8 w-full min-w-0 rounded-sm border border-white/10 bg-pap
 type RangeStrategyImportProps = {
   testIdPrefix: 'study'
   selection?: RangeStrategySelection
-  preferredAction?: { presetId: string; action: RangeStrategyAction }
   onSelect: (selection: RangeStrategySelection) => void
 } | {
   testIdPrefix: 'trainer'
@@ -101,7 +100,6 @@ export function RangeStrategyImport(handle: Handle<RangeStrategyImportProps>) {
     const study = props.testIdPrefix === 'study'
     const activeId = study ? props.selection?.id : selectedId
     const activeAction = study ? props.selection?.action : selectedAction
-    const preferredAction = study ? props.preferredAction : undefined
     const selected = [...systemPresets, ...strategies].find(({ id }) => id === activeId)
     const actions = selected ? strategyRangeActions(selected.grid) : []
     const { testIdPrefix } = props
@@ -125,8 +123,8 @@ export function RangeStrategyImport(handle: Handle<RangeStrategyImportProps>) {
     }
     const loadStrategy = (strategy: ImportStrategy) => {
       const previousAction = activeId === strategy.id ? activeAction : undefined
-      const suggestedAction = preferredAction && strategy.id === `preset:${preferredAction.presetId}` ? preferredAction.action : undefined
-      choose(strategy, previousAction ?? suggestedAction ?? strategy.defaultImportAction ?? 'continue')
+      const initialAction = study ? 'continue' : strategy.defaultImportAction ?? 'continue'
+      choose(strategy, previousAction ?? initialAction)
     }
     const selectedTarget = targets.includes(target) ? target : targets[0]
     const statusText = {

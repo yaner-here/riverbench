@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { BB_VS_BTN_REFERENCE } from '../../../app/data/public/bb-vs-btn-reference.ts'
 import { CASH_6MAX_100BB_CHARTS } from '../../../app/data/public/cash-6max-100bb-reference.ts'
 import { handClass, parseRange } from '../../../app/data/public/poker.js'
 import { sleep } from '../support/chromium.ts'
@@ -828,7 +829,7 @@ describe('Study live solver and settings', () => {
       const details = await browser.eval<string>(`document.querySelector('[data-tst="study-full-tree-evidence"]').textContent`)
       expect(range).toBe(CASH_6MAX_100BB_CHARTS.UTG.open.range)
       expect(details).toContain(`UTG ${parseRange(range).length}`)
-      expect(details).toContain('BB 456')
+      expect(details).toContain(`BB ${parseRange(BB_VS_BTN_REFERENCE.range).length}`)
       expect(await browser.eval(`document.querySelectorAll('button.rw-matrix-cell[data-hand]').length`)).toBe(169)
 
       const hands = [...new Set(parseRange(range).map(({ a, b }) => handClass(a, b)))].sort()
