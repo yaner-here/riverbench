@@ -447,6 +447,20 @@ describe('Study Action Rail & Street Closure Progression', () => {
     }
   })
 
+  test('river folds show the hand-complete controls without a duplicate fold label', async () => {
+    const url = new URL('/study/strategy', 'http://127.0.0.1')
+    url.search = new URLSearchParams({
+      gametype: 'Cash6mGeneral_6mNL50R50', depth: '100', board: 'Ts7h3sJc5d',
+      preflop_actions: 'F-F-F-R2.5-F-C', flop_actions: 'X-X', turn_actions: 'X-X',
+      river_actions: 'B75-F', history_spot: '6',
+    }).toString()
+    const response = await router.fetch(new Request(url))
+    expect(response.status).toBe(200)
+    const html = await response.text()
+    expect(html).toContain('data-tst="hand-complete-rail-bar"')
+    expect(html).not.toContain('data-tst="river-closed-pill"')
+  })
+
   test('H15/H16/M17: Preflop links stay preflop, Turn/River rails emit cumulative historySpot, and SB acts before BB', async () => {
     const pfRoot = parseStudySearchParams('?gametype=Cash6mGeneral_6mNL50R50&depth=100&history_spot=0&strategy_view=strategy')
     expect(pfRoot.board).toBe('')
