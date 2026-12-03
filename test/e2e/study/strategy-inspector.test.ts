@@ -572,7 +572,8 @@ describe('Study action rail and strategy inspector', () => {
     await browser.navigate(`${ctx.baseUrl}/study/study?gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=F-F-F-R2.5-F-C&board=AsKd7c&flop_actions=B33`)
     const selector = '[data-tst="matrix-action-frequency-RAI"]'
     const raises = `[...document.querySelectorAll('[data-tst^="matrix-action-frequency-R"]')].filter(el => !el.matches('${selector}'))`
-    const deadline = Date.now() + 5_000
+    // A cold WASM solve must finish before the legend contains the raise sizes.
+    const deadline = Date.now() + 15_000
     while (Date.now() < deadline && await browser.eval(`${raises}.length`) < 2) await sleep(40)
     const shades = await browser.eval<Array<{ size: number; lightness: number; matchesDot: boolean }>>(`(() => {
       const canvas = document.createElement('canvas');
@@ -594,7 +595,7 @@ describe('Study action rail and strategy inspector', () => {
     expect(shades.length).toBeGreaterThanOrEqual(2)
     expect(shades.every((shade) => shade.matchesDot)).toBe(true)
     expect(shades[0]!.lightness).toBeGreaterThan(shades.at(-1)!.lightness + 20)
-  }, 20_000)
+  }, 25_000)
 
   test('Study keeps every hand combo reachable in a bounded scrollable inspector', async () => {
     const { ctx, cdp: browser } = getWorkbench()
