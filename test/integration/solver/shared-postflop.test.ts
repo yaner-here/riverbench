@@ -89,3 +89,19 @@ test('6s5s uses the same strategy through WASM, SQLite, the HTTP API and Trainer
     }
   } finally { fetchSpy.mockRestore(); storage.close(); rmSync(dir, { recursive: true, force: true }) }
 })
+
+test('screenshot ranges retain a playable raise response and converge toward folding 6s5s', async () => {
+  // Freeze the original Trainer priors so future changes to default ranges cannot hide a regression.
+  const original = { ...location, gametype: 'Cash6mSimple_6mNL50R50' }
+  const originalRanges = {
+    BB: 'AA:0.05,KK:0.05,QQ:0.05,AKs:0.05,AKo:0.05,JJ,TT,99,88,77,66,55,44,33,22,AQs,AJs,ATs,A9s,A8s,A7s,A6s,A5s,A4s,A3s,A2s,KQs,KJs,KTs,K9s,K8s,QJs,QTs,Q9s,JTs,J9s,T9s,T8s,98s,87s,76s,65s,54s,AQo,AJo,ATo,KQo,KJo,QJo,JTo',
+    BTN: 'AA,KK,QQ,JJ,TT,99,88,77,66,55,44,33,22,AKs,AQs,AJs,ATs,A9s,A8s,A7s,A6s,A5s,A4s,A3s,A2s,KQs,KJs,KTs,K9s,QJs,QTs,Q9s,JTs,J9s,T9s,98s,87s,76s,65s,54s,AKo,AQo,AJo,ATo,KQo,KJo,QJo',
+  }
+  const snapshot = { ...model, rake: undefined, iterationBudget: 256 }
+  const solved = await gtoSolver.solve({ ...request, location: original,
+    model: preparePostflopModel(original, snapshot, originalRanges) })
+  expect(solved.rangeCoverage).toMatchObject({ heroInput: 244, villainInput: 228 })
+  expect(solved.rangeCoverage!.villainSolved).toBeGreaterThan(6)
+  expect(solved.combos.find(row => row.combo === '6s5s')!.probs.F).toBeGreaterThan(0.99)
+  expect(solved.browserConvergence!.nashConvBb).toBeLessThan(0.02)
+})
