@@ -217,7 +217,7 @@ export function TrainerTables(handle: Handle<TrainerTablesProps>) {
               <PokerTable
                 testId={`trainer-poker-table-${tIdx}`}
                 label={text(`训练牌桌 ${tIdx + 1}`, `Training table ${tIdx + 1}`)}
-                height={tables.length > 1 ? 230 : 310}
+                height={tables.length > 1 ? 230 : 380}
                 showChipStacks={trainerLive}
                 potBb={potBb}
                 potSuffix={copy.street(hand?.street ?? tbl.street)}

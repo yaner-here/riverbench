@@ -518,6 +518,28 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     }
   }, 20_000)
 
+  test('a single trainer table centers both flop wagers between the seats and board', async () => {
+    try {
+      await open({
+        test_chips: '1', fh_start_spot: 'custom_spot', fh_trainer_mode: 'single_spot',
+        gametype: 'Cash6mGeneral_6mNL50R50', depth: '100', heroPos: 'BB', villainPos: 'BTN',
+        board: '9h6s4c', preflop_actions: 'F-F-F-R2.5-F-C', flop_actions: 'B65-R11.3', history_spot: '2', hand_tmp: 'AhAd',
+      })
+      await evaluateUntil(exists(`${trainerPokerTable} [data-tst="table-pot"][data-amount-bb="20.4"]`), 'the flop raise')
+      for (const width of [1440, 390, 320]) {
+        await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 768 })
+        await evaluate('document.fonts.ready.then(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))')
+        const flop = await readTableChips()
+        expect(flop).toMatchObject({ pot: 20.4, collected: 5.5, chips: { BB: 3.6, BTN: 11.3 }, chipConflicts: [] })
+        expect(Object.fromEntries(Object.entries(flop.chipPositions).map(([seat, position]) => [
+          seat, Math.round(position.centerOffsetX * 2) / 2 || 0,
+        ]))).toEqual({ BB: 0, BTN: 0 })
+      }
+    } finally {
+      await send('Emulation.clearDeviceMetricsOverride')
+    }
+  }, 20_000)
+
   test('Study shows the best-response upper bound from WASM only in solve details', async () => {
     const settingsKey = 'riverbench.study-solver-settings.v1'
     const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('${settingsKey}', JSON.stringify({
