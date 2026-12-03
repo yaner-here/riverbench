@@ -336,27 +336,46 @@ describe('Study action rail and strategy inspector', () => {
     }
   }, 30_000)
 
-  test('Study puts a two-line range editor and copy button below the preview', async () => {
+  test('Study opens range settings at the top and keeps the editor two lines tall', async () => {
     const { ctx, cdp: browser } = getWorkbench()
     if (!browser) return
     const copyButton = '[data-tst="study-range-copy"]'
+    const dialog = '[data-tst="study-range-settings-dialog"]'
+    const closeButton = '[data-tst="study-range-settings-close"]'
     const typed = 'AA:0.5,\nKQs'
     await browser.navigate(`${ctx.baseUrl}/study/strategy`)
-    await openStudyRangeSettings(browser)
     await browser.eval(`Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
       writeText: async (text) => { window.copiedStudyRange = text; },
     } })`)
     try {
       for (const width of [1440, 390]) {
-        await browser.setViewport(width, 900)
+        await browser.setViewport(width, 700)
+        const pageScroll = await browser.eval('window.scrollY')
+        await openStudyRangeSettings(browser)
         expect(await browser.eval(`(() => {
           const field = document.querySelector('${studyRangeInput}');
+          const style = getComputedStyle(field);
           const matrix = document.querySelector('[data-tst="study-range-preview"]').getBoundingClientRect();
           const editor = field.getBoundingClientRect();
           const button = document.querySelector('${copyButton}').getBoundingClientRect();
-          return [field.rows, editor.top >= matrix.bottom, button.left >= editor.right];
-        })()`)).toEqual([2, true, true])
+          const contentHeight = field.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+          return {
+            visibleLines: Math.round(contentHeight / parseFloat(style.lineHeight) * 10) / 10,
+            textOverflows: field.scrollHeight > field.clientHeight,
+            belowPreview: editor.top >= matrix.bottom,
+            copyToRight: button.left >= editor.right,
+            dialogScroll: document.querySelector('${dialog}').scrollTop,
+            pageScroll: window.scrollY,
+            focus: document.activeElement.dataset.tst,
+          };
+        })()`)).toEqual({
+          visibleLines: 2, textOverflows: true, belowPreview: true, copyToRight: true,
+          dialogScroll: 0, pageScroll, focus: 'study-range-settings-close',
+        })
+        await browser.eval(`document.querySelector('${dialog}').scrollTop = document.querySelector('${dialog}').scrollHeight`)
+        await browser.clickSelector(closeButton)
       }
+      await openStudyRangeSettings(browser)
       await browser.eval(`(() => {
         const field = document.querySelector('${studyRangeInput}');
         field.value = ${JSON.stringify(typed)};
@@ -956,7 +975,7 @@ describe('Study action rail and strategy inspector', () => {
       const dialog = document.querySelector('${custom}');
       return [getComputedStyle(dialog).transitionProperty, getComputedStyle(dialog, '::backdrop').backdropFilter];
     })()`)).toEqual(['none', 'none'])
-    expect(await browser.eval(`document.activeElement.dataset.tst`)).toBe('study-street-range-input')
+    expect(await browser.eval(`document.activeElement.dataset.tst`)).toBe('study-range-settings-close')
     await browser.clickSelector('[data-tst="study-range-settings-close"]')
     expect(await browser.eval(customOpen)).toBe(false)
     expect(await browser.eval(`document.activeElement.dataset.tst`)).toBe('study-range-settings-open')

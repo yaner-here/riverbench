@@ -468,6 +468,14 @@
   color: var(--palette-text-primary);
 }
 
+.rw-study-range-editor {
+  field-sizing: fixed;
+  min-block-size: 0;
+  max-block-size: none;
+  overflow-y: auto;
+  resize: none;
+}
+
 .rw-study-range-preview .rw-matrix-13x13--square {
   gap: .5cqi;
 }

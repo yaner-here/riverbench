@@ -78,6 +78,7 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
     }
     if (dialog?.isConnected && !dialog.open) {
       dialog.showModal()
+      if (handle.props.getOverview) dialog.scrollTop = 0
       void handle.update()
     }
   }
@@ -188,7 +189,8 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
         <div class={overview ? 'rw-study-range-dialog rw-study-range-dialog--overview' : 'rw-study-range-dialog rw-study-range-dialog--single'}>
           <header class="rw-study-range-dialog-header">
             <h2 id="study-range-settings-title" class="font-heading text-[17px] font-bold text-text-primary">{copy.rangeSettings}</h2>
-            <button type="button" aria-label={copy.close} class="rw-icon-btn" data-tst="study-range-settings-close" mix={on('click', closeSettings)}>
+            <button type="button" aria-label={copy.close} class="rw-icon-btn" data-tst="study-range-settings-close"
+              mix={[attrs({ autofocus: Boolean(overview) }), on('click', closeSettings)]}>
               <WorkbenchIcon name="close" />
             </button>
           </header>
@@ -297,8 +299,8 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
                     <div class="flex min-w-0 items-start gap-2">
                       <textarea id="study-street-range-text" data-tst="study-street-range-input" data-street={selected.street} data-seat={selected.seat}
                         rows={2} value={draft?.value ?? savedRange ?? defaultRange} spellcheck={false} aria-describedby="study-seat-range-help"
-                        class="min-w-0 flex-1 resize-none rounded-sm border border-white/10 bg-paper-elevation4 px-2 py-1.5 text-text-primary outline-none focus:border-primary-main"
-                        mix={[attrs({ autofocus: true }), editorRef, on('input', (event) => {
+                        class="rw-study-range-editor min-w-0 flex-1 rounded-sm border border-white/10 bg-paper-elevation4 px-2 py-1.5 text-text-primary outline-none focus:border-primary-main"
+                        mix={[editorRef, on('input', (event) => {
                           draft = { value: event.currentTarget.value }
                           clearCopyStatus()
                           void handle.update()
