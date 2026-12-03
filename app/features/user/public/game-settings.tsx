@@ -1,4 +1,4 @@
-import { on } from 'remix/component'
+import { SegmentedControl } from '../../../ui/public/controls/segmented-control.tsx'
 import { getUiLocale } from '../../../ui/public/i18n/locale-scope.tsx'
 import { getUserCopy } from './copy.ts'
 import type { Handle } from 'remix/component'
@@ -41,32 +41,13 @@ export function UserGameSettings(handle: Handle<UserGameSettingsProps>) {
             {copy.cashDescription}
           </p>
           <div class="mt-2.5 flex flex-wrap gap-3">
-            <div class="rw-toggle-group">
-              {(['General', 'Simple'] as const).map((tOpt) => (
-                <button
-                  key={tOpt}
-                  type="button"
-                  class="rw-toggle-btn"
-                  aria-pressed={cashType === tOpt}
-                  mix={on('click', () => onCashTypeClick(tOpt))}
-                >
-                  {copy.solutions[tOpt]}
-                </button>
-              ))}
-            </div>
-            <div class="rw-toggle-group">
-              {['NL50', 'NL500', 'GG NL50', 'GG NL500'].map((r) => (
-                <button
-                  key={r}
-                  type="button"
-                  class="rw-toggle-btn"
-                  aria-pressed={cashRake === r}
-                  mix={on('click', () => onCashRakeClick(r))}
-                >
-                  {r}
-                </button>
-              ))}
-            </div>
+            <SegmentedControl label={copy.cashTitle}
+              options={['General', 'Simple']} value={cashType}
+              renderLabel={(tOpt) => copy.solutions[tOpt]}
+              onChange={onCashTypeClick} />
+            <SegmentedControl label={copy.cashRake}
+              options={['NL50', 'NL500', 'GG NL50', 'GG NL500']} value={cashRake}
+              onChange={onCashRakeClick} />
           </div>
         </div>
 
@@ -76,32 +57,14 @@ export function UserGameSettings(handle: Handle<UserGameSettingsProps>) {
             {copy.spinsDescription}
           </p>
           <div class="mt-2.5 flex flex-wrap gap-3">
-            <div class="rw-toggle-group">
-              {(['General', 'Simple'] as const).map((tOpt) => (
-                <button
-                  key={tOpt}
-                  type="button"
-                  class="rw-toggle-btn"
-                  aria-pressed={spinsType === tOpt}
-                  mix={on('click', () => onSpinsTypeClick(tOpt))}
-                >
-                  {copy.solutions[tOpt]}
-                </button>
-              ))}
-            </div>
-            <div class="rw-toggle-group">
-              {(['Yes', 'No'] as const).map((l) => (
-                <button
-                  key={l}
-                  type="button"
-                  class="rw-toggle-btn"
-                  aria-pressed={spinsLimps === l}
-                  mix={on('click', () => onSpinsLimpsClick(l))}
-                >
-                  {copy.limps[l]}
-                </button>
-              ))}
-            </div>
+            <SegmentedControl label={copy.spinsTitle}
+              options={['General', 'Simple']} value={spinsType}
+              renderLabel={(tOpt) => copy.solutions[tOpt]}
+              onChange={onSpinsTypeClick} />
+            <SegmentedControl label={copy.spinsLimps}
+              options={['Yes', 'No']} value={spinsLimps}
+              renderLabel={(l) => copy.limps[l]}
+              onChange={onSpinsLimpsClick} />
           </div>
         </div>
 
@@ -111,19 +74,10 @@ export function UserGameSettings(handle: Handle<UserGameSettingsProps>) {
             {copy.mttDescription}
           </p>
           <div class="mt-2.5 flex flex-wrap gap-3">
-            <div class="rw-toggle-group">
-              {(['Auto', 'ICM', 'ChipEV'] as const).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  class="rw-toggle-btn"
-                  aria-pressed={mttMode === mode}
-                  mix={on('click', () => onMttModeClick(mode))}
-                >
-                  {mode === 'Auto' ? copy.automatic : mode === 'ChipEV' ? 'Chip EV' : mode}
-                </button>
-              ))}
-            </div>
+            <SegmentedControl label={copy.mttTitle}
+              options={['Auto', 'ICM', 'ChipEV']} value={mttMode}
+              renderLabel={(mode) => mode === 'Auto' ? copy.automatic : mode === 'ChipEV' ? 'Chip EV' : mode}
+              onChange={onMttModeClick} />
           </div>
         </div>
       </div>

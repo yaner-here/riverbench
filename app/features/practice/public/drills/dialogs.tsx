@@ -1,3 +1,4 @@
+import { DialogHeader } from '../../../../ui/public/controls/dialog-header.tsx'
 import { attrs, on, ref } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 import { closeTopLayerDialog, handleDialogBackdropClick } from '../../../../ui/public/dialog-utils.ts'
@@ -88,12 +89,9 @@ export function DrillEditorDialog(handle: Handle<DrillEditorDialogProps>) {
         ]}
       >
         <div class="w-[min(560px,94vw)] p-5 flex flex-col gap-4">
-          <div class="flex items-center justify-between">
+          <DialogHeader class="flex items-center justify-between" closeLabel={text('关闭', 'Close')}>
             <h2 class="text-[18px] font-bold">{title}</h2>
-            <button type="button" class="rw-icon-btn" aria-label={text('关闭', 'Close')} mix={on('click', (e) => closeTopLayerDialog(e.currentTarget.closest('dialog') ?? undefined))}>
-              ✕
-            </button>
-          </div>
+          </DialogHeader>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[12px]">
             <label class="flex flex-col gap-1 sm:col-span-2">
@@ -292,12 +290,9 @@ export function DrillImportDialog(handle: Handle<DrillImportDialogProps>) {
         ]}
       >
         <div class="w-[min(520px,94vw)] p-5 flex flex-col gap-4">
-          <div class="flex items-center justify-between">
+          <DialogHeader class="flex items-center justify-between" closeLabel={text('关闭', 'Close')}>
             <h2 class="text-[17px] font-bold">{text('导入练习预设 JSON', 'Import drill JSON')}</h2>
-            <button type="button" class="rw-icon-btn" aria-label={text('关闭', 'Close')} mix={on('click', (e) => closeTopLayerDialog(e.currentTarget.closest('dialog') ?? undefined))}>
-              ✕
-            </button>
-          </div>
+          </DialogHeader>
           <textarea
             rows={7}
             value={importJsonText}

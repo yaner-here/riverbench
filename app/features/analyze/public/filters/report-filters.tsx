@@ -3,7 +3,7 @@ import { analyzeFilterCopy } from './copy.ts'
 import { analyzeCopy } from '../copy.ts'
 import { on } from 'remix/component'
 import type { Handle, RemixElement } from 'remix/component'
-import { WorkbenchIcon } from '../../../../ui/public/icons.tsx'
+import { AnalyzeFilterPanel } from './filter-panel.tsx'
 import { TAG_COLORS, type AnalyzeFilterState } from './filter-state.ts'
 
 type StatisticsFiltersProps = {
@@ -23,17 +23,8 @@ export function StatisticsFilters(handle: Handle<StatisticsFiltersProps>) {
     const { onClosePopovers, chipBtn, filters, onChangeFilters, toggleItem, footerBar } = handle.props
 
     return (
-      <div
-        role="dialog"
-        aria-label={copy.sections.stats}
-        class="rw-surface absolute left-0 top-[calc(100%+6px)] z-40 flex w-[min(740px,95vw)] flex-col gap-4 rounded-lg border border-white/10 bg-paper-elevation4 p-4 shadow-elevation-9"
-      >
-        <div class="flex items-center justify-between">
-          <strong class="text-[14px] font-semibold">{copy.sections.stats}</strong>
-          <button type="button" class="rw-icon-btn" aria-label={copy.close} mix={on('click', () => onClosePopovers())}>
-            <WorkbenchIcon name="close" />
-          </button>
-        </div>
+      <AnalyzeFilterPanel title={copy.sections.stats} closeLabel={copy.close} onClose={onClosePopovers}
+        class="w-[min(740px,95vw)] gap-4">
 
         <div class="grid gap-4 md:grid-cols-2">
           <div class="flex flex-col gap-1.5">
@@ -154,7 +145,7 @@ export function StatisticsFilters(handle: Handle<StatisticsFiltersProps>) {
             potMax: '',
           })),
         )}
-      </div>
+      </AnalyzeFilterPanel>
     )
   }
 }
@@ -174,17 +165,8 @@ export function GameTypeFilters(handle: Handle<GameTypeFiltersProps>) {
     const { onClosePopovers, chipBtn, filters, onChangeFilters, toggleItem, footerBar } = handle.props
 
     return (
-      <div
-        role="dialog"
-        aria-label={copy.sections.gameType}
-        class="rw-surface absolute left-0 top-[calc(100%+6px)] z-40 flex w-[min(560px,95vw)] flex-col gap-4 rounded-lg border border-white/10 bg-paper-elevation4 p-4 shadow-elevation-9"
-      >
-        <div class="flex items-center justify-between">
-          <strong class="text-[14px] font-semibold">{copy.sections.gameType}</strong>
-          <button type="button" class="rw-icon-btn" aria-label={copy.close} mix={on('click', () => onClosePopovers())}>
-            <WorkbenchIcon name="close" />
-          </button>
-        </div>
+      <AnalyzeFilterPanel title={copy.sections.gameType} closeLabel={copy.close} onClose={onClosePopovers}
+        class="w-[min(560px,95vw)] gap-4">
 
         <div class="flex flex-col gap-1.5">
           <span class="text-[12px] text-text-secondary">{copy.site}</span>
@@ -256,7 +238,7 @@ export function GameTypeFilters(handle: Handle<GameTypeFiltersProps>) {
         {footerBar(() =>
           onChangeFilters((prev) => ({ ...prev, sites: [], playersCounts: [], formats: [] })),
         )}
-      </div>
+      </AnalyzeFilterPanel>
     )
   }
 }
@@ -275,17 +257,8 @@ export function OtherFilters(handle: Handle<OtherFiltersProps>) {
     const { onClosePopovers, filters, onChangeFilters, toggleItem, footerBar } = handle.props
 
     return (
-      <div
-        role="dialog"
-        aria-label={copy.otherFilters}
-        class="rw-surface absolute left-0 top-[calc(100%+6px)] z-40 flex w-[min(560px,95vw)] flex-col gap-4 rounded-lg border border-white/10 bg-paper-elevation4 p-4 shadow-elevation-9"
-      >
-        <div class="flex items-center justify-between">
-          <strong class="text-[14px] font-semibold">{copy.otherFilters}</strong>
-          <button type="button" class="rw-icon-btn" aria-label={copy.close} mix={on('click', () => onClosePopovers())}>
-            <WorkbenchIcon name="close" />
-          </button>
-        </div>
+      <AnalyzeFilterPanel title={copy.otherFilters} closeLabel={copy.close} onClose={onClosePopovers}
+        class="w-[min(560px,95vw)] gap-4">
 
         <div class="grid gap-3 sm:grid-cols-2">
           <label class="flex flex-col gap-1 text-[12px] text-text-secondary">
@@ -350,7 +323,7 @@ export function OtherFilters(handle: Handle<OtherFiltersProps>) {
         {footerBar(() =>
           onChangeFilters((prev) => ({ ...prev, nickname: '', tagColors: [], search: '' })),
         )}
-      </div>
+      </AnalyzeFilterPanel>
     )
   }
 }

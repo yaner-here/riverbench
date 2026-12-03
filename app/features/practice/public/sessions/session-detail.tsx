@@ -1,7 +1,6 @@
 import { on } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 
-import type { GradeKind } from '../../../../ui/public/icons.tsx'
 import {
   apiGetPracticeHand,
   apiGetPracticeSession,
@@ -15,14 +14,6 @@ import type { PracticeHandItem, PracticeSessionItem, PracticeSub } from '../type
 import { PracticeSessionSummary, PracticeSessionFilters } from './summary.tsx'
 import { PracticeSessionHandsTable } from './hands-table.tsx'
 import { practiceCopy } from '../copy.ts'
-
-const GRADE_TEXT_CLASSES: Record<GradeKind, string> = {
-  best: 'text-[var(--app-clr-best_move)]',
-  correct: 'text-[var(--app-clr-correct_move)]',
-  inaccuracy: 'text-[var(--app-clr-inaccuracy)]',
-  mistake: 'text-[var(--app-clr-mistake)]',
-  blunder: 'text-[var(--app-clr-blunder)]',
-}
 
 export function matchesSessionHandSearch(h: PracticeHandItem, query: string): boolean {
   const q = query.trim().toLowerCase().replace(/\s+/g, '')
@@ -473,7 +464,6 @@ export function PracticeSessionDetailView(handle: Handle<{
               hasMoves={hasMoves}
               pct={pct}
               counts={counts}
-              GRADE_TEXT_CLASSES={GRADE_TEXT_CLASSES}
             />
 
             {/* In-Session Filter Controls */}
@@ -496,7 +486,6 @@ export function PracticeSessionDetailView(handle: Handle<{
             <PracticeSessionHandsTable
               filteredHands={filteredHands}
               hands={hands}
-              GRADE_TEXT_CLASSES={GRADE_TEXT_CLASSES}
               openHandModal={openHandModal}
               toggleHandStar={toggleHandStar}
             />

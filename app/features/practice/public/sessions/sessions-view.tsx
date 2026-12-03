@@ -1,3 +1,5 @@
+import { PracticeRecordsNav } from '../records-nav.tsx'
+import { GradeDistributionBar, gradeOrder } from '../../../../ui/public/poker/grade-distribution.tsx'
 import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
 
@@ -115,37 +117,7 @@ export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: Practic
           </div>
 
           <div class="flex items-center gap-2 flex-wrap">
-            <div class="rw-toggle-group" role="tablist" aria-label={text('对局集与对局视图切换', 'Toggle between sessions and hands')} data-tst="practice-records-switcher">
-              <a
-                href="/practice/sessions"
-                role="tab"
-                aria-selected="true"
-                data-tst="switch-to-sessions"
-                class="rw-toggle-btn"
-                aria-pressed="true"
-                mix={on('click', (e) => {
-                  e.preventDefault()
-                })}
-              >
-                {text('对局集', 'Sessions')}
-              </a>
-              <a
-                href="/practice/hands"
-                role="tab"
-                aria-selected="false"
-                data-tst="switch-to-hands"
-                class="rw-toggle-btn"
-                aria-pressed="false"
-                mix={on('click', (e) => {
-                  if (handle.props.onNavigate) {
-                    e.preventDefault()
-                    handle.props.onNavigate('hands')
-                  }
-                })}
-              >
-                {text('全部对局', 'All hands')}
-              </a>
-            </div>
+            <PracticeRecordsNav active="sessions" onNavigate={handle.props.onNavigate} />
 
             <a
               href="/practice/trainer"
@@ -330,15 +302,11 @@ export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: Practic
                         <tr key={`${s.id}-detail`}>
                           <td colSpan={10} class="bg-paper-elevation2 p-4">
                             <div class="flex flex-col gap-3">
-                              <div class="rw-grade-bar h-2.5 rounded-full overflow-hidden flex gap-0.5 bg-paper-elevation4">
-                                <span style={{ width: `${(counts.best / totalMoves) * 100}%`, background: 'var(--app-clr-best_move)' }} />
-                                <span style={{ width: `${(counts.correct / totalMoves) * 100}%`, background: 'var(--app-clr-correct_move)' }} />
-                                <span style={{ width: `${(counts.inaccuracy / totalMoves) * 100}%`, background: 'var(--app-clr-inaccuracy)' }} />
-                                <span style={{ width: `${(counts.mistake / totalMoves) * 100}%`, background: 'var(--app-clr-mistake)' }} />
-                                <span style={{ width: `${(counts.blunder / totalMoves) * 100}%`, background: 'var(--app-clr-blunder)' }} />
-                              </div>
+                              <GradeDistributionBar label={text('5 级评分进度条', 'Decision grade distribution')}
+                                class="h-2.5 rounded-full overflow-hidden flex gap-0.5 bg-paper-elevation4"
+                                percent={(grade) => (counts[grade] / totalMoves) * 100} />
                               <div class="flex flex-wrap gap-4 text-[12px]">
-                                {(['best', 'correct', 'inaccuracy', 'mistake', 'blunder'] as const).map((g) => (
+                                {gradeOrder.map((g) => (
                                   <span key={g} class="inline-flex items-center gap-1.5">
                                     <GradeBadgeIcon grade={g} />
                                     <span>{copy.grade(g)}</span>

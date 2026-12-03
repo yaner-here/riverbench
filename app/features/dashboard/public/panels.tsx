@@ -1,3 +1,5 @@
+import { GradeDistributionBar } from '../../../ui/public/poker/grade-distribution.tsx'
+import { MetricCard } from '../../../ui/public/display/metric-card.tsx'
 import type { AnalyzeTelemetry, FeedArticle, PracticeTelemetry, ShortcutTile } from './page.tsx'
 import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
@@ -63,7 +65,7 @@ type DashboardProgressProps = {
   copy: ReturnType<typeof dashboardCopy>
   practiceStats: PracticeTelemetry
   pTotalMoves: number
-  pPct: (v: number) => string
+  pPct: (v: number) => number
   analyzeStats: AnalyzeTelemetry
   aTotalBars: number
 }
@@ -87,38 +89,21 @@ export function DashboardProgress(handle: Handle<DashboardProgressProps>) {
             <span class="text-[12px] text-text-secondary">{tr('dash.viewAll')}</span>
           </div>
           <div class="rw-kpi-row tabular-nums">
-            <div class="rw-kpi-box">
-              <div class="rw-kpi-label">{tr('dash.hands')}</div>
-              <div class="rw-kpi-value" data-tst="dash-practice-hands">
-                {practiceStats.handsCount}
-              </div>
-            </div>
-            <div class="rw-kpi-box">
-              <div class="rw-kpi-label">{tr('dash.actions')}</div>
-              <div class="rw-kpi-value">{practiceStats.movesCount}</div>
-            </div>
-            <div class="rw-kpi-box">
-              <div class="rw-kpi-label">{tr('dash.mistakes')}</div>
-              <div class="rw-kpi-value">{practiceStats.mistakesCount}</div>
-            </div>
-            <div class="rw-kpi-box">
-              <div class="rw-kpi-label">{tr('dash.gtoScore')}</div>
-              <div class="rw-kpi-value text-primary-main">{practiceStats.gtoScoreAvg}%</div>
-            </div>
+            <MetricCard label={tr('dash.hands')} valueTestId="dash-practice-hands">
+              {practiceStats.handsCount}
+            </MetricCard>
+            <MetricCard label={tr('dash.actions')}>
+              {practiceStats.movesCount}
+            </MetricCard>
+            <MetricCard label={tr('dash.mistakes')}>
+              {practiceStats.mistakesCount}
+            </MetricCard>
+            <MetricCard label={tr('dash.gtoScore')} valueClass="text-primary-main">
+              {practiceStats.gtoScoreAvg}%
+            </MetricCard>
           </div>
-          <div class="rw-grade-bar" aria-label={copy.practiceGrades}>
-            {pTotalMoves > 0 ? (
-              <>
-                <span style={{ width: pPct(practiceStats.gradingCounts.best), background: 'var(--app-clr-best_move)' }} />
-                <span style={{ width: pPct(practiceStats.gradingCounts.correct), background: 'var(--app-clr-correct_move)' }} />
-                <span style={{ width: pPct(practiceStats.gradingCounts.inaccuracy), background: 'var(--app-clr-inaccuracy)' }} />
-                <span style={{ width: pPct(practiceStats.gradingCounts.mistake), background: 'var(--app-clr-mistake)' }} />
-                <span style={{ width: pPct(practiceStats.gradingCounts.blunder), background: 'var(--app-clr-blunder)' }} />
-              </>
-            ) : (
-              <span class="w-full bg-white/[0.06]" />
-            )}
-          </div>
+          <GradeDistributionBar label={copy.practiceGrades}
+            percent={(grade) => pPct(practiceStats.gradingCounts[grade])} empty={pTotalMoves === 0} />
           <div class="flex flex-wrap justify-between gap-2 text-[11px] text-text-secondary tabular-nums">
             <span class="inline-flex items-center gap-1">
               <GradeBadgeIcon grade="best" /> {copy.grades.best} {practiceStats.gradingCounts.best}
@@ -143,36 +128,18 @@ export function DashboardProgress(handle: Handle<DashboardProgressProps>) {
             <span class="text-[12px] text-text-secondary">{tr('dash.viewAll')}</span>
           </div>
           <div class="rw-kpi-row rw-kpi-row-3 tabular-nums">
-            <div class="rw-kpi-box">
-              <div class="rw-kpi-label">{tr('dash.hands')}</div>
-              <div class="rw-kpi-value" data-tst="dash-analyze-hands">
-                {analyzeStats.handsCount}
-              </div>
-            </div>
-            <div class="rw-kpi-box">
-              <div class="rw-kpi-label">{tr('dash.gtoScore')}</div>
-              <div class="rw-kpi-value text-primary-main">{analyzeStats.gtoScorePct}%</div>
-            </div>
-            <div class="rw-kpi-box">
-              <div class="rw-kpi-label">{tr('dash.evLoss')}</div>
-              <div class="rw-kpi-value text-[var(--app-clr-mistake)]">
-                {analyzeStats.evLossBb} bb
-              </div>
-            </div>
+            <MetricCard label={tr('dash.hands')} valueTestId="dash-analyze-hands">
+              {analyzeStats.handsCount}
+            </MetricCard>
+            <MetricCard label={tr('dash.gtoScore')} valueClass="text-primary-main">
+              {analyzeStats.gtoScorePct}%
+            </MetricCard>
+            <MetricCard label={tr('dash.evLoss')} valueClass="text-[var(--app-clr-mistake)]">
+              {analyzeStats.evLossBb} bb
+            </MetricCard>
           </div>
-          <div class="rw-grade-bar" aria-label={copy.analyzeGrades}>
-            {aTotalBars > 0 ? (
-              <>
-                <span style={{ width: `${analyzeStats.gradeBars.best}%`, background: 'var(--app-clr-best_move)' }} />
-                <span style={{ width: `${analyzeStats.gradeBars.correct}%`, background: 'var(--app-clr-correct_move)' }} />
-                <span style={{ width: `${analyzeStats.gradeBars.inaccuracy}%`, background: 'var(--app-clr-inaccuracy)' }} />
-                <span style={{ width: `${analyzeStats.gradeBars.mistake}%`, background: 'var(--app-clr-mistake)' }} />
-                <span style={{ width: `${analyzeStats.gradeBars.blunder}%`, background: 'var(--app-clr-blunder)' }} />
-              </>
-            ) : (
-              <span class="w-full bg-white/[0.06]" />
-            )}
-          </div>
+          <GradeDistributionBar label={copy.analyzeGrades}
+            percent={(grade) => analyzeStats.gradeBars[grade]} empty={aTotalBars === 0} />
           <div class="flex justify-between text-[11px] text-text-secondary tabular-nums">
             <span>{copy.lossPer100Hands} {analyzeStats.avgEvLossPer100HandsBb} bb</span>
             <span>{copy.frequencyDifference} {analyzeStats.freqDiffPct}%</span>

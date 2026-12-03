@@ -1,10 +1,10 @@
+import { DialogHeader } from '../../../../ui/public/controls/dialog-header.tsx'
 import { attrs, on, ref } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 import { closeTopLayerDialog, handleDialogBackdropClick } from '../../../../ui/public/dialog-utils.ts'
 import { BoardCardPicker, boardSlotLabel } from '../../../../ui/public/poker/board-card-picker.tsx'
 import { getUiLocale } from '../../../../ui/public/i18n/locale-scope.tsx'
 import { studyCopy } from '../copy.ts'
-import { WorkbenchIcon } from '../../../../ui/public/icons.tsx'
 import type { SavedSpotItem } from './saved-spot.ts'
 import type { SpotAction } from '../../../../data/public/gto-library-types.ts'
 import { StudyLockSliders } from '../strategy/strategy-matrix.tsx'
@@ -56,17 +56,14 @@ export function StudyBoardPicker(handle: Handle<StudyBoardPickerProps>) {
       >
         {boardOpen ? (
           <div class="w-[min(700px,96vw)] p-5 flex flex-col gap-3.5">
-            <div class="flex items-center justify-between gap-2">
+            <DialogHeader class="flex items-center justify-between gap-2" closeLabel={copy.close}>
               <div class="flex flex-col gap-0.5">
                 <h2 class="font-heading text-[17px] font-bold text-text-primary">{copy.boardPickerTitle}</h2>
                 <p class="text-[12px] text-primary-main font-medium" data-tst="board-picker-active-slot-label">
                   {copy.boardSlot(boardSlot + 1, boardSlotLabel(boardSlot, locale))}
                 </p>
               </div>
-              <button type="button" class="rw-icon-btn" aria-label={copy.close} mix={on('click', (e) => closeTopLayerDialog(e.currentTarget.closest('dialog') ?? undefined))}>
-                <WorkbenchIcon name="close" />
-              </button>
-            </div>
+            </DialogHeader>
             <BoardCardPicker
               cards={boardDraft}
               activeSlot={boardSlot}
@@ -152,14 +149,11 @@ export function StudyNodelockDialog(handle: Handle<StudyNodelockDialogProps>) {
       >
         {nodelockOpen ? (
           <div class="w-[min(460px,94vw)] p-5 flex flex-col gap-3.5">
-            <div class="flex items-center justify-between">
+            <DialogHeader class="flex items-center justify-between" closeLabel={copy.close}>
               <h2 class="font-heading text-[17px] font-bold text-text-primary">
                 {copy.nodelock.lockHand(lockEditHand)}
               </h2>
-              <button type="button" class="rw-icon-btn" aria-label={copy.close} mix={on('click', (e) => closeTopLayerDialog(e.currentTarget.closest('dialog') ?? undefined))}>
-                <WorkbenchIcon name="close" />
-              </button>
-            </div>
+            </DialogHeader>
             <p class="text-[12px] text-text-secondary">
               {copy.nodelock.lockDescription(lockEditHand)}
             </p>
@@ -223,12 +217,9 @@ export function StudySavedSpotsDialog(handle: Handle<StudySavedSpotsDialogProps>
       >
         {savedOpen ? (
         <div class="w-[min(540px,94vw)] p-5 flex flex-col gap-3">
-          <div class="flex items-center justify-between">
+          <DialogHeader class="flex items-center justify-between" closeLabel={copy.close}>
             <h2 class="font-heading text-[17px] font-bold text-text-primary">{copy.savedSpotsTitle}</h2>
-            <button type="button" class="rw-icon-btn" aria-label={copy.close} mix={on('click', (e) => closeTopLayerDialog(e.currentTarget.closest('dialog') ?? undefined))}>
-              <WorkbenchIcon name="close" />
-            </button>
-          </div>
+          </DialogHeader>
           <div class="flex gap-2">
             <input
               type="text"
@@ -312,14 +303,11 @@ export function StudyRangeExportDialog(handle: Handle<StudyRangeExportDialogProp
       >
         {exportOpen ? (
         <div class="w-[min(520px,94vw)] p-5 flex flex-col gap-3">
-          <div class="flex items-center justify-between">
+          <DialogHeader class="flex items-center justify-between" closeLabel={copy.close}>
             <h2 class="font-heading text-[17px] font-bold text-text-primary">
               {exportTitle}
             </h2>
-            <button type="button" class="rw-icon-btn" aria-label={copy.close} mix={on('click', (e) => closeTopLayerDialog(e.currentTarget.closest('dialog') ?? undefined))}>
-              <WorkbenchIcon name="close" />
-            </button>
-          </div>
+          </DialogHeader>
           <textarea
             readOnly
             rows={6}

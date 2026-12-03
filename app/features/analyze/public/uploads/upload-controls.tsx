@@ -1,3 +1,4 @@
+import { DialogHeader } from '../../../../ui/public/controls/dialog-header.tsx'
 import { getUiLocale } from '../../../../ui/public/i18n/locale-scope.tsx'
 import { analyzeCopy } from '../copy.ts'
 import { attrs, on, ref } from 'remix/component'
@@ -257,17 +258,9 @@ export function UploadPasteDialog(handle: Handle<UploadPasteDialogProps>) {
         ]}
       >
         <div class="flex w-[min(640px,94vw)] flex-col gap-3.5 p-5">
-          <div class="flex items-center justify-between">
+          <DialogHeader class="flex items-center justify-between" closeLabel={copy.closePaste}>
             <h2 class="font-heading text-[17px] font-bold">{copy.paste}</h2>
-            <button
-              type="button"
-              class="rw-icon-btn"
-              aria-label={copy.closePaste}
-              mix={on('click', (e) => closeTopLayerDialog(e.currentTarget.closest('dialog') ?? undefined))}
-            >
-              <WorkbenchIcon name="close" />
-            </button>
-          </div>
+          </DialogHeader>
           <div class="grid gap-3 sm:grid-cols-2">
             <label class="flex flex-col gap-1 text-[12px] text-text-secondary">
               <span>{copy.batchFilename}</span>

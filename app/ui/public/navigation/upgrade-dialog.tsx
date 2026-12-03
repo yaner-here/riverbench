@@ -1,3 +1,4 @@
+import { DialogHeader } from '../controls/dialog-header.tsx'
 import type { AuthMeSummary } from '../account/session.ts'
 import type { WorkbenchPage } from './routes.ts'
 import { attrs, on, ref } from 'remix/component'
@@ -51,7 +52,7 @@ export function NavigationUpgradeDialog(handle: Handle<NavigationUpgradeDialogPr
       >
         <div class="rw-wip-host flex w-[min(720px,92vw)] flex-col gap-4 p-6">
           <WipOverlay label={tr('nav.inDevelopment')} />
-          <div class="rw-wip-above flex items-start justify-between gap-4">
+          <DialogHeader class="rw-wip-above flex items-start justify-between gap-4" closeLabel={tr('ui.close')} iconClass="h-5 w-5">
             <div>
               <h2 class="font-heading text-[20px] font-semibold text-text-primary">{tr('upgrade.title')}</h2>
               <p class="mt-1 text-[13px] text-text-secondary">
@@ -59,15 +60,7 @@ export function NavigationUpgradeDialog(handle: Handle<NavigationUpgradeDialogPr
                 <strong class="text-primary-main"> {tierLabel}</strong> · {tr('upgrade.monthlyLimit').replace('{limit}', String(currentUser.monthlyHandLimit))}
               </p>
             </div>
-            <button
-              type="button"
-              class="rw-icon-btn"
-              aria-label={tr('ui.close')}
-              mix={on('click', (e) => closeTopLayerDialog(e.currentTarget.closest('dialog') ?? undefined))}
-            >
-              <WorkbenchIcon name="close" class="h-5 w-5" />
-            </button>
-          </div>
+          </DialogHeader>
 
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
             {[

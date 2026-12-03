@@ -1,9 +1,9 @@
+import { GradeDistributionBar, GradeDistributionLegend } from '../../../ui/public/poker/grade-distribution.tsx'
+import { MetricCard } from '../../../ui/public/display/metric-card.tsx'
 import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
 
-import { GradeBadgeIcon } from '../../../ui/public/icons.tsx'
 import { apiGetPracticeTotals } from './api.ts'
-import { GRADE_META } from './hands/grades.ts'
 import { POT_TYPE_CARDS } from './trainer/settings/options.ts'
 import type { PracticeStatsOverview, PracticeSub } from './types.ts'
 import { practiceCopy } from './copy.ts'
@@ -137,33 +137,19 @@ export function PracticeStatsView(handle: Handle<{ onNavigate?: (sub: PracticeSu
 
         {/* KPI Cards Row */}
         <div class="grid grid-cols-2 md:grid-cols-4 gap-3 tabular-nums">
-          <div class="rw-kpi-box rounded-lg bg-paper-elevation1 border border-white/10 p-4">
-            <div class="text-[11px] text-text-secondary">{text('手牌数', 'Hands')}</div>
-            <div class="font-heading text-[24px] font-bold text-text-primary mt-1">
-              {loading && !totals ? '…' : (totals?.handsCount ?? 0)}
-            </div>
-          </div>
-          <div class="rw-kpi-box rounded-lg bg-paper-elevation1 border border-white/10 p-4">
-            <div class="text-[11px] text-text-secondary">{text('GTO 分数', 'GTO score')}</div>
-            <div class="font-heading text-[24px] font-bold text-primary-main mt-1">
-              {totals ? `${totals.gtoScoreAvg}%` : '0%'}
-            </div>
-          </div>
-          <div class="rw-kpi-box rounded-lg bg-paper-elevation1 border border-white/10 p-4">
-            <div class="text-[11px] text-text-secondary">{text('总体 EV 损失', 'Total EV loss')}</div>
-            <div class="font-heading text-[24px] font-bold text-error-main mt-1">
-              {totals ? `${totals.evLossTotal} bb` : '0 bb'}
-            </div>
-            <div class="text-[11px] text-text-secondary mt-0.5">
-              {text(`平均 ${totals?.evLossAvg ?? 0} BB/手 · 每次错误 ${totals?.evLossPerMistake ?? 0} BB`, `Average ${totals?.evLossAvg ?? 0} BB per hand · ${totals?.evLossPerMistake ?? 0} BB per mistake`)}
-            </div>
-          </div>
-          <div class="rw-kpi-box rounded-lg bg-paper-elevation1 border border-white/10 p-4">
-            <div class="text-[11px] text-text-secondary">{text('错误 / 频率差异', 'Mistakes / frequency difference')}</div>
-            <div class="font-heading text-[24px] font-bold text-text-primary mt-1">
-              {totals?.mistakesCount ?? 0} <span class="text-[13px] font-normal text-text-secondary">/ {totals?.freqDiffAvg ?? 0}%</span>
-            </div>
-          </div>
+          <MetricCard label={text('手牌数', 'Hands')} variant="prominent" valueClass="text-text-primary">
+            {loading && !totals ? '…' : (totals?.handsCount ?? 0)}
+          </MetricCard>
+          <MetricCard label={text('GTO 分数', 'GTO score')} variant="prominent" valueClass="text-primary-main">
+            {totals ? `${totals.gtoScoreAvg}%` : '0%'}
+          </MetricCard>
+          <MetricCard label={text('总体 EV 损失', 'Total EV loss')} variant="prominent" valueClass="text-error-main"
+            description={<div class="text-[11px] text-text-secondary mt-0.5"> {text(`平均 ${totals?.evLossAvg ?? 0} BB/手 · 每次错误 ${totals?.evLossPerMistake ?? 0} BB`, `Average ${totals?.evLossAvg ?? 0} BB per hand · ${totals?.evLossPerMistake ?? 0} BB per mistake`)} </div>}>
+            {totals ? `${totals.evLossTotal} bb` : '0 bb'}
+          </MetricCard>
+          <MetricCard label={text('错误 / 频率差异', 'Mistakes / frequency difference')} variant="prominent" valueClass="text-text-primary">
+            {totals?.mistakesCount ?? 0} <span class="text-[13px] font-normal text-text-secondary">/ {totals?.freqDiffAvg ?? 0}%</span>
+          </MetricCard>
         </div>
 
         {/* 5-Level Grading Distribution Bar */}
@@ -172,32 +158,11 @@ export function PracticeStatsView(handle: Handle<{ onNavigate?: (sub: PracticeSu
             <h2 class="text-[15px] font-semibold text-text-primary">{text('5 级动作评分分布', 'Decision grades')}</h2>
             <span class="text-[12px] text-text-secondary tabular-nums">{text(`共 ${totals?.movesCount ?? 0} 个决策`, `${totals?.movesCount ?? 0} decisions`)}</span>
           </div>
-          <div class="rw-grade-bar h-3 rounded-full overflow-hidden flex gap-0.5 bg-paper-elevation4">
-            {(totals?.movesCount ?? 0) > 0 ? (
-              <>
-                <span style={{ width: `${pct(counts.best)}%`, background: 'var(--app-clr-best_move)' }} />
-                <span style={{ width: `${pct(counts.correct)}%`, background: 'var(--app-clr-correct_move)' }} />
-                <span style={{ width: `${pct(counts.inaccuracy)}%`, background: 'var(--app-clr-inaccuracy)' }} />
-                <span style={{ width: `${pct(counts.mistake)}%`, background: 'var(--app-clr-mistake)' }} />
-                <span style={{ width: `${pct(counts.blunder)}%`, background: 'var(--app-clr-blunder)' }} />
-              </>
-            ) : (
-              <span style={{ width: '100%', background: 'rgba(255,255,255,0.06)' }} />
-            )}
-          </div>
-          <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 tabular-nums">
-            {(['best', 'correct', 'inaccuracy', 'mistake', 'blunder'] as const).map((g) => (
-              <div key={g} class="rw-surface-2 rounded-lg p-2.5 flex items-center justify-between gap-2 text-[12px]">
-                <span class="inline-flex items-center gap-1.5">
-                  <GradeBadgeIcon grade={g} />
-                  <span>{copy.grade(g)}</span>
-                </span>
-                <strong style={{ color: GRADE_META[g].textHex }}>
-                  {counts[g]} ({(totals?.movesCount ?? 0) > 0 ? pct(counts[g]) : '0.0'}%)
-                </strong>
-              </div>
-            ))}
-          </div>
+          <GradeDistributionBar label={text('5 级评分进度条', 'Decision grade distribution')}
+            class="h-3 rounded-full overflow-hidden flex gap-0.5 bg-paper-elevation4"
+            percent={(grade) => pct(counts[grade])} empty={!totals?.movesCount} />
+          <GradeDistributionLegend label={copy.grade}
+            renderValue={(grade) => `${counts[grade] ?? 0} (${totals?.movesCount ? pct(counts[grade] ?? 0) : '0.0'}%)`} />
         </div>
 
         {/* SVG Score Progression Chart */}

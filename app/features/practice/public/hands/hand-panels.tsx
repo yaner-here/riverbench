@@ -1,9 +1,8 @@
+import { HandGradeCell, HandStarButton } from './hand-cells.tsx'
 import { on } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
-import { GradeBadgeIcon } from '../../../../ui/public/icons.tsx'
 import { formatShortId } from './hand-detail.tsx'
 import { PracticeHandStrategyCells } from './strategy-cells.tsx'
-import { GRADE_META } from './grades.ts'
 import { recordedStudyHref } from '../trainer/links.ts'
 import { SEAT_POSITIONS } from '../trainer/settings/options.ts'
 import type { PracticeHandItem, PracticeSessionItem } from '../types.ts'
@@ -216,7 +215,6 @@ export function PracticeHandsTable(handle: Handle<PracticeHandsTableProps>) {
               </tr>
             ) : (
               hands.map((h, idx) => {
-                const gMeta = h.grade ? GRADE_META[h.grade] : undefined
                 const studyHref = recordedStudyHref(h.spotUrl)
                 const parentSession = sessionsById[h.sessionId]
                 const sessionHref = `/practice/sessions/${encodeURIComponent(h.sessionId)}?handId=${encodeURIComponent(h.id)}`
@@ -230,19 +228,7 @@ export function PracticeHandsTable(handle: Handle<PracticeHandsTableProps>) {
                     mix={on('click', () => openHandModal(h))}
                   >
                     <td>
-                      <button
-                        type="button"
-                        aria-label={h.starred ? text('取消收藏', 'Unstar hand') : text('收藏对局', 'Star hand')}
-                        aria-pressed={h.starred}
-                        class="text-[15px]"
-                        style={{ color: h.starred ? 'var(--clr-yellow)' : 'var(--palette-text-secondary)' }}
-                        mix={on('click', (e) => {
-                          e.stopPropagation()
-                          void toggleStar(h)
-                        })}
-                      >
-                        {h.starred ? '★' : '☆'}
-                      </button>
+                      <HandStarButton starred={h.starred} onToggle={() => void toggleStar(h)} />
                     </td>
                     <td class="text-text-secondary">{new Date(h.createdAt).toLocaleString(copy.dateLocale)}</td>
                     <td data-tst="practice-hand-id">
@@ -263,15 +249,7 @@ export function PracticeHandsTable(handle: Handle<PracticeHandsTableProps>) {
                         <span class="text-text-secondary">—</span>
                       )}
                     </td>
-                    <td>
-                      <div class="flex flex-col gap-1">
-                        <span class="text-text-secondary">{copy.handStatus(h.status)}</span>
-                        {h.grade ? <span class="inline-flex items-center gap-1.5">
-                          <GradeBadgeIcon grade={h.grade} />
-                          <span style={{ color: gMeta?.textHex }}>{copy.grade(h.grade)}</span>
-                        </span> : null}
-                      </div>
-                    </td>
+                    <HandGradeCell status={h.status} grade={h.grade} />
                     <td>{copy.format(h.format)}</td>
                     <td>{copy.pot(h.potType)}</td>
                     <td class="font-semibold">{h.heroPos}</td>

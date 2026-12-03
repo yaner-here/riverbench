@@ -1,3 +1,5 @@
+import { GradeDistributionBar } from '../../../../ui/public/poker/grade-distribution.tsx'
+import { MetricCard } from '../../../../ui/public/display/metric-card.tsx'
 import { getUiLocale } from '../../../../ui/public/i18n/locale-scope.tsx'
 import { analyzeCopy } from '../copy.ts'
 import type { StatsBreakdownTab } from './stats-view.tsx'
@@ -20,31 +22,22 @@ export function StatsSummary(handle: Handle<StatsSummaryProps>) {
 
     return (
       <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-5 tabular-nums">
-        <div data-tst="statistics-gto-score" class="rw-kpi-box">
-          <div class="rw-kpi-label">{copy.gtoScore}</div>
-          <div class="rw-kpi-value text-primary-main">{formatStat(stats.gtoScorePct, 1, '%')}</div>
-        </div>
-        <div data-tst="statistics-hands-count" class="rw-kpi-box">
-          <div class="rw-kpi-label">{copy.handsActions}</div>
-          <div class="rw-kpi-value">
-            {stats.handsCount} / {stats.movesCount}
-          </div>
-        </div>
-        <div class="rw-kpi-box">
-          <div class="rw-kpi-label">{copy.averageLossPer100}</div>
-          <div class="rw-kpi-value text-[var(--app-clr-mistake)]">
-            {formatStat(stats.avgEvLossPer100HandsBb, 2, ' bb')}
-          </div>
-          <div class="text-[11px] text-text-secondary">{copy.shareOfPot} {formatStat(stats.avgEvLossPotPct, 2, '%')}</div>
-        </div>
-        <div data-tst="statistics-ev-loss-per-100-mistakes" class="rw-kpi-box">
-          <div class="rw-kpi-label">{copy.lossPer100Mistakes}</div>
-          <div class="rw-kpi-value">{formatStat(stats.evLossPer100MistakesBb, 2, ' bb')}</div>
-        </div>
-        <div data-tst="statistics-frequency-diff" class="rw-kpi-box">
-          <div class="rw-kpi-label">{copy.frequencyDiff}</div>
-          <div class="rw-kpi-value">{formatStat(stats.freqDiffPct, 1, '%')}</div>
-        </div>
+        <MetricCard label={copy.gtoScore} valueClass="text-primary-main" testId="statistics-gto-score">
+          {formatStat(stats.gtoScorePct, 1, '%')}
+        </MetricCard>
+        <MetricCard label={copy.handsActions} testId="statistics-hands-count">
+          {stats.handsCount} / {stats.movesCount}
+        </MetricCard>
+        <MetricCard label={copy.averageLossPer100} valueClass="text-[var(--app-clr-mistake)]"
+          description={<div class="text-[11px] text-text-secondary">{copy.shareOfPot} {formatStat(stats.avgEvLossPotPct, 2, '%')}</div>}>
+          {formatStat(stats.avgEvLossPer100HandsBb, 2, ' bb')}
+        </MetricCard>
+        <MetricCard label={copy.lossPer100Mistakes} testId="statistics-ev-loss-per-100-mistakes">
+          {formatStat(stats.evLossPer100MistakesBb, 2, ' bb')}
+        </MetricCard>
+        <MetricCard label={copy.frequencyDiff} testId="statistics-frequency-diff">
+          {formatStat(stats.freqDiffPct, 1, '%')}
+        </MetricCard>
       </div>
     )
   }
@@ -118,13 +111,8 @@ export function StatsBreakdown(handle: Handle<StatsBreakdownProps>) {
                     <td>{formatStat(row.avgEvLossBb, 2, ' bb')}</td>
                     <td class="font-semibold text-primary-main">{formatStat(row.gtoScorePct, 1, '%')}</td>
                     <td>
-                      {row.gtoScorePct === null ? '—' : <div class="rw-grade-bar" aria-label={`${copy.breakdown[row.label] ?? row.label} · ${copy.gradeDistribution}`}>
-                        <span style={{ width: `${row.bestPct}%`, background: 'var(--app-clr-best_move)' }} />
-                        <span style={{ width: `${row.correctPct}%`, background: 'var(--app-clr-correct_move)' }} />
-                        <span style={{ width: `${row.inaccuracyPct}%`, background: 'var(--app-clr-inaccuracy)' }} />
-                        <span style={{ width: `${row.mistakePct}%`, background: 'var(--app-clr-mistake)' }} />
-                        <span style={{ width: `${row.blunderPct}%`, background: 'var(--app-clr-blunder)' }} />
-                      </div>}
+                      {row.gtoScorePct === null ? '—' : <GradeDistributionBar label={`${copy.breakdown[row.label] ?? row.label} · ${copy.gradeDistribution}`}
+                        percent={(grade) => row[`${grade}Pct`]} />}
                     </td>
                     <td class="text-[var(--app-clr-best_move)]">{formatStat(row.bestPct, 1, '%')}</td>
                     <td class="text-[var(--app-clr-correct_move)]">{formatStat(row.correctPct, 1, '%')}</td>

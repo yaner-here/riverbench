@@ -455,7 +455,7 @@ export const DashboardView = clientEntry(
         practiceStats.gradingCounts.inaccuracy +
         practiceStats.gradingCounts.mistake +
         practiceStats.gradingCounts.blunder
-      const pPct = (v: number) => `${pTotalMoves > 0 ? Math.max(0, Math.round((v / pTotalMoves) * 100)) : 0}%`
+      const pPct = (v: number) => pTotalMoves > 0 ? Math.max(0, Math.round((v / pTotalMoves) * 100)) : 0
       const aTotalBars =
         analyzeStats.gradeBars.best +
         analyzeStats.gradeBars.correct +

@@ -1,9 +1,9 @@
+import { DialogHeader } from '../../../ui/public/controls/dialog-header.tsx'
 import type { ShortcutTile } from './page.tsx'
 import { attrs, on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 import { closeTopLayerDialog, handleDialogBackdropClick } from '../../../ui/public/dialog-utils.ts'
 import { type TranslationKey } from '../../../ui/public/i18n/i18n.ts'
-import { WorkbenchIcon } from '../../../ui/public/icons.tsx'
 import type { dashboardCopy } from './copy.ts'
 
 type DashboardShortcutDialogProps = {
@@ -59,22 +59,14 @@ export function DashboardShortcutDialog(handle: Handle<DashboardShortcutDialogPr
         ]}
       >
         <div class="flex w-[min(660px,94vw)] flex-col gap-4 p-5">
-          <div class="flex items-start justify-between gap-4">
+          <DialogHeader class="flex items-start justify-between gap-4" closeLabel={tr('ui.close')} iconClass="h-5 w-5">
             <div>
               <h2 class="font-heading text-[18px] font-semibold text-text-primary">{tr('dash.editModalTitle')}</h2>
               <p class="mt-0.5 text-[12px] text-text-secondary">
                 {copy.editDescription}
               </p>
             </div>
-            <button
-              type="button"
-              class="rw-icon-btn"
-              aria-label={tr('ui.close')}
-              mix={on('click', (e) => closeTopLayerDialog(e.currentTarget.closest('dialog') ?? undefined))}
-            >
-              <WorkbenchIcon name="close" class="h-5 w-5" />
-            </button>
-          </div>
+          </DialogHeader>
 
           {/* Selected Tiles (Draggable & Reorderable) */}
           <div class="flex flex-col gap-2">

@@ -1,10 +1,11 @@
+import { HandMatrix } from '../../../../ui/public/poker/hand-matrix.tsx'
 import { getUiLocale } from '../../../../ui/public/i18n/locale-scope.tsx'
 import { analyzeFilterCopy } from './copy.ts'
 import { analyzeCopy } from '../copy.ts'
 import { on } from 'remix/component'
 import type { Handle, RemixElement } from 'remix/component'
 import { grid } from '../../../../data/public/poker.js'
-import { WorkbenchIcon } from '../../../../ui/public/icons.tsx'
+import { AnalyzeFilterPanel } from './filter-panel.tsx'
 import { HERO_PREFLOP_OPTIONS, type AnalyzeFilterState } from './filter-state.ts'
 
 type StreetActionFiltersProps = {
@@ -24,17 +25,8 @@ export function StreetActionFilters(handle: Handle<StreetActionFiltersProps>) {
     const { onClosePopovers, chipBtn, filters, onChangeFilters, toggleItem, footerBar } = handle.props
 
     return (
-      <div
-        role="dialog"
-        aria-label={copy.sections.streets}
-        class="rw-surface absolute left-0 top-[calc(100%+6px)] z-40 flex w-[min(700px,95vw)] flex-col gap-4 rounded-lg border border-white/10 bg-paper-elevation4 p-4 shadow-elevation-9"
-      >
-        <div class="flex items-center justify-between">
-          <strong class="text-[14px] font-semibold">{copy.sections.streets}</strong>
-          <button type="button" class="rw-icon-btn" aria-label={copy.close} mix={on('click', () => onClosePopovers())}>
-            <WorkbenchIcon name="close" />
-          </button>
-        </div>
+      <AnalyzeFilterPanel title={copy.sections.streets} closeLabel={copy.close} onClose={onClosePopovers}
+        class="w-[min(700px,95vw)] gap-4">
 
         <div class="grid gap-4 md:grid-cols-2">
           <div class="flex flex-col gap-1.5">
@@ -167,7 +159,7 @@ export function StreetActionFilters(handle: Handle<StreetActionFiltersProps>) {
             heroPreflopActions: [],
           })),
         )}
-      </div>
+      </AnalyzeFilterPanel>
     )
   }
 }
@@ -189,17 +181,8 @@ export function HandDetailFilters(handle: Handle<HandDetailFiltersProps>) {
     const { onClosePopovers, filters, onChangeFilters, chipBtn, toggleItem, footerBar } = handle.props
 
     return (
-      <div
-        role="dialog"
-        aria-label={copy.sections.details}
-        class="rw-surface absolute left-0 top-[calc(100%+6px)] z-40 flex w-[min(760px,95vw)] flex-col gap-4 rounded-lg border border-white/10 bg-paper-elevation4 p-4 shadow-elevation-9"
-      >
-        <div class="flex items-center justify-between">
-          <strong class="text-[14px] font-semibold">{copy.sections.details}</strong>
-          <button type="button" class="rw-icon-btn" aria-label={copy.close} mix={on('click', () => onClosePopovers())}>
-            <WorkbenchIcon name="close" />
-          </button>
-        </div>
+      <AnalyzeFilterPanel title={copy.sections.details} closeLabel={copy.close} onClose={onClosePopovers}
+        class="w-[min(760px,95vw)] gap-4">
 
         <div class="grid gap-4 md:grid-cols-2">
           <div class="flex flex-col gap-2">
@@ -346,7 +329,7 @@ export function HandDetailFilters(handle: Handle<HandDetailFiltersProps>) {
             aggression: [],
           })),
         )}
-      </div>
+      </AnalyzeFilterPanel>
     )
   }
 }
@@ -365,17 +348,8 @@ export function HoleCardFilters(handle: Handle<HoleCardFiltersProps>) {
     const { filters, onClosePopovers, onChangeFilters, toggleItem, footerBar } = handle.props
 
     return (
-      <div
-        role="dialog"
-        aria-label={copy.sections.holeCards}
-        class="rw-surface absolute left-0 top-[calc(100%+6px)] z-40 flex w-[min(560px,95vw)] flex-col gap-3 rounded-lg border border-white/10 bg-paper-elevation4 p-4 shadow-elevation-9"
-      >
-        <div class="flex items-center justify-between">
-          <strong class="text-[14px] font-semibold">{copy.handMatrix(filters.handClasses.length)}</strong>
-          <button type="button" class="rw-icon-btn" aria-label={copy.close} mix={on('click', () => onClosePopovers())}>
-            <WorkbenchIcon name="close" />
-          </button>
-        </div>
+      <AnalyzeFilterPanel title={copy.sections.holeCards} closeLabel={copy.close} onClose={onClosePopovers}
+        class="w-[min(560px,95vw)] gap-3">
 
         <div class="flex flex-wrap gap-1.5">
           <button
@@ -417,8 +391,8 @@ export function HoleCardFilters(handle: Handle<HoleCardFiltersProps>) {
           </button>
         </div>
 
-        <div class="rw-matrix-13x13" role="group" aria-label={copy.handMatrixGroup}>
-          {grid.map((hc) => {
+        <HandMatrix layout="standard" aria-label={copy.handMatrixGroup}
+          renderCell={(hc) => {
             const selected = filters.handClasses.includes(hc)
             const isPair = hc.length === 2
             const isSuited = hc.endsWith('s')
@@ -444,11 +418,10 @@ export function HoleCardFilters(handle: Handle<HoleCardFiltersProps>) {
                 <span>{hc}</span>
               </button>
             )
-          })}
-        </div>
+          }} />
 
         {footerBar(() => onChangeFilters((prev) => ({ ...prev, handClasses: [] })))}
-      </div>
+      </AnalyzeFilterPanel>
     )
   }
 }

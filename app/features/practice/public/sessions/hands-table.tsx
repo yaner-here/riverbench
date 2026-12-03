@@ -1,6 +1,6 @@
+import { HandGradeCell, HandStarButton } from '../hands/hand-cells.tsx'
 import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
-import { GradeBadgeIcon, type GradeKind } from '../../../../ui/public/icons.tsx'
 import { PracticeHandStrategyCells } from '../hands/strategy-cells.tsx'
 import { recordedStudyHref } from '../trainer/links.ts'
 import type { PracticeHandItem } from '../types.ts'
@@ -9,7 +9,6 @@ import { practiceCopy } from '../copy.ts'
 type PracticeSessionHandsTableProps = {
   filteredHands: PracticeHandItem[]
   hands: PracticeHandItem[]
-  GRADE_TEXT_CLASSES: Record<GradeKind, string>
   openHandModal: (hand: PracticeHandItem, turnIdx?: number) => void
   toggleHandStar: (item: PracticeHandItem) => Promise<void>
 }
@@ -21,7 +20,6 @@ export function PracticeSessionHandsTable(handle: Handle<PracticeSessionHandsTab
     const {
       filteredHands,
       hands,
-      GRADE_TEXT_CLASSES,
       openHandModal,
       toggleHandStar,
     } = handle.props
@@ -64,7 +62,6 @@ export function PracticeSessionHandsTable(handle: Handle<PracticeSessionHandsTab
               </tr>
             ) : (
               filteredHands.map((h, idx) => {
-                const gradeCls = h.grade ? GRADE_TEXT_CLASSES[h.grade] : 'text-text-primary'
                 const studyHref = recordedStudyHref(h.spotUrl)
                 return (
                   <tr
@@ -76,29 +73,10 @@ export function PracticeSessionHandsTable(handle: Handle<PracticeSessionHandsTab
                     mix={on('click', () => openHandModal(h))}
                   >
                     <td>
-                      <button
-                        type="button"
-                        aria-label={h.starred ? text('取消收藏', 'Unstar hand') : text('收藏对局', 'Star hand')}
-                        aria-pressed={h.starred}
-                        class={`text-[15px] ${h.starred ? 'text-[var(--clr-yellow)]' : 'text-text-secondary'}`}
-                        mix={on('click', (e) => {
-                          e.stopPropagation()
-                          void toggleHandStar(h)
-                        })}
-                      >
-                        {h.starred ? '★' : '☆'}
-                      </button>
+                      <HandStarButton starred={h.starred} onToggle={() => void toggleHandStar(h)} />
                     </td>
                     <td class="text-text-secondary">{new Date(h.createdAt).toLocaleString(copy.dateLocale)}</td>
-                    <td>
-                      <div class="flex flex-col gap-1">
-                        <span class="text-text-secondary">{copy.handStatus(h.status)}</span>
-                        {h.grade ? <span class="inline-flex items-center gap-1.5">
-                          <GradeBadgeIcon grade={h.grade} />
-                          <span class={gradeCls}>{copy.grade(h.grade)}</span>
-                        </span> : null}
-                      </div>
-                    </td>
+                    <HandGradeCell status={h.status} grade={h.grade} />
                     <td>{copy.pot(h.potType)}</td>
                     <td class="font-semibold">{h.heroPos}</td>
                     <PracticeHandStrategyCells

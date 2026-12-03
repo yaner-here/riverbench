@@ -1,3 +1,4 @@
+import { PracticeRecordsNav } from '../records-nav.tsx'
 import { on } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 
@@ -254,37 +255,7 @@ export function PracticeHandsView(handle: Handle<{
           </div>
 
           <div class="flex items-center gap-2 flex-wrap">
-            <div class="rw-toggle-group" role="tablist" aria-label={text('对局集与对局视图切换', 'Toggle between sessions and hands')} data-tst="practice-records-switcher">
-              <a
-                href="/practice/sessions"
-                role="tab"
-                aria-selected="false"
-                data-tst="switch-to-sessions"
-                class="rw-toggle-btn"
-                aria-pressed="false"
-                mix={on('click', (e) => {
-                  if (handle.props.onNavigate) {
-                    e.preventDefault()
-                    handle.props.onNavigate('sessions')
-                  }
-                })}
-              >
-                {text('对局集', 'Sessions')}
-              </a>
-              <a
-                href="/practice/hands"
-                role="tab"
-                aria-selected="true"
-                data-tst="switch-to-hands"
-                class="rw-toggle-btn"
-                aria-pressed="true"
-                mix={on('click', (e) => {
-                  e.preventDefault()
-                })}
-              >
-                {text('全部对局', 'All hands')}
-              </a>
-            </div>
+            <PracticeRecordsNav active="hands" onNavigate={handle.props.onNavigate} />
 
             <a
               href="/practice/stats"

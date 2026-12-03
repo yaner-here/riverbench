@@ -1091,6 +1091,7 @@ dialog.rw-drawer[open]:where(:not([data-closing]))::backdrop {
   color: var(--palette-text-primary);
 }
 
+.rw-toggle-btn[aria-current='page'],
 .rw-toggle-btn[aria-pressed='true'],
 .rw-toggle-btn[data-active='true'] {
   background: var(--palette-action-selected);

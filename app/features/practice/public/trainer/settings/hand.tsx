@@ -1,6 +1,6 @@
+import { HandMatrix } from '../../../../../ui/public/poker/hand-matrix.tsx'
 import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
-import { grid } from '../../../../../data/public/poker.js'
 import type { TrainerSettings } from './model.ts'
 import { practiceCopy } from '../../copy.ts'
 
@@ -82,8 +82,8 @@ export function TrainerHandSettings(handle: Handle<TrainerHandSettingsProps>) {
         </div>
 
         {settings.handsMode === 'manual' ? (
-          <div class="grid grid-cols-13 gap-0.5 max-w-[520px]" role="group" aria-label={text('13×13 手牌过滤矩阵', '13 × 13 hand filter')}>
-            {grid.map((hc) => {
+          <HandMatrix layout="spaced" class="max-w-[520px]" aria-label={text('13×13 手牌过滤矩阵', '13 × 13 hand filter')}
+            renderCell={(hc) => {
               const active = settings.manualHands.includes(hc)
               return (
                 <button
@@ -100,8 +100,7 @@ export function TrainerHandSettings(handle: Handle<TrainerHandSettingsProps>) {
                   {hc}
                 </button>
               )
-            })}
-          </div>
+            }} />
         ) : settings.handsMode === 'hand_type' ? (
           <div class="flex flex-wrap gap-2">
             {(

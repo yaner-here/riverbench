@@ -1,3 +1,4 @@
+import { TagColorPicker } from '../tag-color-picker.tsx'
 import { columnLabel } from './hand-columns.ts'
 import { getUiLocale } from '../../../../ui/public/i18n/locale-scope.tsx'
 import { analyzeCopy } from '../copy.ts'
@@ -6,7 +7,7 @@ import { analyzeReplayCopy, replayGradingProvenance } from '../replay/copy.ts'
 import { on } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 import { CardMini, GradeBadgeIcon } from '../../../../ui/public/icons.tsx'
-import { TAG_COLORS, getTagColorInfo, type SortKey } from '../filters/filter-state.ts'
+import { getTagColorInfo, type SortKey } from '../filters/filter-state.ts'
 import { buildPracticeDeepLink, buildStudyDeepLink } from './deep-links.ts'
 import { formatHandDate, toGradeBadgeKind } from './format.ts'
 import { parseActionsByStreet, parseCardPairs, parseHandGrading } from '../replay/hand-replay.ts'
@@ -390,22 +391,7 @@ export function HandsTableContent(handle: Handle<HandsTableContentProps>) {
                   <tr key={`${r.id}-editor`} class="border-b border-white/10 bg-paper-elevation3">
                     <td colSpan={activeCols.length + 1} class="px-4 py-3">
                       <div class="flex flex-wrap items-center gap-3">
-                        <div class="flex items-center gap-1.5" role="group" aria-label={copy.tagColor}>
-                          {TAG_COLORS.map((tc) => (
-                            <button
-                              key={tc.id}
-                              type="button"
-                              title={filter.tagColorNames[tc.id] ?? tc.label}
-                              aria-label={replay.tagColor(filter.tagColorNames[tc.id] ?? tc.label)}
-                              aria-pressed={editTagColor === tc.id}
-                              class={`h-5 w-5 rounded-full border-2 ${
-                                editTagColor === tc.id ? 'border-white scale-110' : 'border-transparent opacity-80'
-                              }`}
-                              style={{ backgroundColor: tc.hex }}
-                              mix={on('click', () => onEditTagColorClick(tc))}
-                            />
-                          ))}
-                        </div>
+                        <TagColorPicker value={editTagColor} onSelect={onEditTagColorClick} />
                         <input
                           type="text"
                           placeholder={copy.tagPlaceholder}

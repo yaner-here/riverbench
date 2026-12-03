@@ -1,3 +1,5 @@
+import { GradeDistributionBar, gradeOrder } from '../../../ui/public/poker/grade-distribution.tsx'
+import { MetricCard } from '../../../ui/public/display/metric-card.tsx'
 import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
 
@@ -187,55 +189,34 @@ export function PracticeHubView(handle: Handle<{ onNavigate?: (sub: PracticeSub)
           </div>
 
           <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 tabular-nums">
-            <div class="rw-kpi-box rounded-lg bg-paper-elevation2 p-3 border border-white/5">
-              <div class="rw-kpi-label text-[11px] text-text-secondary">{tr('dash.hands')}</div>
-              <div class="rw-kpi-value text-[20px] font-semibold">{totals?.handsCount ?? 0}</div>
-            </div>
-            <div class="rw-kpi-box rounded-lg bg-paper-elevation2 p-3 border border-white/5">
-              <div class="rw-kpi-label text-[11px] text-text-secondary">{tr('dash.actions')}</div>
-              <div class="rw-kpi-value text-[20px] font-semibold">{totals?.movesCount ?? 0}</div>
-            </div>
-            <div class="rw-kpi-box rounded-lg bg-paper-elevation2 p-3 border border-white/5">
-              <div class="rw-kpi-label text-[11px] text-text-secondary">{tr('dash.mistakes')}</div>
-              <div class="rw-kpi-value text-[20px] font-semibold text-error-main">{totals?.mistakesCount ?? 0}</div>
-            </div>
-            <div class="rw-kpi-box rounded-lg bg-paper-elevation2 p-3 border border-white/5">
-              <div class="rw-kpi-label text-[11px] text-text-secondary">{tr('dash.gtoScore')}</div>
-              <div class="rw-kpi-value text-[20px] font-semibold text-primary-main">
-                {totals ? `${totals.gtoScoreAvg}%` : '—'}
-              </div>
-            </div>
-            <div class="rw-kpi-box rounded-lg bg-paper-elevation2 p-3 border border-white/5">
-              <div class="rw-kpi-label text-[11px] text-text-secondary">{copy.totalEvLoss}</div>
-              <div class="rw-kpi-value text-[20px] font-semibold">
-                {totals ? `${totals.evLossTotal} bb` : '0 bb'}
-              </div>
-            </div>
-            <div class="rw-kpi-box rounded-lg bg-paper-elevation2 p-3 border border-white/5">
-              <div class="rw-kpi-label text-[11px] text-text-secondary">{copy.averageFrequencyDifference}</div>
-              <div class="rw-kpi-value text-[20px] font-semibold">
-                {totals ? `${totals.freqDiffAvg}%` : '0%'}
-              </div>
-            </div>
+            <MetricCard label={tr('dash.hands')} variant="inset">
+              {totals?.handsCount ?? 0}
+            </MetricCard>
+            <MetricCard label={tr('dash.actions')} variant="inset">
+              {totals?.movesCount ?? 0}
+            </MetricCard>
+            <MetricCard label={tr('dash.mistakes')} variant="inset" valueClass="text-error-main">
+              {totals?.mistakesCount ?? 0}
+            </MetricCard>
+            <MetricCard label={tr('dash.gtoScore')} variant="inset" valueClass="text-primary-main">
+              {totals ? `${totals.gtoScoreAvg}%` : '—'}
+            </MetricCard>
+            <MetricCard label={copy.totalEvLoss} variant="inset">
+              {totals ? `${totals.evLossTotal} bb` : '0 bb'}
+            </MetricCard>
+            <MetricCard label={copy.averageFrequencyDifference} variant="inset">
+              {totals ? `${totals.freqDiffAvg}%` : '0%'}
+            </MetricCard>
           </div>
 
           {/* 5-tier grading progress bar */}
           <div class="flex flex-col gap-2">
-            <div class="rw-grade-bar h-2.5 w-full rounded-full overflow-hidden flex gap-0.5 bg-paper-elevation4" aria-label={copy.decisionGrades}>
-              {(totals?.movesCount ?? 0) > 0 ? (
-                <>
-                  <span style={{ width: `${pctOf(counts.best)}%`, background: 'var(--app-clr-best_move)' }} title={`${copy.grades.best} ${counts.best}`} />
-                  <span style={{ width: `${pctOf(counts.correct)}%`, background: 'var(--app-clr-correct_move)' }} title={`${copy.grades.correct} ${counts.correct}`} />
-                  <span style={{ width: `${pctOf(counts.inaccuracy)}%`, background: 'var(--app-clr-inaccuracy)' }} title={`${copy.grades.inaccuracy} ${counts.inaccuracy}`} />
-                  <span style={{ width: `${pctOf(counts.mistake)}%`, background: 'var(--app-clr-mistake)' }} title={`${copy.grades.mistake} ${counts.mistake}`} />
-                  <span style={{ width: `${pctOf(counts.blunder)}%`, background: 'var(--app-clr-blunder)' }} title={`${copy.grades.blunder} ${counts.blunder}`} />
-                </>
-              ) : (
-                <span style={{ width: '100%', background: 'rgba(255,255,255,0.06)' }} />
-              )}
-            </div>
+            <GradeDistributionBar label={copy.decisionGrades}
+              class="h-2.5 w-full rounded-full overflow-hidden flex gap-0.5 bg-paper-elevation4"
+              percent={(grade) => pctOf(counts[grade])} empty={!totals?.movesCount}
+              title={(grade) => `${copy.grades[grade]} ${counts[grade]}`} />
             <div class="flex flex-wrap items-center justify-between gap-3 text-[11px] text-text-secondary tabular-nums">
-              {(['best', 'correct', 'inaccuracy', 'mistake', 'blunder'] as const).map((g) => (
+              {gradeOrder.map((g) => (
                 <span key={g} class="inline-flex items-center gap-1.5">
                   <GradeBadgeIcon grade={g} />
                   <span>{copy.grades[g]}:</span>

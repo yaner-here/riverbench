@@ -25,6 +25,13 @@ RiverBench 使用 Remix 3、TypeScript 和 Bun。访问页面时，`app/routes.t
 - Remix 将 `app/**/public/**` 下的源码及共享路由契约暴露给浏览器。`app/assets.ts` 管理脚本、样式、Worker 和 WASM 的开发路径及生产指纹。根目录 `public/` 存放字体、图标等静态资源。
 - 全局 CSS 的入口是 `app/ui/public/styles/workbench.css`。Tailwind 的扫描配置在 `app/ui/styles/tailwind.input.css`，添加工具类后运行 `bun run css:build`。
 
+## 复用 UI
+
+- `app/ui/public/controls/` 提供受控单选组 `SegmentedControl` 和原生弹窗标题栏 `DialogHeader`。单选组通过 `value`、`onChange` 接入页面状态，可直接传值、传「值 + 标签」选项，或用 `renderLabel` 自定义选项内容。弹窗可用 `onDismiss` 接入离开确认。
+- `app/ui/public/display/metric-card.tsx` 的 `MetricCard` 接收标签、数值内容和可选说明。单位、精度、加载及缺失值由页面决定。
+- `app/ui/public/poker/` 的 `GradeDistributionBar` 通过 `percent(grade)` 接收各等级的百分比，详细图例可组合 `GradeDistributionLegend`。`HandMatrix` 负责 169 格的顺序和布局，`renderCell` 决定每格的内容和交互。
+- 分析筛选浮层、标签选色器位于 `features/analyze/public/`。练习记录导航和手牌表格单元位于 `features/practice/public/`。
+
 ## 验证
 
 安装依赖后，运行 `bun run typecheck` 和 `bun run doctor --strict` 检查类型和 Remix 工程约定。`bun run routes` 可核对 URL 与控制器的对应关系，`bun run assets` 可查看资源映射。

@@ -1,3 +1,5 @@
+import { TagColorPicker } from '../tag-color-picker.tsx'
+import { MetricCard } from '../../../../ui/public/display/metric-card.tsx'
 import { getUiLocale } from '../../../../ui/public/i18n/locale-scope.tsx'
 import { analyzeCopy } from '../copy.ts'
 import { analyzeFilterCopy } from '../filters/copy.ts'
@@ -7,7 +9,7 @@ import { on } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 import { showdownEquity } from '../../../../data/public/poker.js'
 import { CardMini, GradeBadgeIcon } from '../../../../ui/public/icons.tsx'
-import { TAG_COLORS, getTagColorInfo } from '../filters/filter-state.ts'
+import { getTagColorInfo } from '../filters/filter-state.ts'
 import { buildPracticeDeepLink, buildStudyDeepLink } from '../hands/deep-links.ts'
 import { toGradeBadgeKind } from '../hands/format.ts'
 import { REPLAY_BOARD_SIZES } from './hand-replay.ts'
@@ -355,36 +357,23 @@ export function ReplayGrading(handle: Handle<ReplayGradingProps>) {
         </div>
 
         <div class="grid grid-cols-2 gap-2 text-[12px] sm:grid-cols-4 tabular-nums">
-          <div class="rw-kpi-box">
-            <div class="rw-kpi-label">{copy.gtoScore}</div>
-            <div class="mt-1 flex items-center gap-1.5 font-semibold text-primary-main">
-              <GradeBadgeIcon grade={toGradeBadgeKind(hand.gtoResult)} />
-              <span>{hand.gtoScore.toFixed(1)}%</span>
-            </div>
-            <div class="text-[10px] text-text-secondary">{hand.gtoResult === 'unsolved' ? filters.states.unsolved : filters.grades[hand.gtoResult]}</div>
-          </div>
-          <div class="rw-kpi-box">
-            <div class="rw-kpi-label">{copy.evLoss}</div>
-            <div class="mt-1 text-[15px] font-semibold text-error-main">{hand.evLossBb.toFixed(2)} bb</div>
-            <div class="text-[10px] text-text-secondary">{copy.shareOfPot(hand.evLossPct.toFixed(1))}</div>
-          </div>
-          <div class="rw-kpi-box">
-            <div class="rw-kpi-label">{copy.winnings}</div>
-            <div
-              class="mt-1 text-[15px] font-semibold"
-              style={{
-                color: hand.winLossBb < 0 ? 'var(--app-clr-mistake)' : 'var(--app-clr-best_move)',
-              }}
-            >
-              {hand.winLossBb > 0 ? `+${hand.winLossBb.toFixed(2)}` : hand.winLossBb.toFixed(2)} bb
-            </div>
-            <div class="text-[10px] text-text-secondary">{analyzeCopy(locale).allInEv} {hand.allInEvBb === null ? '—' : `${hand.allInEvBb.toFixed(2)} bb`}</div>
-          </div>
-          <div class="rw-kpi-box">
-            <div class="rw-kpi-label">{copy.frequency}</div>
-            <div class="mt-1 text-[15px] font-semibold">{hand.freqDiffPct.toFixed(1)}%</div>
-            <div class="text-[10px] text-text-secondary">{copy.pot} {hand.potBb.toFixed(1)} bb</div>
-          </div>
+          <MetricCard label={copy.gtoScore} variant="inline" valueClass="flex items-center gap-1.5 text-primary-main"
+            description={<div class="text-[10px] text-text-secondary">{hand.gtoResult === 'unsolved' ? filters.states.unsolved : filters.grades[hand.gtoResult]}</div>}>
+            <GradeBadgeIcon grade={toGradeBadgeKind(hand.gtoResult)} />
+            <span>{hand.gtoScore.toFixed(1)}%</span>
+          </MetricCard>
+          <MetricCard label={copy.evLoss} variant="inline" valueClass="text-error-main"
+            description={<div class="text-[10px] text-text-secondary">{copy.shareOfPot(hand.evLossPct.toFixed(1))}</div>}>
+            {hand.evLossBb.toFixed(2)} bb
+          </MetricCard>
+          <MetricCard label={copy.winnings} variant="inline" valueClass={hand.winLossBb < 0 ? 'text-[var(--app-clr-mistake)]' : 'text-[var(--app-clr-best_move)]'}
+            description={<div class="text-[10px] text-text-secondary">{analyzeCopy(locale).allInEv} {hand.allInEvBb === null ? '—' : `${hand.allInEvBb.toFixed(2)} bb`}</div>}>
+            {hand.winLossBb > 0 ? `+${hand.winLossBb.toFixed(2)}` : hand.winLossBb.toFixed(2)} bb
+          </MetricCard>
+          <MetricCard label={copy.frequency} variant="inline"
+            description={<div class="text-[10px] text-text-secondary">{copy.pot} {hand.potBb.toFixed(1)} bb</div>}>
+            {hand.freqDiffPct.toFixed(1)}%
+          </MetricCard>
         </div>
       </div>
     )
@@ -478,22 +467,7 @@ export function ReplayNotes(handle: Handle<ReplayNotesProps>) {
             </span>
           ) : null}
         </div>
-        <div class="flex flex-wrap gap-1.5">
-          {TAG_COLORS.map((tc) => (
-            <button
-              key={tc.id}
-              type="button"
-              title={filters.tagColorNames[tc.id] ?? tc.label}
-              aria-label={copy.tagColor(filters.tagColorNames[tc.id] ?? tc.label)}
-              aria-pressed={tagColorDraft === tc.id}
-              class={`h-5 w-5 rounded-full border-2 transition-transform ${
-                tagColorDraft === tc.id ? 'scale-110 border-white' : 'border-transparent opacity-75 hover:opacity-100'
-              }`}
-              style={{ backgroundColor: tc.hex }}
-              mix={on('click', () => onTagColorDraftClick(tc))}
-            />
-          ))}
-        </div>
+        <TagColorPicker value={tagColorDraft} onSelect={onTagColorDraftClick} />
         <input
           type="text"
           placeholder={copy.tagPlaceholder}

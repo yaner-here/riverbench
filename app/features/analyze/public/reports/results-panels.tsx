@@ -1,8 +1,9 @@
+import { HandMatrix } from '../../../../ui/public/poker/hand-matrix.tsx'
+import { MetricCard } from '../../../../ui/public/display/metric-card.tsx'
 import { getUiLocale } from '../../../../ui/public/i18n/locale-scope.tsx'
 import { analyzeCopy } from '../copy.ts'
 import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
-import { grid } from '../../../../data/public/poker.js'
 import { CardMini, GradeBadgeIcon } from '../../../../ui/public/icons.tsx'
 import { getTagColorInfo } from '../filters/filter-state.ts'
 import { toGradeBadgeKind } from '../hands/format.ts'
@@ -55,32 +56,18 @@ export function ResultsSummary(handle: Handle<ResultsSummaryProps>) {
 
     return (
       <div class="rw-kpi-row tabular-nums">
-        <div class="rw-kpi-box">
-          <div class="rw-kpi-label">{copy.netBb}</div>
-          <div
-            class={`rw-kpi-value ${summary.netWonBb < 0 ? 'text-[var(--app-clr-mistake)]' : 'text-[var(--app-clr-best_move)]'}`}
-          >
-            {fmtBb(summary.netWonBb)}
-          </div>
-        </div>
-        <div class="rw-kpi-box">
-          <div class="rw-kpi-label">{copy.allInEvBb}</div>
-          <div class="rw-kpi-value text-[var(--clr-yellow)]">
-            {fmtBb(summary.allInEvBb)}
-          </div>
-        </div>
-        <div class="rw-kpi-box">
-          <div class="rw-kpi-label">{copy.showdownBb}</div>
-          <div class="rw-kpi-value text-[var(--clr-blue)]">
-            {fmtBb(summary.wonWithSdBb)}
-          </div>
-        </div>
-        <div class="rw-kpi-box">
-          <div class="rw-kpi-label">{copy.nonShowdownBb}</div>
-          <div class="rw-kpi-value text-[var(--clr-error)]">
-            {fmtBb(summary.wonWithoutSdBb)}
-          </div>
-        </div>
+        <MetricCard label={copy.netBb} valueClass={summary.netWonBb < 0 ? 'text-[var(--app-clr-mistake)]' : 'text-[var(--app-clr-best_move)]'}>
+          {fmtBb(summary.netWonBb)}
+        </MetricCard>
+        <MetricCard label={copy.allInEvBb} valueClass="text-[var(--clr-yellow)]">
+          {fmtBb(summary.allInEvBb)}
+        </MetricCard>
+        <MetricCard label={copy.showdownBb} valueClass="text-[var(--clr-blue)]">
+          {fmtBb(summary.wonWithSdBb)}
+        </MetricCard>
+        <MetricCard label={copy.nonShowdownBb} valueClass="text-[var(--clr-error)]">
+          {fmtBb(summary.wonWithoutSdBb)}
+        </MetricCard>
       </div>
     )
   }
@@ -197,8 +184,8 @@ export function ResultsHeatmap(handle: Handle<ResultsHeatmapProps>) {
           </div>
         </div>
 
-        <div class="rw-matrix-13x13 max-w-[780px]" role="group" aria-label={copy.heatmapGroup}>
-          {grid.map((hc) => {
+        <HandMatrix layout="standard" class="max-w-[780px]" aria-label={copy.heatmapGroup}
+          renderCell={(hc) => {
             const cell = summary.matrix[hc]
             const val = cell?.winLossBb ?? 0
             const visibleByMode =
@@ -228,8 +215,7 @@ export function ResultsHeatmap(handle: Handle<ResultsHeatmapProps>) {
                 <small>{cell ? fmtBb(val) : ''}</small>
               </button>
             )
-          })}
-        </div>
+          }} />
       </div>
     )
   }
