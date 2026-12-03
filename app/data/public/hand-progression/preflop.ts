@@ -12,6 +12,11 @@ function classifyCodeKind(code: string): SpotAction['kind'] {
   return 'raise'
 }
 
+/** Live chips for this betting round, including posted blinds and excluding dead antes. */
+export function preflopStackCapBb(round: PreflopActionAnalysis, pos: string) {
+  return Number((round.remainingBySeat[pos]! + round.committed[pos]!).toFixed(2))
+}
+
 export function analyzePreflopActions(
   preflopActions: string,
   playersCount = 6,
@@ -185,6 +190,8 @@ export function analyzePreflopActions(
     seats.map((s, idx) => [s, Math.max(0, Number((capForSeat(idx) - (committed[s] ?? 0)).toFixed(2)))]),
   )
 
+  const unmatchedBb = actorPos ? Number((highestBet - committed[actorPos]!).toFixed(2)) : 0
+
   return {
     seats,
     tokens,
@@ -196,7 +203,7 @@ export function analyzePreflopActions(
     lastActionBySeat,
     potBb: Number(potBb.toFixed(2)),
     highestBet: Number(highestBet.toFixed(2)),
-    facingBetBb: actorPos ? Math.min(remainingBySeat[actorPos]!, Math.max(0, Number((highestBet - committed[actorPos]!).toFixed(2)))) : 0,
+    facingBetBb: actorPos ? Math.min(remainingBySeat[actorPos]!, Math.max(0, unmatchedBb)) : 0,
     raisesCount,
     lastAggressorPos,
     actorPos,

@@ -2,12 +2,27 @@ import { parseOmahaStudyRange } from '../../data/public/omaha-range.ts'
 import { madeStrength } from '../../data/public/made-strength.ts'
 import { chanceOfAction, holdemPercentiles, postflopObservation, strengthPercentiles, type Observation } from '../../data/public/study-range-conditioning.ts'
 import type { StudySeatRanges } from '../../data/public/full-tree.ts'
-import { cards, cardText, deck, parseRange } from '../../data/public/poker.js'
+import { cards, cardText, deck, handClass, parseRange } from '../../data/public/poker.js'
 import type { HandProgressionState } from '../../data/public/hand-progression.ts'
 import type { ProfileSpec } from '../../data/gto/profile-specs.ts'
 import { StudySeatRangeError } from '../solutions.ts'
 
 type Hand = { cards: string[]; weight: number }
+
+/** An empty native range denotes a uniform draw from the remaining deck. */
+export function countHoldemRangeClasses(hands: readonly Hand[], board: readonly string[]) {
+  const classes = new Set<string>()
+  if (hands.length) {
+    for (const hand of hands) {
+      const [a, b] = cards(hand.cards.join(''))
+      classes.add(handClass(a!, b!))
+    }
+  } else {
+    for (const { a, b } of parseRange('*', cards(board.join('')))) classes.add(handClass(a, b))
+  }
+  return classes.size
+}
+
 function preflopStrength(hole: number[]) {
   const ranks = hole.map((id) => 12 - (id >> 2)).sort((a, b) => b - a)
   let best = 0

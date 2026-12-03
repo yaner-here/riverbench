@@ -1,12 +1,11 @@
 import { defaultStudyHoldemRange } from '../../data/public/study-holdem-ranges.ts'
 import { conditionStudyHoldemRange } from '../../data/public/study-range-conditioning.ts'
-import { cards, handClass, parseRange } from '../../data/public/poker.js'
 import { getProfileSpec, createInitialForcedSeats, emitProfileGtoModel, type ProfileSpec, type SizeSpec, type StreetTreeSpec } from '../../data/gto/profile-specs.ts'
-import { DEFAULT_HOLDEM_BET_PCTS, parseBoardCards, postflopCommitmentTarget, simulateHandProgression, SUITS } from '../../data/public/hand-progression.ts'
+import { DEFAULT_HOLDEM_BET_PCTS, parseBoardCards, postflopCommitmentTarget, simulateHandProgression, streetForBoardSize, SUITS } from '../../data/public/hand-progression.ts'
 import { NL25_LIMP_PROFILE, NL25_SB_COMPLETE_PROFILE } from '../../data/public/nl25-game-modes.ts'
 import type { FullTreeAlgorithm, FullTreePlan, StudySeatRanges } from '../../data/public/full-tree.ts'
 import type { GtoSpotQuery } from '../../data/public/gto-library-types.ts'
-import { manualStudyHands, studyRanges } from './study-ranges.ts'
+import { countHoldemRangeClasses, manualStudyHands, studyRanges } from './study-ranges.ts'
 
 const CHIPS_PER_BB = 100
 const CHECKDOWN: StreetTreeSpec = { maxRaises: 0, bets: [], raises: [] }
@@ -47,7 +46,8 @@ export function prepareFullTreePlan(
   if (!profile.depthsBb.includes(depthBb)) throw new Error('该筹码深度不在当前牌桌的原生求解配置中。')
   const rawBoard = (query.board ?? '').replace(/\s+/g, '')
   const parsedBoard = parseBoardCards(rawBoard)
-  if (![0, 3, 4, 5].includes(parsedBoard.length) || rawBoard.length !== parsedBoard.length * 2) throw new Error('公共牌无效。')
+  const streetName = streetForBoardSize(parsedBoard.length)
+  if (!streetName || rawBoard.length !== parsedBoard.length * 2) throw new Error('公共牌无效。')
 
   const suitOrder = [...new Set([...parsedBoard.map(({ suit }) => suit), ...SUITS])]
   const board = parsedBoard.map(({ rank, suit }) => rank + CANONICAL_SUITS[suitOrder.indexOf(suit)]!)
@@ -59,7 +59,7 @@ export function prepareFullTreePlan(
   if (position.preflop.disallowedOpeningLimp) {
     throw new Error(`${position.preflop.disallowedOpeningLimp} 在此牌桌不能首入跟注。`)
   }
-  const street = board.length ? board.length - 2 : 0
+  const street = streetName === 'preflop' ? 0 : POSTFLOP.indexOf(streetName) + 1
   const actor = position.actorPos === null ? -1 : profile.seats.indexOf(position.actorPos)
   if (actor < 0 || (street ? !position.preflop.readyForFlop : position.preflop.closed)) {
     throw new Error('当前行动路径没有可验证的待决策节点。')
@@ -149,20 +149,11 @@ export function prepareFullTreePlan(
   ].join(' ')
   const holeCount = holdEm ? 2 : profile.variant === 'plo5' ? 5 : 4
   const fullCombos = holdemCombos(board.length, holeCount)
-  const actorHands = ranges.hands[actor]!
-  const actorClasses = holdEm
-    ? actorHands.length
-      ? actorHands.map(({ cards: hole }) => {
-        const [a, b] = cards(hole.join('')) as number[]
-        return handClass(a!, b!)
-      })
-      : parseRange('*', cards(board.join(''))).map(({ a, b }) => handClass(a, b))
-    : undefined
   return {
     algorithm, iterationBudget, nashConvTarget: target, maxSeatGainTarget: seatTarget, variant: profile.variant, actorPos: profile.seats[actor]!, villainPos: position.villainPos,
     potType: position.potType, model, trace, canonicalSuitToOriginal, sampledOpening: calibratedOpening || undefined,
     sampledStudy: !calibratedOpening || undefined, conditionedActions: ranges.conditionedActions,
-    actorRangeClasses: actorClasses ? new Set(actorClasses).size : undefined,
+    actorRangeClasses: holdEm ? countHoldemRangeClasses(ranges.hands[actor]!, board) : undefined,
     combinationsBySeat: Object.fromEntries(profile.seats.map((pos, i) => [
       pos, ranges.hands[i]!.length || (position.currentActivePositions.includes(pos) ? fullCombos : 0),
     ])),

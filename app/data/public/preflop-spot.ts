@@ -4,6 +4,7 @@ import { normalizeSampleEvidence } from './gto-sample-evidence.ts'
 import { NL25_SB_COMPLETE_PROFILE } from './nl25-game-modes.ts'
 import {
   analyzePreflopActions,
+  preflopStackCapBb,
   derivePostflopRangesFromPreflop,
   holdemActorRole,
   inferPlayersCountFromGametype,
@@ -43,9 +44,8 @@ export function computePreflopFallbackSpot(
   const spotKey = preflopSpotKey(params.gametype, params.depth, pf.normalized, params.historySpot)
   const actorPos = pf.actorPos ?? pf.winnerPos ?? pf.lastAggressorPos ?? pf.seats[0]!
   const villainPos = pf.villainPos
-  const committedActor = pf.committed[actorPos] ?? 0
   const actorRemainingBeforeBb = pf.remainingBySeat[actorPos]!
-  const actorCap = Number((committedActor + actorRemainingBeforeBb).toFixed(2))
+  const actorCap = preflopStackCapBb(pf, actorPos)
   const toCall = pf.facingBetBb
   const isBbOption = actorPos === 'BB' && toCall <= 0.01 && pf.raisesCount === 0
   const isPlo = /^PLO/i.test(params.gametype)

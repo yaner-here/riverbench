@@ -1,6 +1,6 @@
 import type { HandProgressionState, CurrentStreetStatus, StreetActionAnalysis } from './hand-progression/types.ts'
 import { inferPlayersCountFromGametype, orderPostflopPositions } from './hand-progression/positions.ts'
-import { analyzePreflopActions } from './hand-progression/preflop.ts'
+import { analyzePreflopActions, preflopStackCapBb } from './hand-progression/preflop.ts'
 import { parseBoardCards } from './hand-progression/board.ts'
 import { simulatePostflopStreet } from './hand-progression/postflop.ts'
 
@@ -18,6 +18,7 @@ export {
   RANKS_DESC,
   SUITS,
   parseBoardCards,
+  streetForBoardSize,
   formatBoardCompact,
   getUnusedDeckCards,
   pickRandomNextBoardCard,
@@ -38,7 +39,7 @@ export {
   analyzeStreetActions,
   ensureClosedNonFoldStreet,
 } from './hand-progression/postflop.ts'
-export { analyzePreflopActions } from './hand-progression/preflop.ts'
+export { analyzePreflopActions, preflopStackCapBb } from './hand-progression/preflop.ts'
 export {
   derivePreflopRangeForSeat,
   UNMODELED_HOLDEM_COMBO_WEIGHT,
@@ -141,7 +142,7 @@ export function simulateHandProgression(params: {
 
   if (street === 'preflop') {
     const actor = preflop.actorPos
-    const actorRemaining = actor ? (preflop.remainingBySeat[actor] ?? depthVal) : depthVal
+    const actorRemaining = actor ? preflop.remainingBySeat[actor]! : depthVal
     return {
       gametype: params.gametype, board: params.board ?? '',
       preflop,
@@ -156,16 +157,14 @@ export function simulateHandProgression(params: {
       currentPotBb: preflop.potBb,
       currentActivePositions: preflop.activePositions,
       allFoldedPositions,
-      remainingBySeat: Object.fromEntries(
-        preflop.seats.map((s) => [s, Number((preflop.remainingBySeat[s] ?? depthVal).toFixed(2))]),
-      ),
+      remainingBySeat: { ...preflop.remainingBySeat },
       currentStreetCommittedBySeat: preflop.committed,
       actorPos: actor,
       villainPos: preflop.villainPos,
       facingBetBb: preflop.facingBetBb,
-      actorStreetStartStackBb: actor ? Number((actorRemaining + preflop.committed[actor]!).toFixed(2)) : depthVal,
-      actorStackBeforeBb: Number(actorRemaining.toFixed(2)),
-      currentEffectiveStackBb: Number(actorRemaining.toFixed(2)),
+      actorStreetStartStackBb: actor ? preflopStackCapBb(preflop, actor) : depthVal,
+      actorStackBeforeBb: actorRemaining,
+      currentEffectiveStackBb: actorRemaining,
       potType: basePotType,
     }
   }

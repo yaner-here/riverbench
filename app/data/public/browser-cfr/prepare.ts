@@ -9,7 +9,7 @@ import {
 } from './ranges.ts'
 import { nowMs } from './runtime.ts'
 import { cards, parseRange, cardText, handClass } from '../poker.js'
-import { DEFAULT_HOLDEM_BET_PCTS } from '../hand-progression.ts'
+import { DEFAULT_HOLDEM_BET_PCTS, streetForBoardSize } from '../hand-progression.ts'
 import { parseWasmIterationBudget, parseNashConvTarget } from '../wasm-solver.ts'
 
 export interface PreparedWasmContext {
@@ -50,15 +50,8 @@ export function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmC
   const potLimit = variant !== 'nlhe'
 
   const boardCards = cards(req.board || '') as number[]
-  if (![0, 3, 4, 5].includes(boardCards.length)) throw new Error('公共牌必须为 0、3、4 或 5 张。')
-  const street: BrowserSolveResult['street'] =
-    boardCards.length === 0
-      ? 'preflop'
-      : boardCards.length === 3
-        ? 'flop'
-        : boardCards.length === 4
-          ? 'turn'
-          : 'river'
+  const street = streetForBoardSize(boardCards.length)
+  if (!street) throw new Error('公共牌必须为 0、3、4 或 5 张。')
 
   const actor = req.actor ?? 'OOP'
   const node = req.bettingNode
@@ -69,6 +62,8 @@ export function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmC
   const facing = node && hero ? Math.min(hero.behind, node.price - hero.street) / 1000 : Math.max(0, Number(req.facingBetBb ?? 0))
   const price = node ? node.price / 1000 : facing
   const pot = node ? (node.deadPot + node.seats.reduce((sum, s) => sum + s.committed, 0)) / 1000 - facing : Math.max(0.5, Number(req.pot) || 6)
+  // pot excludes the outstanding wager. Add it and the actor’s call to size a raise.
+  const potAfterCall = pot + 2 * facing
   const sizeUnit = req.sizeUnit ?? 'pot_pct'
 
   const defaultBets = potLimit ? [50, 100] : DEFAULT_HOLDEM_BET_PCTS
@@ -76,7 +71,7 @@ export function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmC
   const rawRaiseSizes = (req.raiseSizes?.length ? req.raiseSizes : rawBetSizes).slice(0, 2)
   const minRaiseBb = node ? price + node.increment / 1000 : facing * 2
   const maxBetTarget = potLimit ? Math.min(stack, pot) : stack
-  const maxRaiseTarget = potLimit ? Math.min(stack, price + pot + 2 * facing) : stack
+  const maxRaiseTarget = potLimit ? Math.min(stack, price + potAfterCall) : stack
   const callOrFoldOnly = facing > 0 && req.canRaise === false
   const useCompactExact = req.precisionMode === 'exact' && numOpponents === 1 &&
     (boardCards.length === 4 || boardCards.length === 5 || (boardCards.length === 3 && req.compactAlgorithm !== undefined))
@@ -89,8 +84,7 @@ export function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmC
           { code: 'C', label: 'Call', sizeBb: null, kind: 'call', totalFreq: 0, combosCount: 0 },
           ...(!callOrFoldOnly && maxRaiseTarget > price
             ? (node ? [0, ...rawRaiseSizes] : rawRaiseSizes).map((s) => {
-                const fraction = (pot + facing * 2) * (s / 100)
-                const rawBb = sizeUnit === 'bb' ? s : price + fraction
+                const rawBb = sizeUnit === 'bb' ? s : price + potAfterCall * (s / 100)
                 const bb = Number(Math.min(maxRaiseTarget, Math.max(minRaiseBb, rawBb)).toFixed(node ? 2 : 1))
                 const isAllin = bb >= stack
                 return {

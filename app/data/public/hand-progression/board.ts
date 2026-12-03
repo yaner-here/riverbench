@@ -2,6 +2,16 @@ export const RANKS_DESC = ['A', 'K', 'Q', 'J', 'T', '9', '8', '7', '6', '5', '4'
 
 export const SUITS = ['s', 'h', 'd', 'c'] as const
 
+/** Only dealt boards have a solver street. Board pickers may hold partial selections. */
+export function streetForBoardSize(count: number) {
+  switch (count) {
+    case 0: return 'preflop'
+    case 3: return 'flop'
+    case 4: return 'turn'
+    case 5: return 'river'
+  }
+}
+
 export function parseBoardCards(boardStr: string): Array<{ rank: string; suit: 's' | 'h' | 'd' | 'c'; code: string }> {
   const clean = String(boardStr ?? '')
     .replace(/\s+/g, '')
