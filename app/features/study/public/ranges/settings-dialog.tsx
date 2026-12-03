@@ -5,7 +5,8 @@ import { HandMatrix } from '../../../../ui/public/poker/hand-matrix.tsx'
 import { WorkbenchIcon } from '../../../../ui/public/icons.tsx'
 import { getUiLocale } from '../../../../ui/public/i18n/locale-scope.tsx'
 import { BB_VS_BTN_REFERENCE_SOURCE } from '../../../../data/public/bb-vs-btn-reference.ts'
-import { BB_VS_BTN_PRESET_ID } from '../../../../data/public/range-strategy-presets.ts'
+import { rangeCellBoundaries, strategyRangeActions, strategyRangeText, type RangeStrategyAction } from '../../../../data/public/range-strategies.ts'
+import { BB_VS_BTN_PRESET_ID, RANGE_STRATEGY_PRESETS } from '../../../../data/public/range-strategy-presets.ts'
 import { RangeStrategyImport, type RangeStrategySelection } from '../../../../ui/public/ranges/range-strategy-import.tsx'
 import { studyCopy } from '../copy.ts'
 import { StudyRangeOverview, type RangeSelection, type StudyRangeOverviewData } from './range-overview.tsx'
@@ -13,6 +14,12 @@ import { createStudyRangeWeightResolver } from './thumbnail.tsx'
 import { copyClassicRange } from './range-export.ts'
 import type { NodelockEntry } from '../solver/nodelock.ts'
 import { type StudyMatrixView } from '../url.ts'
+
+// Saved seat ranges contain solver weights. Recover their preset and action on reopen.
+const presetRanges = new Map(RANGE_STRATEGY_PRESETS.flatMap(preset => {
+  const actions = strategyRangeActions(preset.grid)
+  return actions.map(action => [strategyRangeText(preset.grid, action), { preset, action }] as const)
+}))
 
 type StudyRangeSettingsDialogProps = {
   solveUnavailable?: string
@@ -41,6 +48,7 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
   let pendingLeave: (() => void) | undefined
   let confirmation: HTMLDialogElement | undefined
   let editor: HTMLTextAreaElement | undefined
+  let inspectedHand = 'AA'
   let copyStatus = ''
   let copyRequest = 0
   let copyTimer: number | undefined
@@ -88,6 +96,7 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
   })
 
   const selectRange = (next: RangeSelection, focus = false) => {
+    inspectedHand = 'AA'
     selection = next
     draft = undefined
     clearCopyStatus()
@@ -125,16 +134,47 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
     const savedRange = selected && overview?.drafts[selected.street][selected.seat]
     const defaultRange = selected && overview?.getDefaultRange(selected.street, selected.seat)
     const editedRange = draft?.value.trim() || undefined
-    const dirty = draft !== undefined && editedRange !== savedRange && (savedRange !== undefined || editedRange !== defaultRange)
+    // A preset can assign zero weight to every call. Preview that column without
+    // treating it as a manually cleared range (which restores the default).
+    const emptyProjection = draft?.source?.range === ''
+    const dirty = !emptyProjection && draft !== undefined && editedRange !== savedRange && (savedRange !== undefined || editedRange !== defaultRange)
     const manualRange = draft ? editedRange : savedRange
     const range = selected && overview
       ? draft ? editedRange ?? defaultRange ?? '' : overview.getRange(selected.street, selected.seat)
       : ''
     const defaultSource = selected && overview ? overview.defaultSource(selected.street, selected.seat) : 'default'
+    const matched = !draft?.source && presetRanges.get(range)
+    const strategy = draft?.source?.strategy ?? (matched ? {
+      ...matched.preset, id: 'preset:' + matched.preset.id, name: matched.preset.name[locale],
+    } : undefined)
+    const activeAction = draft?.source?.action ?? (matched ? matched.action : undefined)
+    const raiseLabel = strategy?.raiseAction ?? (locale === 'zh' ? '加注' : 'Raise')
+    const actions = strategy ? strategyRangeActions(strategy.grid) : []
+    const raiseFoldChart = strategy?.id.endsWith('-rfi') && !actions.includes('call')
+    const modes: RangeStrategyAction[] = raiseFoldChart ? ['continue', 'call']
+      : actions.filter(action => action !== 'continue' || actions.length > 2)
+    const callLabel = strategy?.id === 'preset:sb-rfi' ? (locale === 'zh' ? '补齐' : 'Limp')
+      : (locale === 'zh' ? '跟注' : 'Call')
+    const actionName = (action: RangeStrategyAction) => {
+      if (raiseFoldChart) return action === 'continue' ? `${raiseLabel} + ${callLabel}`
+        : (locale === 'zh' ? '仅跟注（0%）' : 'Call only (0%)')
+      if (action === 'continue') return actions.filter(a => a !== 'continue')
+        .map(a => a === 'raise' ? raiseLabel : a === 'call' ? callLabel : 'Check').join(' + ')
+      const name = action === 'raise' ? raiseLabel : action === 'call' ? callLabel : 'Check'
+      return locale === 'zh' ? `仅 ${name}` : `${name} only`
+    }
+    const changeAction = (action: RangeStrategyAction) => {
+      if (!strategy) return
+      const value = strategyRangeText(strategy.grid, action)
+      draft = { value, source: { strategy, id: strategy.id, action, range: value,
+        label: `${strategy.name} · ${action === 'raise' ? raiseLabel : actionName(action)}${locale === 'zh' ? ' 范围' : ' range'}` } }
+      clearCopyStatus()
+      void handle.update()
+    }
     const previewSource = draft?.source?.label ?? (manualRange ? copy.rangePreview.manual : copy.rangePreview[defaultSource])
     const isPokerPractice = defaultSource === 'bbPresetCall' || defaultSource === 'bbPresetContinue' ||
       defaultSource === 'bbPresetThreeBet' || defaultSource === 'btnPresetCallThreeBet'
-    const preview = selected ? getWeights(range, selectedBoard) : undefined
+    const preview = emptyProjection ? new Map<string, number>() : selected ? getWeights(range, selectedBoard) : undefined
     const canSave = dirty && (editedRange === undefined || Boolean(preview?.size))
     const saveRange = () => {
       if (!overview || !selected || !canSave) return
@@ -168,6 +208,16 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
     }
     const cellPercent = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 })
     const percentages = new Map<number, string>()
+    const handMix = (hand: string) => {
+      if (!strategy) return ''
+      const [raise, call, check] = rangeCellBoundaries(strategy.grid[hand])
+      const parts = []
+      if (actions.includes('raise')) parts.push(`${raiseLabel} ${cellPercent.format(raise)}`)
+      if (raiseFoldChart || actions.includes('call')) parts.push(`${callLabel} ${cellPercent.format(call - raise)}`)
+      if (actions.includes('check')) parts.push(`Check ${cellPercent.format(check - call)}`)
+      if (!actions.includes('check') || check < 1) parts.push(`${locale === 'zh' ? '弃牌' : 'Fold'} ${cellPercent.format(1 - check)}`)
+      return [hand, ...parts].join(' · ')
+    }
 
     return (
       <dialog
@@ -277,6 +327,13 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
               <section class="rw-study-range-preview" aria-labelledby="study-range-preview-title">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <h3 id="study-range-preview-title" class="font-semibold text-text-primary">{copy.rangePreview.title}</h3>
+                  {strategy ? <div class="flex flex-wrap gap-1" role="group" aria-label={locale === 'zh' ? '导入行动' : 'Include actions'}>
+                    {modes.map(action =>
+                      <button key={action} type="button" class="rw-toggle-btn" data-tst={`study-range-action-${action}`}
+                        aria-pressed={activeAction === action || (raiseFoldChart && action === 'continue' && activeAction === 'raise') ||
+                          (!raiseFoldChart && activeAction === 'continue' && actions.length === 2)}
+                        mix={on('click', () => changeAction(action))}>{actionName(action)}</button>)}
+                  </div> : null}
                   <span class="text-text-secondary">{copy.streets[selected.street]} · {selected.seat}</span>
                 </div>
                 <p class="text-text-secondary break-words" data-tst="study-range-preview-source">
@@ -288,12 +345,14 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
                   const weight = preview?.get(hand) ?? 0
                   const label = percentages.get(weight) ?? cellPercent.format(weight)
                   percentages.set(weight, label)
-                  return <div key={hand} class="rw-matrix-cell" data-preview-hand={hand} data-range-weight={weight}
-                    title={`${hand} · ${label}`} style={{ '--range-weight': String(weight) }}>
+                  return <button type="button" key={hand} class="rw-matrix-cell" data-preview-hand={hand} data-range-weight={weight}
+                    title={handMix(hand) || `${hand} · ${label}`}
+                    mix={on('click', () => { inspectedHand = hand; void handle.update() })} style={{ '--range-weight': String(weight) }}>
                     <span>{hand}</span>
                     <span class="rw-study-range-cell-weight"> {label}</span>
-                  </div>
+                  </button>
                 }} />
+                {strategy ? <output data-tst="study-range-hand-decisions">{handMix(inspectedHand)}</output> : null}
                 <p class={preview?.size ? 'text-text-secondary' : 'text-error-light'} role="status">
                   {preview?.size ? copy.rangePreview.legend(preview.size) : preview ? copy.rangePreview.empty : copy.rangePreview.invalid}
                 </p>

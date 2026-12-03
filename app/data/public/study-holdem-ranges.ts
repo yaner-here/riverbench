@@ -25,6 +25,10 @@ export function studyOpeningChartRange(seat: string): string | undefined {
 export function studyHoldemPresetRange(preflop: PreflopActionAnalysis, seat: string, context: StudyRangeContext): string | undefined {
   const nl25Preset = usesNl25StudyPresets(context)
   if (!supportsStudyRangeCharts(preflop, context) || preflop.raisesCount > 2) return
+  if (seat === 'SB' && preflop.raisesCount === 0 && preflop.steps[4]?.kind === 'call' &&
+    preflop.steps[4].pos === 'SB' && preflop.steps.slice(0, 4).every(step => step.kind === 'fold')) {
+    return cash6Max100BbChart('SB')!.open.callRange
+  }
   const [opener, threeBet] = preflop.steps.filter(({ kind }) => kind === 'raise' || kind === 'allin')
   if (opener?.kind === 'allin' || preflop.steps.some(({ kind, index }) => kind === 'call' && (!opener || index < opener.index))) return
   const btnOpen = opener?.pos === 'BTN' && opener.committedAfter === 2.5
@@ -46,7 +50,8 @@ export function studyHoldemPresetRange(preflop: PreflopActionAnalysis, seat: str
     return !nl25Preset && called && opener ? cash6Max100BbChart(opener.pos)?.bbDefense.callRange : undefined
   }
   // Folded seats can show their positional reference without constraining the deal.
-  if (opener?.pos === seat || (nl25Preset && preflop.folded.has(seat))) return cash6Max100BbChart(seat)?.open.range
+  if (opener?.pos === seat) return cash6Max100BbChart(seat)?.open.raiseRange
+  if (nl25Preset && preflop.folded.has(seat)) return cash6Max100BbChart(seat)?.open.range
 }
 
 export function defaultStudyHoldemRange(preflop: PreflopActionAnalysis, seat: string, context: StudyRangeContext): string {

@@ -1,5 +1,5 @@
 import { BB_VS_BTN_REFERENCE, BB_VS_BTN_REFERENCE_SOURCE, BB_VS_BTN_THREE_BET_SIZE, BTN_VS_BB_THREE_BET_REFERENCE } from './bb-vs-btn-reference.ts'
-import { CASH_6MAX_100BB_CHARTS, CASH_6MAX_100BB_OPENERS, CASH_6MAX_100BB_SOURCE } from './cash-6max-100bb-reference.ts'
+import { CASH_6MAX_100BB_CHARTS, CASH_6MAX_100BB_OPENERS, SB_FIRST_IN_SOURCE } from './cash-6max-100bb-reference.ts'
 import type { RangeStrategyAction, RangeStrategyGrid, RangeStrategyInput } from './range-strategies.ts'
 
 interface RangeStrategyPreset extends Omit<RangeStrategyInput, 'name'> {
@@ -26,8 +26,8 @@ export const BB_VS_BTN_PRESET_ID = 'bb-vs-btn-srp'
 export const BTN_VS_BB_THREE_BET_PRESET_ID = 'btn-vs-bb-3bet'
 
 export const RANGE_STRATEGY_PRESET_SOURCES = [
-  { name: 'RFI · GTO MAX AI', url: CASH_6MAX_100BB_SOURCE },
-  { name: 'BTN / BB · Poker Practice', url: BB_VS_BTN_REFERENCE_SOURCE },
+  { name: 'UTG–BTN / BB · Poker Practice', url: BB_VS_BTN_REFERENCE_SOURCE },
+  { name: 'SB · Solved Hand', url: SB_FIRST_IN_SOURCE },
 ]
 
 export const RANGE_STRATEGY_PRESETS: readonly RangeStrategyPreset[] = [
@@ -48,3 +48,5 @@ export const RANGE_STRATEGY_PRESETS: readonly RangeStrategyPreset[] = [
     raiseAction: '4-bet',
   },
 ]
+
+export const STUDY_OPENING_PRESETS = RANGE_STRATEGY_PRESETS.filter(p => p.id !== BTN_VS_BB_THREE_BET_PRESET_ID)

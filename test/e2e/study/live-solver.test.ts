@@ -827,7 +827,7 @@ describe('Study live solver and settings', () => {
       await browser.clickSelector('[data-tst="study-range-settings-close"]')
       const details = await browser.eval<string>(`document.querySelector('[data-tst="study-full-tree-evidence"]').textContent`)
       expect(range).toBe(CASH_6MAX_100BB_CHARTS.UTG.open.range)
-      expect(details).toContain('UTG 190')
+      expect(details).toContain(`UTG ${parseRange(range).length}`)
       expect(details).toContain('BB 456')
       expect(await browser.eval(`document.querySelectorAll('button.rw-matrix-cell[data-hand]').length`)).toBe(169)
 

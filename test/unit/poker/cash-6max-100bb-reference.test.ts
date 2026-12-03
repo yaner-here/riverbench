@@ -3,7 +3,7 @@ import { studyHoldemSeatRanges, type StudyRangesByStreet } from '../../../app/fe
 import { CASH_6MAX_100BB_CHARTS as charts, CASH_6MAX_100BB_OPENERS as openers } from '../../../app/data/public/cash-6max-100bb-reference.ts'
 import { analyzePreflopActions, simulateHandProgression } from '../../../app/data/public/hand-progression.ts'
 import { parseRange } from '../../../app/data/public/poker.js'
-import { BB_VS_BTN_PRESET_ID, RANGE_STRATEGY_PRESETS, BTN_VS_BB_THREE_BET_PRESET_ID } from '../../../app/data/public/range-strategy-presets.ts'
+import { BB_VS_BTN_PRESET_ID, RANGE_STRATEGY_PRESETS, STUDY_OPENING_PRESETS, BTN_VS_BB_THREE_BET_PRESET_ID } from '../../../app/data/public/range-strategy-presets.ts'
 import { BB_VS_BTN_REFERENCE, BTN_VS_BB_THREE_BET_REFERENCE } from '../../../app/data/public/bb-vs-btn-reference.ts'
 import { studyHoldemPresetRange } from '../../../app/data/public/study-holdem-ranges.ts'
 import { parseRangeStrategyGrid, strategyRangeText } from '../../../app/data/public/range-strategies.ts'
@@ -13,11 +13,11 @@ const context = { gametype: 'Cash6mGeneral_6mNL50R50', depth: '100' }
 test('6-max 100 BB templates retain the published action combo counts and legal starting nodes', () => {
   expect(RANGE_STRATEGY_PRESETS.map(({ actorPos }) => actorPos)).toEqual([...openers, 'BB', 'BTN'])
   const expected = [
-    [190, 86, 204],
-    [250, 86, 256],
-    [338, 118, 288],
+    [256, 86, 204],
+    [334, 86, 256],
+    [394, 118, 288],
     [574, 188, 342],
-    [586, 236, 458],
+    [958, 236, 458],
   ]
   for (const [index, seat] of openers.entries()) {
     const { open, bbDefense } = charts[seat]
@@ -89,7 +89,7 @@ test('Study shares the five opening presets and selects BB defense by the preflo
   for (const [i, seat] of openers.entries()) {
     expect(defaults[seat]).toBe(charts[seat].open.range)
     const opened = simulateHandProgression({ ...context, preflopActions: [...Array(i).fill('F'), 'R2.5'].join('-') })
-    expect(studyHoldemSeatRanges(opened, drafts, context)[seat]).toBe(charts[seat].open.range)
+    expect(studyHoldemSeatRanges(opened, drafts, context)[seat]).toBe(charts[seat].open.raiseRange)
   }
   expect(defaults.BB).toBe(BB_VS_BTN_REFERENCE.callRange)
 
@@ -103,4 +103,12 @@ test('Study shares the five opening presets and selects BB defense by the preflo
   expect(studyHoldemSeatRanges(simulateHandProgression(short), drafts, short).UTG).toBe('*')
   drafts.preflop.UTG = 'AA'
   expect(studyHoldemSeatRanges(opening, drafts, context).UTG).toBe('AA')
+})
+
+test('Study has six seat charts and keeps real raise, limp, call and fold frequencies', () => {
+  expect(STUDY_OPENING_PRESETS.map(p => p.actorPos)).toEqual([...openers, 'BB'])
+  expect(charts.BTN.open.grid['22']).toEqual({ 'R2.5': 0.754 })
+  expect(charts.SB.open.grid.AA).toEqual({ raise: 0.5, C: 0.5 })
+  const limp = analyzePreflopActions('F-F-F-F-C-X', 6, 100, context.gametype)
+  expect(studyHoldemPresetRange(limp, 'SB', context)).toBe(charts.SB.open.callRange)
 })

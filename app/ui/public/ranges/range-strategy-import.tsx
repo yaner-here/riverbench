@@ -1,6 +1,6 @@
 import { on, type Handle } from 'remix/component'
 import { cards, parseRange } from '../../../data/public/poker.js'
-import { RANGE_STRATEGY_PRESETS, RANGE_STRATEGY_PRESET_SOURCES } from '../../../data/public/range-strategy-presets.ts'
+import { RANGE_STRATEGY_PRESETS, RANGE_STRATEGY_PRESET_SOURCES, STUDY_OPENING_PRESETS } from '../../../data/public/range-strategy-presets.ts'
 import { strategyRangeActions, strategyRangeText, type RangeStrategyAction, type RangeStrategyRecord } from '../../../data/public/range-strategies.ts'
 import { routes } from '../../../routes.ts'
 import { getUiLocale } from '../i18n/locale-scope.tsx'
@@ -8,12 +8,12 @@ import { listRangeStrategies } from './range-strategies-api.ts'
 import { RangeStrategyCard, watchRangeStrategyPalette } from './range-strategy-card.tsx'
 
 type ImportStatus = 'board' | 'blocked' | 'empty' | 'imported'
-type ImportStrategy = Pick<RangeStrategyRecord, 'id' | 'name' | 'depth' | 'grid'> & {
+export type ImportStrategy = Pick<RangeStrategyRecord, 'id' | 'name' | 'depth' | 'grid'> & {
   preset?: boolean
   defaultImportAction?: RangeStrategyAction
   raiseAction?: '3-bet' | '4-bet'
 }
-export type RangeStrategySelection = { id: string; action: RangeStrategyAction; label: string; range: string }
+export type RangeStrategySelection = { id: string; action: RangeStrategyAction; label: string; range: string; strategy: ImportStrategy }
 
 const actionLabels: Record<RangeStrategyAction, readonly [string, string]> = {
   continue: ['非弃牌范围', 'Non-fold range'],
@@ -47,7 +47,8 @@ export function RangeStrategyImport(handle: Handle<RangeStrategyImportProps>) {
   let importedTarget = ''
   let expanded = false
   const readPalette = watchRangeStrategyPalette(handle)
-  const presets = (): ImportStrategy[] => RANGE_STRATEGY_PRESETS.map(({ id, name, depth, grid, defaultImportAction, raiseAction }) => ({
+  const presets = (): ImportStrategy[] => (handle.props.testIdPrefix === 'study'
+    ? STUDY_OPENING_PRESETS : RANGE_STRATEGY_PRESETS).map(({ id, name, depth, grid, defaultImportAction, raiseAction }) => ({
     id: `preset:${id}`, name: name[getUiLocale(handle)], depth, grid, preset: true, defaultImportAction, raiseAction,
   }))
 
@@ -114,7 +115,7 @@ export function RangeStrategyImport(handle: Handle<RangeStrategyImportProps>) {
       status = undefined
       if (study) {
         const range = strategyRangeText(strategy.grid, action)
-        if (range) props.onSelect({ id: strategy.id, action, label: `${strategy.name} · ${actionLabel(strategy, action)}`, range })
+        if (range) props.onSelect({ id: strategy.id, action, label: `${strategy.name} · ${actionLabel(strategy, action)}`, range, strategy })
         else status = 'empty'
       } else {
         selectedId = strategy.id
@@ -172,16 +173,7 @@ export function RangeStrategyImport(handle: Handle<RangeStrategyImportProps>) {
               {text('到范围构建器保存策略', 'Save a strategy in the Range Builder')}
             </a>
           ) : renderCards(strategies, text('我的策略', 'My strategies'))}
-          {selected && study ? (
-            <div class="flex flex-wrap gap-1" role="group" aria-label={text('按行动频率加权', 'Weight by action frequency')}>
-              {actions.map((action) => (
-                <button key={action} type="button" class="rw-toggle-btn" aria-pressed={activeAction === action}
-                  data-tst={`study-range-action-${action}`} mix={on('click', () => choose(selected, action))}>
-                  {actionLabel(selected, action)}
-                </button>
-              ))}
-            </div>
-          ) : selected ? (
+          {selected && !study ? (
             <>
               <label class="flex min-w-0 flex-col gap-1">
                 <span class="text-text-secondary">{text('按行动频率加权', 'Weight by action frequency')}</span>

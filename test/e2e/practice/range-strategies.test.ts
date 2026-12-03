@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { computePreflopFallbackSpot } from '../../../app/data/public/preflop-spot.ts'
+import { studyOpeningChartRange } from '../../../app/data/public/study-holdem-ranges.ts'
 import { CASH_6MAX_100BB_OPENERS } from '../../../app/data/public/cash-6max-100bb-reference.ts'
 import { grid as handClasses, parseRange } from '../../../app/data/public/poker.js'
 import { createDrizzleStorageContext } from '../../../app/data/storage/index.ts'
@@ -371,7 +372,7 @@ test.skipIf(!findBrowserExecutable())('Practice compares the live draft and prev
     await openStudyRangeSettings(cdp)
     for (const seat of [...CASH_6MAX_100BB_OPENERS, 'BB'] as const) {
       await cdp.clickSelector(studyRangeTile('preflop', seat))
-      expect(await cdp.eval(`${control('study-street-range-input')}.value`)).toBe('*')
+      expect(await cdp.eval(`${control('study-street-range-input')}.value`)).toBe(studyOpeningChartRange(seat)!)
     }
     await cdp.eval(`localStorage.removeItem('${solverSettingsKey}')`)
     studyUrl.search = 'gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=F-F-F-R2.5-F-C&board=AsKd7c'

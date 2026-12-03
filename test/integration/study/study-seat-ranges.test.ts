@@ -84,6 +84,15 @@ test('six-seat Study preflop overrides reach the full-tree WASM without changing
   expect(await readPlan(opening)).toEqual(automatic)
 }, 25_000)
 
+test('Study passes the selected SB completion and BB defense frequencies to the WASM plan', async () => {
+  const sb = cash6Max100BbChart('SB')!.open
+  for (const [sbRange, bbRange] of [[sb.range, BB_VS_BTN_REFERENCE.range], [sb.callRange, BB_VS_BTN_REFERENCE.callRange]] as const) {
+    const plan = await readPlan(opening, { SB: sbRange, BB: bbRange })
+    expectSeatRange(plan, 'SB', sbRange, '')
+    expectSeatRange(plan, 'BB', bbRange, '')
+  }
+}, 25_000)
+
 test('NL25 30 BB BTN versus BB flop uses the opening preset and sourced call weights in the native model', async () => {
   const node = { preflop_actions: 'F-F-F-R2.5-F-C', board: 'Ts7h3s', history_spot: '0' }
   const plan = await readPlan(node)
