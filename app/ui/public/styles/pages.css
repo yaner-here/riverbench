@@ -891,14 +891,65 @@ button.rw-matrix-cell:hover,
   font-size: 0.9em;
 }
 
-.rw-poker-table .rw-felt-board :is(.rw-card-mini, .rw-card-tall) {
+.rw-felt-board {
+  --felt-board-card-width: 2rem;
+  --felt-board-gap: 0.375rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 26px;
+  /* Reserve the final row for chip placement while a new slot opens. */
+  min-inline-size: calc(var(--felt-board-card-count) * (var(--felt-board-card-width) + var(--felt-board-gap)) - var(--felt-board-gap));
+}
+
+.rw-felt-board[data-card-style='tall'] {
+  --felt-board-card-width: clamp(1.625rem, 8cqi, 2.125rem);
+}
+
+.rw-felt-board-card {
+  display: flex;
+  flex: none;
+  inline-size: var(--felt-board-card-width);
+}
+
+.rw-felt-board-card + .rw-felt-board-card {
+  margin-inline-start: var(--felt-board-gap);
+}
+
+.rw-felt-board :is(.rw-card-mini, .rw-card-tall) {
+  flex: none;
+  inline-size: var(--felt-board-card-width);
   font-size: 1.125em;
 }
 
-.rw-poker-table .rw-felt-board .rw-card-mini {
+.rw-felt-board .rw-card-mini {
   height: auto;
   min-height: 1.5rem;
   padding-block: 0.25em;
+}
+
+.rw-felt-board .rw-card-tall {
+  block-size: auto;
+  aspect-ratio: 17 / 24;
+  line-height: 1.15;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .rw-felt-board-card {
+    animation: rw-board-deal 260ms ease-out;
+  }
+}
+
+@keyframes rw-board-deal {
+  from {
+    inline-size: 0;
+    margin-inline-start: 0;
+    opacity: 0;
+    clip-path: inset(-8px 0 -8px -8px);
+  }
+  to {
+    clip-path: inset(-8px);
+  }
 }
 
 .rw-felt-ring {

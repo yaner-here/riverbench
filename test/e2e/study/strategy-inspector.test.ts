@@ -12,6 +12,90 @@ import { setupWorkbenchBrowser } from '../support/workbench.ts'
 describe('Study action rail and strategy inspector', () => {
   const getWorkbench = setupWorkbenchBrowser()
 
+  test('Study deals upright community cards with a centered slide and fade', async () => {
+    const { ctx, cdp: browser } = getWorkbench()
+    if (!browser) return
+    const spot = `${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-F-F-R2.5-F-C&flop_actions=X-X`
+    const table = '[data-tst="study-poker-table"]'
+    const board = `${table} [data-tst="table-board"]`
+    const slots = (selector: string) => `document.querySelectorAll('${selector} [data-board-card]')`
+    try {
+      await browser.setViewport(1440, 900)
+      await browser.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] })
+      await browser.navigate(`${spot}&board=Ts7h3s&history_spot=2`)
+      const positions = await browser.eval<{ cards: string[]; size: number[] }>(`(async () => {
+        const row = document.querySelector('${board}');
+        const slots = [...${slots(board)}];
+        await Promise.allSettled(row.getAnimations({ subtree: true }).map(animation => animation.finished));
+        const card = slots[0].firstElementChild.getBoundingClientRect();
+        return { cards: slots.map(slot => slot.dataset.boardCard), size: [card.width, card.height] };
+      })()`)
+      expect(positions).toEqual({ cards: ['Ts', '7h', '3s'], size: [34, 48] })
+
+      await browser.eval(`(() => {
+        const row = document.querySelector('${board}');
+        const oldSlots = [...${slots(board)}];
+        const centerX = (box) => (box.left + box.right) / 2;
+        const tableX = centerX(document.querySelector('${table}').getBoundingClientRect());
+        const oldLeft = oldSlots[0].getBoundingClientRect().left;
+        const observer = new MutationObserver(() => {
+          const cards = [...${slots(board)}];
+          if (cards.length !== 4) return;
+          observer.disconnect();
+          const animation = cards[3].getAnimations().find(animation => animation.animationName === 'rw-board-deal');
+          if (!animation) { window.studyDeal = { error: 'Missing entry animation' }; return; }
+          animation.pause();
+          const duration = animation.effect.getTiming().duration;
+          const frames = [0, 0.5, 1].map(fraction => {
+            animation.currentTime = duration * fraction;
+            const first = cards[0].getBoundingClientRect();
+            const last = cards[3].getBoundingClientRect();
+            return {
+              shift: first.left - oldLeft,
+              centerOffset: (first.left + last.right) / 2 - tableX,
+              opacity: Number(getComputedStyle(cards[3]).opacity),
+            };
+          });
+          animation.finish();
+          window.studyDeal = { frames, reused: oldSlots.every((card, index) => cards[index] === card) };
+        });
+        observer.observe(row, { childList: true });
+      })()`)
+      await browser.clickSelector('[data-tst="btn-deal-random-turn"]')
+      const deadline = Date.now() + 3_000
+      while (Date.now() < deadline && !(await browser.eval('Boolean(window.studyDeal)'))) await sleep(25)
+      const deal = await browser.eval<{ reused: boolean; frames: { shift: number; centerOffset: number; opacity: number }[] }>('window.studyDeal ?? null')
+      expect(deal).toMatchObject({ reused: true })
+      const [start, middle, end] = deal.frames
+      expect(start!.shift).toBeCloseTo(0, 1)
+      expect(middle!.shift).toBeLessThan(start!.shift)
+      expect(end!.shift).toBeLessThan(middle!.shift)
+      expect([start!.opacity, end!.opacity]).toEqual([0, 1])
+      expect(middle!.opacity).toBeGreaterThan(0)
+      expect(middle!.opacity).toBeLessThan(1)
+      for (const frame of deal.frames) expect(Math.abs(frame.centerOffset)).toBeLessThanOrEqual(1)
+
+      await browser.setViewport(320, 800)
+      await browser.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+      await browser.navigate(`${spot}&board=Ts7h3sAd2c&turn_actions=X-X&history_spot=4`)
+      expect(await browser.eval(`(() => {
+        const row = document.querySelector('${board}');
+        const cards = [...${slots(board)}].map(slot => slot.firstElementChild.getBoundingClientRect());
+        const ring = row.closest('.rw-felt-ring').getBoundingClientRect();
+        return {
+          count: cards.length,
+          upright: cards.every(card => card.height > card.width),
+          centered: Math.abs(cards[0].left + cards.at(-1).right - ring.left - ring.right) < 2,
+          inside: cards[0].left >= ring.left && cards.at(-1).right <= ring.right,
+          animations: row.getAnimations({ subtree: true }).length,
+        };
+      })()`)).toEqual({ count: 5, upright: true, centered: true, inside: true, animations: 0 })
+    } finally {
+      await browser.send('Emulation.setEmulatedMedia', { features: [] })
+      await browser.setViewport(1440, 900)
+    }
+  }, 25_000)
+
   test('Study opens the library filters by default and allows collapsing them', async () => {
     const { ctx, cdp: browser } = getWorkbench()
     if (!browser) return

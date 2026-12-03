@@ -492,9 +492,14 @@ export function PokerTable(handle: Handle<PokerTableProps>) {
             <span class="rw-pot-chip" aria-hidden="true" />
             <span>POT {totalBb} BB{potSuffix ? ` · ${potSuffix}` : null}</span>
           </div>
-          <div class="rw-felt-board flex items-center gap-1.5 min-h-[26px]" data-tst="table-board">
+          <div class="rw-felt-board" data-tst="table-board" data-card-style={boardCardStyle}
+            style={{ '--felt-board-card-count': String(boardCards.length) }}>
             {boardCards.length > 0 ? (
-              boardCards.map((c) => <CardMini key={c.code} rank={c.rank} suit={c.suit} tall={boardCardStyle === 'tall'} />)
+              boardCards.map(({ code, rank, suit }) => (
+                <span key={code} class="rw-felt-board-card" data-board-card={code}>
+                  <CardMini rank={rank} suit={suit} tall={boardCardStyle === 'tall'} />
+                </span>
+              ))
             ) : (
               <span class="font-medium tracking-wide text-text-secondary/85">{emptyBoard}</span>
             )}

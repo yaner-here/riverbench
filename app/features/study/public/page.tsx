@@ -2627,6 +2627,7 @@ export const StudyPage = clientEntry(
                 <PokerTable
                   testId="study-poker-table"
                   showChipStacks
+                  boardCardStyle="tall"
                   activeSeatPos={tableSeats.find((seat) => seat.isHero)?.pos}
                   potBb={settlement ? 0 : spot.potBb}
                   boardCards={boardCardsList}
