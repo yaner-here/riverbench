@@ -1,10 +1,25 @@
-import { grid } from '../../../../data/public/poker.js'
+import { grid, ranks } from '../../../../data/public/poker.js'
 import { rangeCellBoundaries, rangeStrategyActionKind, type RangeStrategyGrid } from '../../../../data/public/range-strategies.ts'
 import { rangeCellColorTokens } from '../../../../ui/public/ranges/range-strategy-card.tsx'
 
 export type RangeBrush = 'Raise' | 'Call' | 'Check' | 'Fold'
 export type RangeDifficulty = 'easy' | 'medium' | 'hard'
 export type RangeGridState = RangeStrategyGrid
+
+const highRanks = 'AKQJT'
+const isConnector = (hand: string) => Math.abs(ranks.indexOf(hand[0]!) - ranks.indexOf(hand[1]!)) === 1
+
+export const rangePaintGroups = {
+  connectors: grid.filter(isConnector),
+  pairs: grid.filter((hand) => hand.length === 2),
+  suited: grid.filter((hand) => hand.endsWith('s')),
+  highCard: grid.filter((hand) => highRanks.includes(hand[0]!) || highRanks.includes(hand[1]!)),
+  twoHighCards: grid.filter((hand) => highRanks.includes(hand[0]!) && highRanks.includes(hand[1]!)),
+  suitedAces: grid.filter((hand) => hand.startsWith('A') && hand.endsWith('s')),
+  suitedConnectors: grid.filter((hand) => hand.endsWith('s') && isConnector(hand)),
+}
+
+export type RangePaintGroup = keyof typeof rangePaintGroups
 
 const rangeCellColors = rangeCellColorTokens.map((token) => `var(${token})`)
 

@@ -8,6 +8,54 @@ import { findBrowserExecutable, sleep, launchBrowserAndConnect } from '../suppor
 import { openStudyRangeSettings, studyRangeTile, selectStudyRangeStreet, setStudyStreetRange, configureStudySolver } from '../support/study-controls.ts'
 import { assertNoOverflow } from '../support/layout.ts'
 
+test.skipIf(!findBrowserExecutable())('Practice batch brush paints with the current action and weight and undoes the group in one step', async () => {
+  const storage = createDrizzleStorageContext({ workbenchDbPath: ':memory:', gtoDbPath: ':memory:', seedDefaults: true })
+  const app = createAppRouter({ storage })
+  const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: (request) => app.fetch(request) })
+  let browser: Awaited<ReturnType<typeof launchBrowserAndConnect>> | undefined
+  try {
+    browser = await launchBrowserAndConnect(findBrowserExecutable()!)
+    const { cdp } = browser
+    const tst = (name: string) => `[data-tst="${name}"]`
+    const select = (name: string) => cdp.clickSelector(tst(name))
+    const batch = (group: string) => cdp.clickSelector(`${tst('range-brush-controls')} ${tst(`range-brush-batch-${group}`)}`)
+    const markedHands = () => cdp.eval<Record<string, string>>(`Object.fromEntries(Array.from(
+      document.querySelectorAll('[data-tst^="range_table_cell_0_"] small'),
+      (weight) => [weight.previousElementSibling.textContent, weight.textContent],
+    ))`)
+
+    await cdp.navigate(new URL('/practice/range', server.url).href)
+    await select('range_table_cell_0_0')
+    await cdp.clickSelector(`${tst('gwbtn_painter')} button:nth-child(2)`)
+    await cdp.clickSelector('[role="group"][aria-label="画笔频率权重"] button:nth-child(3)')
+    await batch('connectors')
+
+    const painted = await markedHands()
+    expect(Object.keys(painted)).toHaveLength(25)
+    expect(painted).toMatchObject({ AA: '100%', AKs: '50%', AKo: '50%', '32s': '50%' })
+    expect(painted.A2s).toBeUndefined()
+    expect(await cdp.eval<string>(`document.querySelector('${tst('range_table_cell_0_1')}').getAttribute('style')`)).toContain('var(--clr-C)')
+
+    await select('btn-rb-undo')
+    expect(await markedHands()).toEqual({ AA: '100%' })
+    await select('btn-rb-redo')
+    expect(await markedHands()).toEqual(painted)
+    await cdp.clickSelector(`${tst('gwbtn_painter')} button:nth-child(4)`)
+    await batch('connectors')
+    expect(await markedHands()).toEqual({ AA: '100%' })
+
+    await cdp.setViewport(390, 844)
+    await assertNoOverflow(cdp, 'Practice batch brush @390x844')
+    await select('range-editor-view-gto')
+    expect(await cdp.eval(`document.querySelector('${tst('range-brush-controls')}')`)).toBeNull()
+    expect(cdp.exceptions).toEqual([])
+  } finally {
+    await browser?.closeBrowser()
+    await server.stop(true)
+    storage.close()
+  }
+}, 35_000)
+
 test.skipIf(!findBrowserExecutable())('Practice omits unverified UTG 100 BB references and summarizes the verified matrix', async () => {
   const storage = createDrizzleStorageContext({ workbenchDbPath: ':memory:', gtoDbPath: ':memory:', seedDefaults: true })
   const app = createAppRouter({ storage })

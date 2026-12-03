@@ -1,7 +1,6 @@
 import { on, type Handle } from 'remix/component'
-import { ranks } from '../../../../data/public/poker.js'
 import type { SpotSolutionPayload } from '../types.ts'
-import { rangeBrushColors, type RangeBrush, type RangeBuilderHistory } from './engine.ts'
+import { rangeBrushColors, type RangeBrush, type RangeBuilderHistory, type RangePaintGroup } from './engine.ts'
 import type { RangeDraftAssessment } from './range-grid.tsx'
 import { practiceCopy } from '../copy.ts'
 
@@ -12,22 +11,35 @@ const BRUSH_LABELS: Record<RangeBrush, [string, string]> = {
   Fold: ['弃牌 / 清除', 'Fold / Clear'],
 }
 
+const BATCH_BRUSH_LABELS = [
+  ['connectors', '连张', 'Connectors'],
+  ['pairs', '口袋对', 'Pocket pairs'],
+  ['suited', '同花', 'Suited hands'],
+  ['highCard', '至少一张高牌', 'At least one high card'],
+  ['twoHighCards', '双高张', 'Two high cards'],
+  ['suitedAces', '同花 Ax', 'Suited Ax'],
+  ['suitedConnectors', '同花连张', 'Suited connectors'],
+] as const satisfies ReadonlyArray<readonly [RangePaintGroup, string, string]>
+
+export type RangeInspectorTab = 'summary' | 'hands'
+
 type RangeBuilderBrushControlsProps = {
   weightPct: number
   brush: RangeBrush
   readOnly: boolean
   onBrushClick: (brush: RangeBrush) => void
   onWeightPctClick: (w: number) => void
+  onPaintCategory: (group: RangePaintGroup) => void
 }
 
 export function RangeBuilderBrushControls(handle: Handle<RangeBuilderBrushControlsProps>) {
   return () => {
     const { text } = practiceCopy(handle)
-    const { weightPct, brush, readOnly, onBrushClick, onWeightPctClick } = handle.props
+    const { weightPct, brush, readOnly, onBrushClick, onWeightPctClick, onPaintCategory } = handle.props
     if (readOnly) return null
 
     return (
-      <div class="rw-surface rounded-xl border border-white/10 bg-paper-elevation1 p-4 flex flex-col gap-3">
+      <div class="rw-surface rounded-xl border border-white/10 bg-paper-elevation1 p-4 flex flex-col gap-3" data-tst="range-brush-controls">
         <div class="flex items-center justify-between">
           <strong class="text-[14px]">{text('绘制画笔', 'Action brush')}</strong>
           <span class="text-[12px] text-primary-main font-semibold">{text('权重', 'Weight')} {weightPct}%</span>
@@ -70,22 +82,38 @@ export function RangeBuilderBrushControls(handle: Handle<RangeBuilderBrushContro
           </div>
         </div>
 
+        <div class="flex flex-col gap-1.5 border-t border-white/10 pt-2.5">
+          <span class="text-[11px] text-text-secondary">{text('按牌型批量涂抹', 'Paint by hand group')}</span>
+          <div class="flex flex-wrap gap-1.5" role="group" aria-label={text('按牌型批量涂抹', 'Paint by hand group')}>
+            {BATCH_BRUSH_LABELS.map(([group, zh, en]) => (
+              <button
+                key={group}
+                type="button"
+                class="rw-filter-pill"
+                data-tst={`range-brush-batch-${group}`}
+                mix={on('click', () => onPaintCategory(group))}
+              >
+                {text(zh, en)}
+              </button>
+            ))}
+          </div>
+          <span class="text-[11px] text-text-secondary">{text('高牌为 T、J、Q、K、A', 'High cards are T, J, Q, K, A')}</span>
+        </div>
       </div>
     )
   }
 }
 
 type RangeBuilderInspectorProps = {
-  inspectorTab: 'filters' | 'summary' | 'hands'
+  inspectorTab: RangeInspectorTab
   gradeResult: RangeDraftAssessment | null
   raiseWeightSum: number
   callWeightSum: number
   activeHand: string
   history: RangeBuilderHistory
-  paintCategory: (predicate: (hc: string) => boolean) => void
   gtoSpot: SpotSolutionPayload | null
   readOnly: boolean
-  onInspectorTabClick: (id: 'filters' | 'summary' | 'hands') => void
+  onInspectorTabClick: (id: RangeInspectorTab) => void
 }
 
 export function RangeBuilderInspector(handle: Handle<RangeBuilderInspectorProps>) {
@@ -99,7 +127,6 @@ export function RangeBuilderInspector(handle: Handle<RangeBuilderInspectorProps>
       callWeightSum,
       activeHand,
       history,
-      paintCategory,
       gtoSpot,
       readOnly,
       onInspectorTabClick,
@@ -110,13 +137,12 @@ export function RangeBuilderInspector(handle: Handle<RangeBuilderInspectorProps>
     const tabs = [
       ['summary', text('概览', 'Overview'), 'tab_summary'],
       ['hands', text('手牌', 'Hands'), 'tab_hands'],
-      ['filters', text('批量编辑', 'Batch edit'), 'tab_filters'],
     ] as const
 
     return (
       <div class="rw-surface rounded-xl border border-white/10 bg-paper-elevation1 p-3.5 flex flex-col gap-3">
         <div class="rw-toggle-group w-full" role="group" aria-label={text('范围详情', 'Range details')}>
-          {tabs.filter(([id]) => !readOnly || id !== 'filters').map(([id, label, tst]) => (
+          {tabs.map(([id, label, tst]) => (
             <button
               key={id}
               type="button"
@@ -190,39 +216,6 @@ export function RangeBuilderInspector(handle: Handle<RangeBuilderInspectorProps>
                 ))}
               </div>
             ) : readOnly ? <div class="text-[11px] text-text-secondary">{text('此牌型没有参考频率。', 'No reference frequencies for this hand class.')}</div> : null}
-          </div>
-        ) : null}
-
-        {inspectorTab === 'filters' && !readOnly ? (
-          <div class="flex flex-wrap gap-1.5 text-[11px]">
-            <button
-              type="button"
-              class="rw-filter-pill"
-              mix={on('click', () => paintCategory((hc) => hc.length === 2))}
-            >
-              {text('涂抹所有口袋对', 'Paint all pocket pairs')}
-            </button>
-            <button
-              type="button"
-              class="rw-filter-pill"
-              mix={on('click', () => paintCategory((hc) => hc[0] === 'A' && hc.endsWith('s')))}
-            >
-              {text('涂抹同花 Ax', 'Paint suited Ax')}
-            </button>
-            <button
-              type="button"
-              class="rw-filter-pill"
-              mix={on('click', () => paintCategory((hc) => hc.endsWith('s') && Math.abs(ranks.indexOf(hc[0]!) - ranks.indexOf(hc[1]!)) === 1))}
-            >
-              {text('涂抹同花连张', 'Paint suited connectors')}
-            </button>
-            <button
-              type="button"
-              class="rw-filter-pill"
-              mix={on('click', () => paintCategory((hc) => 'AKQJT'.includes(hc[0]!) && 'AKQJT'.includes(hc[1]!)))}
-            >
-              {text('涂抹两张高牌', 'Paint broadways')}
-            </button>
           </div>
         ) : null}
       </div>

@@ -14,14 +14,16 @@ import {
   mapUserGridToSpotActions,
   paintRangeCell,
   pushRangeSnapshot,
+  rangePaintGroups,
   redoRangeHistory,
   undoRangeHistory,
   type RangeBrush,
   type RangeGridState,
+  type RangePaintGroup,
 } from './engine.ts'
 import { apiGetSpotSolution } from '../api.ts'
 import { RangeBuilderGrid, type RangeViewMode } from './range-grid.tsx'
-import { RangeBuilderBrushControls, RangeBuilderInspector } from './inspector.tsx'
+import { RangeBuilderBrushControls, RangeBuilderInspector, type RangeInspectorTab } from './inspector.tsx'
 import { RangeStrategyLibrary } from './strategy-library.tsx'
 import { practiceCopy } from '../copy.ts'
 
@@ -115,7 +117,7 @@ export function PracticeRangeBuilderView(handle: Handle) {
 
   let activeHand = 'AKs'
   let viewMode: RangeViewMode = 'user'
-  let inspectorTab: 'summary' | 'hands' | 'filters' = 'summary'
+  let inspectorTab: RangeInspectorTab = 'summary'
   let reference: RangeReference = { status: 'idle' }
   let loadSeq = 0
   let savedStrategies: RangeStrategyRecord[] = []
@@ -300,11 +302,11 @@ export function PracticeRangeBuilderView(handle: Handle) {
     void handle.update()
   }
 
-  const paintCategory = (predicate: (hc: string) => boolean) => {
-    let next = cloneGridState(history.present)
+  const paintCategory = (group: RangePaintGroup) => {
+    let next = history.present
     const code = resolveBrushCode(brush)
-    for (const hc of grid) {
-      if (predicate(hc)) next = paintWithBrush(next, hc, code)
+    for (const hand of rangePaintGroups[group]) {
+      next = paintWithBrush(next, hand, code)
     }
     history = pushRangeSnapshot(history, next)
     void handle.update()
@@ -373,7 +375,7 @@ export function PracticeRangeBuilderView(handle: Handle) {
       weightPct = w
       void handle.update()
     }
-    const onInspectorTabClick = (id: 'filters' | 'summary' | 'hands') => {
+    const onInspectorTabClick = (id: RangeInspectorTab) => {
       inspectorTab = id
       void handle.update()
     }
@@ -439,6 +441,7 @@ export function PracticeRangeBuilderView(handle: Handle) {
               readOnly={viewMode === 'gto'}
               onBrushClick={onBrushClick}
               onWeightPctClick={onWeightPctClick}
+              onPaintCategory={paintCategory}
             />
 
             <RangeBuilderInspector
@@ -448,7 +451,6 @@ export function PracticeRangeBuilderView(handle: Handle) {
               callWeightSum={callWeightSum}
               activeHand={activeHand}
               history={history}
-              paintCategory={paintCategory}
               gtoSpot={gtoSpot}
               readOnly={viewMode === 'gto'}
               onInspectorTabClick={onInspectorTabClick}

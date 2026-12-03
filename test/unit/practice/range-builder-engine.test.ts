@@ -7,9 +7,25 @@ import {
   mapUserGridToSpotActions,
   paintRangeCell,
   pushRangeSnapshot,
+  rangePaintGroups,
   redoRangeHistory,
   undoRangeHistory,
 } from '../../../app/features/practice/public/range-builder/engine.ts'
+
+test.each([
+  ['connectors', 24, ['AKo', 'T9o', '32s'], ['A2s', 'TT', 'T8s']],
+  ['pairs', 13, ['AA', 'TT', '22'], ['AKs', 'AKo']],
+  ['suited', 78, ['AKs', 'A2s', '32s'], ['AA', 'AKo']],
+  ['highCard', 105, ['A2s', 'T9o', 'TT'], ['99', '98s']],
+  ['twoHighCards', 25, ['ATo', 'QJs', 'TT'], ['A9s', 'T9o', '99']],
+  ['suitedAces', 12, ['AKs', 'A2s'], ['AA', 'AKo', 'KQs']],
+  ['suitedConnectors', 12, ['AKs', '32s'], ['AKo', 'A2s', 'T8s']],
+] as const)('%s selects the expected Hold’em hand classes', (group, count, included, excluded) => {
+  const hands = rangePaintGroups[group]
+  expect(hands).toHaveLength(count)
+  for (const hand of included) expect(hands).toContain(hand)
+  for (const hand of excluded) expect(hands).not.toContain(hand)
+})
 
 test('undo and redo restore the painted range grid', () => {
   let h = createRangeHistory({})
