@@ -91,7 +91,9 @@ function TrainerStrategyMatrix(handle: Handle<{
         <p class="text-[11px] leading-relaxed text-text-secondary">
           {text('按手型汇总。', 'Grouped by hand class. ')}{spot.handCoverage ? text('灰格无可配对组合。', 'Gray cells have no compatible combos. ') : text('灰格暂无策略。', 'Gray cells have no strategy. ')}
           {hasUnsampled ? text('斜纹格有输入组合，但求解抽样未覆盖。', 'Striped cells have input combos outside the solver sample. ') : null}
-          {coverage ? <span> {text('浏览器两人近似', 'Heads-up browser approximation')} · {spot.actorPos} {coverage.heroSolved}/{coverage.heroInput} · {spot.villainPos} {coverage.villainSolved}/{coverage.villainInput} {text('个组合。', 'combos.')}</span> : null}
+          {coverage ? <span> {spot.solverProvenance?.source === 'database' ? text('双人缓存策略', 'Cached heads-up strategy') : text('浏览器两人近似', 'Heads-up browser approximation')} · {spot.actorPos} {coverage.heroSolved}/{coverage.heroInput} · {spot.villainPos} {coverage.villainSolved}/{coverage.villainInput} {text('个组合。', 'combos.')}</span> : null}
+          {spot.solverProvenance?.match === 'subtree' ? text('沿用上一决策的求解树。', 'Continuing the previous solve tree.') : null}
+          {spot.solverProvenance?.match === 'resolve' ? text('使用行动后的范围重新求解。', 'Solved again with action-conditioned ranges.') : null}
         </p>
       </div>
     )

@@ -11,6 +11,8 @@ export class StudySeatRangeError extends Error {
 
 export interface SpotLookupOptions {
   cachePolicy: 'prefer' | 'bypass' | 'only'
+  actorPos?: string
+  villainPos?: string
   wantsLivePreflop: boolean
   algorithm: LivePreflopAlgorithm
 }

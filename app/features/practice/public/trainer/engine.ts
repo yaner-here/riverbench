@@ -10,6 +10,7 @@ import { hasConditionalGtoStats } from '../../../../data/public/gto-sample-evide
 import { computePreflopFallbackSpot } from '../../../../data/public/preflop-spot.ts'
 import { getTrainerInputRanges } from './engine/deal.ts'
 import { analyzePreflopActions, inferPlayersCountFromGametype } from '../../../../data/public/hand-progression.ts'
+import { gtoSolver, preparePostflopModel, type CachePolicy, type SolverCursor } from '../../../../data/public/gto-solver.ts'
 import { runBrowserCfrSolve } from '../../../../data/public/solver-client.ts'
 import { solveCustomSpotInBrowser } from '../../../../data/public/browser-cfr.ts'
 
@@ -92,6 +93,8 @@ export async function resolveTrainerSpotSolution(params: {
   villainRange?: string
   preferredHeroHands?: readonly string[]
   difficulty?: 'standard' | 'simple'
+  postflopCachePolicy?: CachePolicy
+  continuation?: SolverCursor
   requireConditionalStats?: boolean
 }): Promise<{ spot: SpotSolutionPayload; sourceMode: 'precomputed' | 'browser-cfr' }> {
   if (/^PLO[45]/i.test(params.gametype)) throw new Error('训练器目前支持两张底牌的德州扑克。')
@@ -120,6 +123,7 @@ export async function resolveTrainerSpotSolution(params: {
     heroOverride,
     villainOverride,
     params.difficulty ?? 'standard',
+    params.postflopCachePolicy ?? 'prefer',
   ].join('|')
   const preferredHeroHands = boardNorm ? [] : [...new Set((params.preferredHeroHands ?? []).flatMap((raw) => {
     const name = raw.trim()
@@ -139,8 +143,35 @@ export async function resolveTrainerSpotSolution(params: {
     ? lookupHandStrategy(baseline, [hand.slice(0, 2), hand.slice(2)]).source !== 'unavailable'
     : Boolean(getTrainerActionMix(baseline.actions, baseline.matrix[hand]?.probs))) ? baseline : undefined)
   const requireConditionalStats = params.requireConditionalStats ?? true
-  if (cached && (!requireConditionalStats || hasConditionalGtoStats(cached))) {
+  if (!params.continuation && cached && (!requireConditionalStats || hasConditionalGtoStats(cached))) {
     return { spot: cached, sourceMode: cached.solvedInBrowser ? 'browser-cfr' : 'precomputed' }
+  }
+
+  if (boardNorm.length >= 6) {
+    const location = { gametype: params.gametype, depth: params.depth, board: boardNorm,
+      preflopActions: params.preflopActions, flopActions: params.flopActions ?? '', turnActions: params.turnActions ?? '',
+      riverActions: params.riverActions ?? '', historySpot: params.historySpot ?? 0 }
+    const { heroRange, villainRange } = getTrainerInputRanges(params)
+    const oop = params.heroRelPos === 'OOP'
+    const facing = params.isFacingBet ? params.facingBetBb ?? 0 : 0
+    const model = preparePostflopModel(location, { board: boardNorm, actor: params.heroRelPos,
+      actorPos: params.actorPos, villainPos: params.villainPos, pot: Math.max(.5, params.potBb - facing),
+      displayPotBb: params.potBb, stack: params.stackBb, facingBetBb: facing,
+      oopRange: oop ? heroRange : villainRange, ipRange: oop ? villainRange : heroRange,
+      betSizes: params.difficulty === 'simple' ? [50] : [33, 75, 125], iterations: 180,
+    }, params.continuation?.ranges ?? { [params.actorPos]: heroOverride, [params.villainPos]: villainOverride })
+    const result = await gtoSolver.solve({ location, model, policy: params.postflopCachePolicy ?? 'prefer',
+      acceptPublishedProfile: !hasExplicitRanges && params.difficulty !== 'simple',
+      requireActionEvs: requireConditionalStats, continuation: params.continuation, potType: params.potType })
+    const moved = !model.bettingNode && result.solvedInBrowser ? params.committedBb ?? 0 : 0
+    const spot: SpotSolutionPayload = { ...result, heroInputRange: oop ? model.oopRange : model.ipRange,
+      actions: moved ? result.actions.map(action => {
+        if (action.kind !== 'raise' && action.kind !== 'allin') return action
+        const sizeBb = Number(((action.sizeBb ?? 0) + moved).toFixed(2))
+        return { ...action, sizeBb, label: (action.kind === 'raise' ? 'Raise ' : 'Allin ') + sizeBb }
+      }) : result.actions }
+    if (!params.continuation) cacheTrainerResult(spotCache, cacheKey, spot)
+    return { spot, sourceMode: spot.solvedInBrowser ? 'browser-cfr' : 'precomputed' }
   }
 
   // A library policy is keyed by the public node and cannot account for edited ranges.
@@ -163,38 +194,34 @@ export async function resolveTrainerSpotSolution(params: {
   }
 
   // 2. Fallback to Browser CFR Web Worker (ZERO server-side dynamic solver calls)
-  const isPreflop = boardNorm.length < 6
-  const preflop = isPreflop ? computePreflopFallbackSpot({
+  const preflop = computePreflopFallbackSpot({
     gametype: params.gametype,
     depth: params.depth,
     preflopActions: params.preflopActions,
     historySpot: params.historySpot ?? 0,
     solve: false,
-  }) : undefined
-  if (preflop && preflop.actions.length === 0) throw new Error('此翻前节点已结束，请选择仍有行动的节点。')
+  })
+  if (preflop.actions.length === 0) throw new Error('此翻前节点已结束，请选择仍有行动的节点。')
 
-  const actorPos = preflop?.actorPos ?? params.actorPos
-  const villainPos = preflop?.villainPos ?? params.villainPos
-  const actorSide = preflop && actorPos !== params.actorPos
+  const actorPos = preflop.actorPos
+  const villainPos = preflop.villainPos
+  const actorSide = actorPos !== params.actorPos
     ? inferRelPos(actorPos as SeatPos, villainPos as SeatPos)
     : params.heroRelPos
   const { heroRange, villainRange } = getTrainerInputRanges({
     ...params, board: boardNorm, actorPos, villainPos, heroRange: heroOverride, villainRange: villainOverride,
   })
   const [oopRange, ipRange] = actorSide === 'OOP' ? [heroRange, villainRange] : [villainRange, heroRange]
-  let facingAmt = params.isFacingBet ? Math.max(0, Number(params.facingBetBb ?? 0)) : 0
-  if (preflop) {
-    const replay = analyzePreflopActions(params.preflopActions, inferPlayersCountFromGametype(params.gametype), Number(params.depth), params.gametype)
-    facingAmt = Math.max(0, replay.highestBet - (replay.committed[actorPos] ?? 0))
-  }
-  const displayPot = preflop?.potBb ?? params.potBb
+  const replay = analyzePreflopActions(params.preflopActions, inferPlayersCountFromGametype(params.gametype), Number(params.depth), params.gametype)
+  const facingAmt = Math.max(0, replay.highestBet - (replay.committed[actorPos] ?? 0))
+  const displayPot = preflop.potBb
   const cfrPot = Math.max(0.5, Number((displayPot - facingAmt).toFixed(2)))
   const solveReq = {
     board: boardNorm,
     pot: cfrPot,
     displayPotBb: displayPot,
-    stack: preflop ? (Number(params.depth) || params.stackBb) : params.stackBb,
-    displayStackBb: preflop?.stackBb,
+    stack: Number(params.depth) || params.stackBb,
+    displayStackBb: preflop.stackBb,
     oopRange,
     ipRange,
     betSizes: params.difficulty === 'simple' ? [50] : [33, 75, 125],
@@ -203,14 +230,13 @@ export async function resolveTrainerSpotSolution(params: {
     actorPos,
     villainPos,
     facingBetBb: facingAmt,
-    customActions: preflop?.actions,
+    customActions: preflop.actions,
     sampleRangeByWeight: hasExplicitRanges,
     preferredHeroHands,
-    sizeUnit: preflop ? 'bb' as const : undefined,
+    sizeUnit: 'bb' as const,
   }
   const solved =
     typeof window !== 'undefined' ? await runBrowserCfrSolve(solveReq) : solveCustomSpotInBrowser(solveReq)
-  const committedBb = params.committedBb ?? 0
 
   const payload: SpotSolutionPayload = {
     spotKey: solved.spotKey,
@@ -233,11 +259,7 @@ export async function resolveTrainerSpotSolution(params: {
     rangeCoverage: solved.rangeCoverage,
     handCoverage: solved.handCoverage,
     heroInputRange: heroRange,
-    actions: !preflop && committedBb > 0 ? solved.actions.map((action) => {
-      if (action.kind !== 'raise' && action.kind !== 'allin') return action
-      const sizeBb = Number(((action.sizeBb ?? 0) + committedBb).toFixed(2))
-      return { ...action, sizeBb, label: `${action.kind === 'raise' ? 'Raise' : 'Allin'} ${sizeBb}` }
-    }) : solved.actions,
+    actions: solved.actions,
     heroRangeCount: solved.heroRangeCount || Object.values(solved.matrix).reduce((s, c) => s + c.combos, 0),
     villainRangeCount: solved.villainRangeCount,
     avgEv: solved.avgEv,

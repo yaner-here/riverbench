@@ -7,6 +7,8 @@ import { grid } from './poker.js'
 import type { BrowserSolveRequest, BrowserSolveResult } from './solver-client.ts'
 
 export interface SpotSolutionModel {
+  solverCursor?: import('./gto-solver.ts').SolverCursor
+  solverProvenance?: { source: 'wasm' | 'database'; solutionId: string; match: 'subtree' | 'resolve' | 'root' | 'model' | 'published-profile'; parentId?: string }
   spotKey: string
   gametype: string
   depth: string

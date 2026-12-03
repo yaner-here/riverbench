@@ -226,6 +226,7 @@ test('GTO 0000 remains readable and migrates lookup keys and compressed decision
       const repo = new DrizzleGtoLibraryRepository(library.db)
       expect(repo.listGameModes()).toMatchObject([{ id: query.gametype, nodeCount: 1 }])
       expect(repo.getSpotSolution(query)).toMatchObject(spot)
+      expect(repo.getSpotSolution({ ...query, modelId: '0'.repeat(64) })).toMatchObject(spot)
       expect(repo.listAggregatedReports({ gametype: query.gametype, depth: query.depth, preflopActions: query.preflopActions }))
         .toMatchObject({ total: 1, rows: [{ flop: query.board, potBb: 5.5 }] })
     }
@@ -250,7 +251,7 @@ test('GTO 0000 remains readable and migrates lookup keys and compressed decision
       const migrated = openGtoLibrarySqlite(path, { readonly: false })
       try {
         const tables = applicationTables(migrated.sqlite)
-        expect(tables).toHaveLength(3)
+        expect(tables).toHaveLength(4)
         expectIntegerPrimaryKeys(migrated.sqlite, tables)
         verify(migrated)
         expect(migrated.sqlite.query('SELECT id, spot_key FROM gto_nodes').all()).toEqual([{ id: 1, spot_key: spot.spotKey }])

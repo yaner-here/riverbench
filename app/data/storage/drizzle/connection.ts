@@ -74,6 +74,10 @@ export function openGtoLibrarySqlite(
     const migrateLegacy = legacy && options.migrateLegacy && canWriteGtoLibrary(dbPath) &&
       sqlite.query("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='__drizzle_migrations'").get()
     if (!migrateLegacy) {
+      // Older read-only catalogs contain published profiles only.
+      if (!sqlite.query("SELECT 1 FROM sqlite_schema WHERE name='gto_model_solutions'").get()) {
+        sqlite.exec('CREATE TEMP VIEW gto_model_solutions AS SELECT NULL AS id, NULL AS model_id, NULL AS payload_zstd WHERE 0')
+      }
       if (legacy) {
         // Project legacy catalogs into the current read schema without writing the source file.
         sqlite.exec(`

@@ -11,7 +11,7 @@ import type {
 } from '../../public/gto-library-types.ts'
 import type { IGtoLibraryRepository } from '../interfaces.ts'
 import type { GtoDb } from './connection.ts'
-import { gtoFlopReports, gtoGameModes, gtoNodes } from './schema.ts'
+import { gtoFlopReports, gtoGameModes, gtoModelSolutions, gtoNodes } from './schema.ts'
 
 const decoder = new TextDecoder('utf-8', { fatal: true })
 
@@ -68,6 +68,15 @@ export class DrizzleGtoLibraryRepository implements IGtoLibraryRepository {
     const board = query.board ?? ''
     const historySpot = query.historySpot ?? 0
 
+    if (query.modelId) {
+      const row = this.db.select().from(gtoModelSolutions).where(eq(gtoModelSolutions.modelId, query.modelId)).get()
+      if (row) {
+        const spot: GtoSpotPayload = JSON.parse(decoder.decode(Bun.zstdDecompressSync(new Uint8Array(row.payloadZstd))))
+        if (spot.modelId === query.modelId && spot.gametype === query.gametype && spot.depth === query.depth &&
+          spot.board === board && spot.preflopActions === query.preflopActions && spot.flopActions === flopActions &&
+          spot.turnActions === turnActions && spot.riverActions === riverActions && spot.historySpot === historySpot) return spot
+      }
+    }
     const findAtHistorySpot = (index: number) => this.db
       .select()
       .from(gtoNodes)

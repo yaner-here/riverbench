@@ -527,6 +527,31 @@ struct Engine {
         auto v=equity_cache.emplace(std::make_tuple(wi,board,seat),0.);
         if(!v.second)return v.first->second;
         size_t other=0;while(other==size_t(seat)||p.seats[other].folded)++other;
+        if (p.variant == Variant::nlhe && p.state.board.size() >= 3) {
+            Mask shown = 0;
+            unsigned visible = 0;
+            for (int c = 0; c < 52; ++c) if (board & (Mask{1} << c)) {
+                shown |= suit_bit(c);
+                ++visible;
+            }
+            const auto hero = shown | suit_bits(p.seats[seat].range[worlds[wi].hands[seat]].cards);
+            const auto opponent = shown | suit_bits(p.seats[other].range[worlds[wi].hands[other]].cards);
+            const Mask eligible = deck & ~(board | worlds[wi].holes);
+            double wins = 0, draws = 0;
+            auto record = [&](Mask extra) {
+                const auto a = holdem_rank(hero | extra), b = holdem_rank(opponent | extra);
+                wins += a == b ? .5 : double(a > b);
+                ++draws;
+                tick();
+            };
+            if (visible == 5) record(0);
+            else for (int a = 0; a < 52; ++a) if (eligible & (Mask{1} << a)) {
+                if (visible == 4) record(suit_bit(a));
+                else for (int b = a + 1; b < 52; ++b)
+                    if (eligible & (Mask{1} << b)) record(suit_bit(a) | suit_bit(b));
+            }
+            return v.first->second = wins / draws;
+        }
         Cards shown;for(int c=0;c<52;++c)if(board&(Mask{1}<<c))shown.push_back(code(c));
         double total=0,weight=0;
         combinations(deck&~(board|worlds[wi].holes),5-int(shown.size()),[&](const Cards& extra,Mask){

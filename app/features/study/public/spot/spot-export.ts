@@ -1,3 +1,4 @@
+import type { SpotSolutionModel } from '../../../../data/public/spot-solution.ts'
 import type { BrowserSolveRequest } from '../../../../data/public/solver-client.ts'
 import type { FullTreePlan, StudySeatRanges } from '../../../../data/public/full-tree.ts'
 import { resolveGtoWasmUrl, type WasmSolveTrace } from '../../../../data/public/wasm-solver.ts'
@@ -12,7 +13,7 @@ export type StudyWasmRun = {
 }
 
 export function formatStudySpotExport(
-  spot: Required<GtoSpotQuery> & {
+  spot: Required<Omit<GtoSpotQuery, 'modelId'>> & {
     playersCount: number
     street: StudyStreet
     actorPos: string | null
@@ -25,6 +26,7 @@ export function formatStudySpotExport(
   settings: StudySolverSettings[StudyStreet],
   runs: readonly StudyWasmRun[],
   failure?: string,
+  provenance?: SpotSolutionModel['solverProvenance'],
 ) {
   return JSON.stringify({
     schemaVersion: 1,
@@ -33,6 +35,7 @@ export function formatStudySpotExport(
     solver: {
       status: failure ? 'failed' : runs.length ? 'completed' : 'no-wasm-run',
       settings,
+      provenance,
       wasmUrl: resolveGtoWasmUrl(),
       runs,
       error: failure,

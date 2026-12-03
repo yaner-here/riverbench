@@ -25,10 +25,11 @@ export function createSolutionsService(storage: Pick<IStorageContext, 'gto' | 's
     createSavedSpot: (userId, input) => storage.settings.createSavedSpot(userId, input),
     deleteSavedSpot: (userId, id) => storage.settings.deleteSavedSpot(userId, id),
     planFullTree: prepareFullTreePlan,
-    resolveSpot(query, { cachePolicy, wantsLivePreflop, algorithm }) {
+    resolveSpot(query, { cachePolicy, wantsLivePreflop, algorithm, actorPos, villainPos }) {
       const { gametype, depth, preflopActions, flopActions, turnActions, riverActions, board } = query
       const lookup = cachePolicy === 'bypass' ? () => null : (key: GtoSpotQuery) => storage.gto.getSpotSolution(key)
       let spot = lookup(query)
+      if ((actorPos && actorPos !== spot?.actorPos) || (villainPos && villainPos !== spot?.villainPos)) spot = null
       const preflop = !board && !flopActions && !turnActions && !riverActions &&
         (wantsLivePreflop || !/^PLO/i.test(gametype) || spot?.solverSource === 'sampled_mccfr')
         ? analyzePreflopActions(preflopActions, inferPlayersCountFromGametype(gametype), Number(depth), gametype)

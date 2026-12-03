@@ -51,6 +51,9 @@ export interface SpotComboDetail {
 }
 
 export interface SpotSolutionPayload {
+  solverCursor?: import('../../../data/public/gto-solver.ts').SolverCursor
+  solverProvenance?: import('../../../data/public/spot-solution.ts').SpotSolutionModel['solverProvenance']
+  browserConvergence?: BrowserSolveResult['convergence']
   spotKey: string
   gametype: string
   depth: string

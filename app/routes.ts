@@ -9,6 +9,7 @@ export function spotSolutionSearchParams(query: GtoSpotQuery): URLSearchParams {
     depth: query.depth,
     preflop_actions: query.preflopActions,
   })
+  if (query.modelId) params.set('model_id', query.modelId)
   if (query.flopActions !== undefined) params.set('flop_actions', query.flopActions)
   if (query.turnActions !== undefined) params.set('turn_actions', query.turnActions)
   if (query.riverActions !== undefined) params.set('river_actions', query.riverActions)

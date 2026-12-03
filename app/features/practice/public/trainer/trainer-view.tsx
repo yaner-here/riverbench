@@ -1,3 +1,4 @@
+import { advanceGtoSolution } from '../../../../data/public/gto-solver.ts'
 
 import type { Handle, Dispatched } from 'remix/component'
 
@@ -603,7 +604,8 @@ export function PracticeTrainerView(handle: Handle<{
       const heroPos = resolved.spot.actorPos || bp.actorPos
       const villainPos = resolved.spot.villainPos || bp.villainPos
       const inputRanges = getTrainerInputRanges({ ...bp, ...overrides, board: boardStr, actorPos: heroPos, villainPos })
-      const villainHole = fixed.villain ?? dealVillainHand(boardCards, heroHole, inputRanges.villainRange)
+      const dealRanges = resolved.spot.solverCursor?.ranges
+      const villainHole = fixed.villain ?? dealVillainHand(boardCards, heroHole, dealRanges?.[villainPos] ?? inputRanges.villainRange)
       const callAction = resolved.spot.actions.find((a) => a.kind === 'call')
       const resolvedFacingBetBb = callAction
         ? progression?.actorPos === heroPos ? progression.facingBetBb : Number(callAction.sizeBb ?? facingBetBb)
@@ -807,6 +809,7 @@ export function PracticeTrainerView(handle: Handle<{
       }
     }
 
+    let continuation = tbl.spot && tbl.street !== 'preflop' ? advanceGtoSolution(tbl.spot, chosenAction) : undefined
     applyStreetAddition(heroPostflop?.code ?? chosenAction.code)
 
     // Street closes immediately if Hero called a bet, OR if Hero checked back IP (closing X-X)
@@ -819,6 +822,7 @@ export function PracticeTrainerView(handle: Handle<{
       const vilFacingBb = Math.max(0, Number((Math.max(0, ...Object.values(tbl.streetCommitted)) - villainPaid).toFixed(2)))
       const vilRelPos: 'IP' | 'OOP' = tbl.heroRelPos === 'OOP' ? 'IP' : 'OOP'
       const vilResolved = await resolveTrainerSpotSolution({
+        continuation,
         gametype: tbl.gametype,
         depth: tbl.depth,
         preflopActions: tbl.preflopActions,
@@ -846,6 +850,7 @@ export function PracticeTrainerView(handle: Handle<{
 
       const vAct = sampleSpotActionForHand(vilResolved.spot, tbl.villainHole)
       if (vAct) {
+        continuation = advanceGtoSolution(vilResolved.spot, vAct)
         const villainPreflop = replayTrainerPreflopAction(tbl, tbl.villainPos, vAct.code)
         const villainPostflop = tbl.street === 'preflop' ? undefined
           : replayTrainerPostflopAction(tbl, tbl.villainPos, tbl.villainStackBb, vAct)
@@ -876,6 +881,7 @@ export function PracticeTrainerView(handle: Handle<{
             tbl.rngRoll = rollRngDice()
             void handle.update()
             const heroResp = await resolveTrainerSpotSolution({
+              continuation,
               gametype: tbl.gametype,
               depth: tbl.depth,
               preflopActions: tbl.preflopActions,
@@ -980,6 +986,7 @@ export function PracticeTrainerView(handle: Handle<{
     let nextFacingBetBb = 0
     if (tbl.heroRelPos === 'IP') {
       const vilOopRoot = await resolveTrainerSpotSolution({
+        continuation,
         gametype: tbl.gametype,
         depth: tbl.depth,
         preflopActions: tbl.preflopActions,
@@ -1003,6 +1010,7 @@ export function PracticeTrainerView(handle: Handle<{
       if (handle.signal.aborted || !trainerLive || tableDealSeq.get(tbl.tableIndex) !== dealSeq) return
 
       const vLead = sampleSpotActionForHand(vilOopRoot.spot, tbl.villainHole)
+      if (vLead) continuation = advanceGtoSolution(vilOopRoot.spot, vLead)
       if (vLead && (vLead.kind === 'bet' || vLead.kind === 'allin')) {
         const lead = replayTrainerPostflopAction(tbl, tbl.villainPos, tbl.villainStackBb, vLead)
         const leadAmt = lead.addedBb
@@ -1017,6 +1025,7 @@ export function PracticeTrainerView(handle: Handle<{
 
     tbl.facingBetBb = nextFacingBetBb
     const resolved = await resolveTrainerSpotSolution({
+      continuation,
       gametype: tbl.gametype,
       depth: tbl.depth,
       preflopActions: tbl.preflopActions,

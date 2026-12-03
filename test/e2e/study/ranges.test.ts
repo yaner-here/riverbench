@@ -24,10 +24,10 @@ describe('Study range editing and solving', () => {
       const postMessage = Worker.prototype.postMessage;
       window.studyFlopRequests = [];
       const fetch = window.fetch.bind(window);
-      window.studyLibraryLookups = 0;
+      window.studyLibraryLookups = [];
       window.fetch = (input, options) => {
         const url = new URL(typeof input === 'string' ? input : input.url ?? input, location.href);
-        if (url.pathname === '/solutions/spot-solution/') window.studyLibraryLookups++;
+        if (url.pathname === '/solutions/spot-solution/') window.studyLibraryLookups.push(url.searchParams.get('model_id'));
         return fetch(input, options);
       };
       Worker.prototype.postMessage = function (message, ...args) {
@@ -56,7 +56,7 @@ describe('Study range editing and solving', () => {
       const deadline = Date.now() + 8_000
       while (Date.now() < deadline && !(await browser.eval('window.studyFlopRequests.length'))) await sleep(40)
       expect(await browser.eval('window.studyFlopRequests[0]')).toMatchObject({ actorPos: 'BB', oopRange, ipRange })
-      expect(await browser.eval('window.studyLibraryLookups')).toBe(0)
+      expect(await browser.eval('window.studyLibraryLookups')).toEqual([expect.stringMatching(/^[a-f0-9]{64}$/)])
       const paintedHands = `[...document.querySelectorAll('button.rw-matrix-cell')]
         .filter(cell => cell.style.opacity === '1').map(cell => cell.dataset.hand)`
       const matrixDeadline = Date.now() + 8_000
@@ -74,7 +74,7 @@ describe('Study range editing and solving', () => {
       const defaultDeadline = Date.now() + 8_000
       while (Date.now() < defaultDeadline && !(await browser.eval('window.studyFlopRequests.length'))) await sleep(40)
       expect(await browser.eval('window.studyFlopRequests[0]')).toMatchObject({ oopRange: BB_VS_BTN_REFERENCE.callRange, ipRange: chart.open.range })
-      expect(await browser.eval('window.studyLibraryLookups')).toBe(0)
+      expect(await browser.eval('window.studyLibraryLookups')).toEqual([expect.stringMatching(/^[a-f0-9]{64}$/)])
     } finally {
       await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: hook.identifier })
       await browser.eval(`localStorage.removeItem('${settingsKey}')`)

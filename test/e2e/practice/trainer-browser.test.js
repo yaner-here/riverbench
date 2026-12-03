@@ -60,10 +60,13 @@ function setupBrowser() {
       ev: 1, eq: 0.5, eqr: 1, weight: 1,
     }
     return Response.json({ found: true, spot: {
+      modelId: query.model_id, actorPos: query.actor_pos, villainPos: query.villain_pos,
+      gametype: query.gametype, preflopActions: query.preflop_actions, flopActions: query.flop_actions,
+      turnActions: query.turn_actions, riverActions: query.river_actions,
       spotKey: url.search, depth: query.depth, board, potBb: 10, stackBb: 40, exactPrecomputed: true,
       street: ({ 0: 'preflop', 6: 'flop', 8: 'turn', 10: 'river' })[board.length],
       actions, matrix: {}, combos: [combo],
-      avgEv: 1, avgEq: 0.5, avgEqr: 1, heroRangeCount: 1, villainRangeCount: 1, breakdown: {}, blockers: [],
+      avgEv: 1, avgEq: 0.5, avgEqr: 1, heroRangeCount: 1, villainRangeCount: 1, breakdown: [], blockers: [],
     } })
   }
 }
@@ -998,8 +1001,8 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
   }, 20_000)
 
   test.each([
-    ['zh', '转牌', '已归集底池 9.1 BB', '节点 13×13 GTO 策略矩阵', '50/169 类有策略', '矩阵行动图例', /过牌 .*%.*下注 .*%.*下注 .*%.*下注 .*%.*已求解 2\/6 个组合/],
-    ['en', 'Turn', 'Collected pot 9.1 BB', '13 × 13 GTO strategy matrix', '50/169 classes with strategy', 'Matrix action legend', /Check .*%.*Bet .*%.*Bet .*%.*Bet .*%.*Solved 2\/6 combos/],
+    ['zh', '转牌', '已归集底池 9.1 BB', '节点 13×13 GTO 策略矩阵', '78/169 类有策略', '矩阵行动图例', /过牌 .*%.*下注 .*%.*下注 .*%.*下注 .*%.*已求解 1\/6 个组合/],
+    ['en', 'Turn', 'Collected pot 9.1 BB', '13 × 13 GTO strategy matrix', '78/169 classes with strategy', 'Matrix action legend', /Check .*%.*Bet .*%.*Bet .*%.*Bet .*%.*Solved 1\/6 combos/],
   ])('the 77 drill grades the linked turn and displays the matrix and pot in %s', async (locale, turn, collectedLabel, heading, coverage, legend, cellTitle) => {
     await open({
       test_cfr: '1', board: 'JsTh4h6c', depth: '100', heroPos: 'BB', villainPos: 'BTN',
@@ -1039,7 +1042,7 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
           .map((swatch) => getComputedStyle(swatch).backgroundColor),
       }
     })()`)
-    expect(strategy).toMatchObject({ cells: 169, solved: 50, hero: 'true', excluded: 'out-of-range', source: 'hand-class' })
+    expect(strategy).toMatchObject({ cells: 169, solved: 78, hero: 'true', excluded: 'out-of-range', source: 'hand-class' })
     expect(strategy.text).toContain(heading)
     expect(strategy.text).toContain(coverage)
     expect(strategy.handClass).toMatch(cellTitle)
