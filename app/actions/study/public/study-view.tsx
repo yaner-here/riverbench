@@ -2012,7 +2012,6 @@ export const StudyPage = clientEntry(
       const matrixDisplay = isRangeView ? 'ranges' : hideMetric ? 'strategy' : matrixMetric
       const flopAnalysis = handProg.flop
       const turnAnalysis = handProg.turn
-      const riverAnalysis = handProg.river
       const currentStreetStatus = getCurrentStreetStatus({
         board: activeBoardStr,
         preflopActions: effectivePreflopActions,
@@ -2527,7 +2526,6 @@ export const StudyPage = clientEntry(
                 turnAnalysis={turnAnalysis}
                 riverSteps={riverSteps}
                 riverPotBb={riverPotBb}
-                riverAnalysis={riverAnalysis}
                 currentStreetStatus={currentStreetStatus}
                 openBoardPicker={openBoardPicker}
                 dealRandomFlop={dealRandomFlop}

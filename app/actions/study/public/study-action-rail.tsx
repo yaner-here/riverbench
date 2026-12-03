@@ -34,7 +34,6 @@ type StudyActionRailProps = {
   turnAnalysis: PostflopStreetSimulation
   riverSteps: RailStep[]
   riverPotBb: number
-  riverAnalysis: PostflopStreetSimulation
   currentStreetStatus: CurrentStreetStatus
   openBoardPicker: (slotOverride?: number) => void
   dealRandomFlop: (explicitFlop?: string) => void
@@ -69,7 +68,6 @@ export function StudyActionRail(handle: Handle<StudyActionRailProps>) {
       turnAnalysis,
       riverSteps,
       riverPotBb,
-      riverAnalysis,
       currentStreetStatus,
       openBoardPicker,
       dealRandomFlop,
@@ -165,7 +163,7 @@ export function StudyActionRail(handle: Handle<StudyActionRailProps>) {
       {
         street: 'river', label: copy.streets.river, steps: riverSteps, pot: riverPotBb, select: onSelectRiverAction,
         cards: riverCard ? <CardMini rank={riverCard.rank} suit={riverCard.suit} /> : null,
-        folded: riverAnalysis.closed && riverAnalysis.reason === 'fold',
+        folded: false,
       },
     ] as const
 
