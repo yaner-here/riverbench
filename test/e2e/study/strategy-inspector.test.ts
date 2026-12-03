@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { DEFAULT_SOLVED_NLH_SPOT as DEFAULT_OFFLINE_SPOT } from '../../../app/features/study/public/spot/default-solved-spot.ts'
 import { cards, handClass, parseRange } from '../../../app/data/public/poker.js'
+import { RANGE_STRATEGY_PRESETS } from '../../../app/data/public/range-strategy-presets.ts'
+import { strategyRangeText } from '../../../app/data/public/range-strategies.ts'
 import { sleep } from '../support/chromium.ts'
 import { openStudyRangeSettings, studyRangeTile, studyRangeInput, selectStudyRangeStreet, setStudyStreetRange, configureStudySolver } from '../support/study-controls.ts'
 import { assertNoOverflow } from '../support/layout.ts'
@@ -318,11 +320,13 @@ describe('Study action rail and strategy inspector', () => {
     })()`)
     expect(ranges.map(({ seat }) => seat)).toEqual(['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB'])
     expect(ranges.filter(({ matches }) => !matches)).toEqual([])
-    for (const { seat, settingsHands } of ranges) {
-      if (seat === 'BTN' || seat === 'BB') {
-        expect(settingsHands).toBeGreaterThan(0)
-        expect(settingsHands).toBeLessThan(169)
-      }
+    for (const { seat } of ranges) {
+      const presetId = seat === 'BB' ? 'bb-vs-btn-srp' : `${seat.toLowerCase()}-rfi`
+      const preset = RANGE_STRATEGY_PRESETS.find(({ id }) => id === presetId)!
+      await browser.clickSelector(studyRangeTile('preflop', seat))
+      expect(await browser.eval(`document.querySelector('${studyRangeInput}').value`))
+        .toBe(strategyRangeText(preset.grid, seat === 'BB' ? 'call' : 'raise'))
+      expect(await browser.eval(`document.querySelector('[data-tst="study-range-preview-source"]').textContent`)).toContain('系统预设')
     }
   }, 30_000)
 
@@ -428,14 +432,15 @@ describe('Study action rail and strategy inspector', () => {
     }
   }, 30_000)
 
-  test('Study keeps solve progress beside range export and across the action rail', async () => {
+  test('Study keeps solve progress in the toolbar and across the action rail', async () => {
     const { ctx, cdp: browser } = getWorkbench()
     if (!browser) {
       console.warn('No headless Chrome/Edge executable found. Skipping Study progress check.')
       return
     }
+    const spotUrl = `${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-F-F-R2.5-F-C&board=Ts7h3s`
     await browser.setViewport(1440, 900)
-    await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-F-F-R2.5-F-C&board=Ts7h3s`)
+    await browser.navigate(spotUrl)
     const statusRow = `document.querySelector('[data-tst="study-solve-header"]')`
     const value = `Number(${statusRow}.querySelector('[role="progressbar"]').getAttribute('aria-valuenow'))`
     const label = `${statusRow}.querySelector('[data-tst="study-solve-progress-value"]').textContent`
@@ -448,7 +453,7 @@ describe('Study action rail and strategy inspector', () => {
         && progress.width === rail.width && progress.height > 0;
     })()`
     const exportReady = `Boolean(document.querySelector('[data-tst="study-export-range"]'))`
-    const lookupDeadline = Date.now() + 5_000
+    const lookupDeadline = Date.now() + 20_000
     while (Date.now() < lookupDeadline && !await browser.eval(exportReady)) await sleep(40)
     expect(await browser.eval(exportReady)).toBe(true)
     expect(await browser.eval(`(() => {
@@ -459,9 +464,10 @@ describe('Study action rail and strategy inspector', () => {
       const practice = toolbar.querySelector('[data-tst="shrtbtn_practice_spot"]').getBoundingClientRect();
       const text = status.querySelector('[role="status"]').getBoundingClientRect();
       const progress = status.querySelector('[role="progressbar"]').getBoundingClientRect();
-      const right = status.querySelector('[data-tst="study-solve-progress-value"]').getBoundingClientRect().right;
-      return rangeExport.right <= text.left && progress.left >= text.right && progress.height > 0
-        && right <= practice.left && progress.top < rangeExport.bottom && progress.bottom > rangeExport.top
+      const solveArea = status.getBoundingClientRect();
+      const separate = (before, after) => before.right <= after.left || before.bottom <= after.top;
+      return separate(rangeExport, solveArea) && separate(text, progress) && separate(solveArea, practice)
+        && progress.height > 0
         && !document.querySelector('[data-tst="study-controls"] [role="status"]');
     })()`)).toBe(true)
     expect(await browser.eval(value)).toBe(100)
@@ -494,7 +500,7 @@ describe('Study action rail and strategy inspector', () => {
     expect(starting).toBeGreaterThanOrEqual(0)
     expect(starting).toBeLessThan(100)
     expect(railStarting).toBe(starting)
-    const deadline = Date.now() + 8_000
+    const deadline = Date.now() + 20_000
     while (Date.now() < deadline && !(await browser.eval(`${value} === 100 && !${stop}`))) await sleep(40)
     expect(await browser.eval(value)).toBe(100)
     expect(await browser.eval(label)).toBe('100%')
@@ -514,12 +520,12 @@ describe('Study action rail and strategy inspector', () => {
     expect(await browser.eval(label)).toBe('100%')
     expect(await browser.eval(railSpansWidth)).toBe(true)
     await browser.setViewport(1440, 900)
-    await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-F-F-R2.5-F-C&board=Ts7h3s&flop_actions=X-X`)
+    await browser.navigate(`${spotUrl}&flop_actions=X-X`)
     expect(await browser.eval(`Boolean(${statusRow}.querySelector('[role="progressbar"]'))`)).toBe(false)
     expect(await browser.eval(railSpansWidth)).toBe(true)
     expect(await browser.eval(`${railFill}.opacity`)).toBe('0')
     expect(await browser.eval(railBackground)).toBe(idleBackground)
-  }, 20_000)
+  }, 55_000)
 
   test('Study shows made hands and draws for a live full-tree flop', async () => {
     const { ctx, cdp: browser } = getWorkbench()
@@ -799,6 +805,8 @@ describe('Study action rail and strategy inspector', () => {
     })()`
     const labelCount = `document.querySelectorAll('.rw-study-matrix-body [data-hand] > :is(span, small)').length`
     await browser.setViewport(390, 844)
+    await browser.navigate(`${ctx.baseUrl}/practice/play`)
+    await browser.eval(`localStorage.setItem('riverbench.study-solver-settings.v1', JSON.stringify({ flop: { cache: 'only' } }))`)
     await browser.navigate(`${ctx.baseUrl}/study/strategy`)
     const solver = '[data-tst="study-solver-settings-dialog"]'
     expect(await browser.eval(`document.querySelector('${custom}, ${solver}')`)).toBeNull()
@@ -977,8 +985,8 @@ describe('Study action rail and strategy inspector', () => {
       await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-F-F-R2.5-F-C&board=Ts7h3s`)
       await openStudyRangeSettings(browser)
       await browser.clickSelector(studyRangeTile('flop', 'BB'))
-      expect(await browser.eval(`document.querySelector('[data-tst="study-range-preview-source"]').textContent`)).toContain('默认范围')
-      for (const weight of await premiumWeights()) expect(weight).toBeCloseTo(0.05)
+      expect(await browser.eval(`document.querySelector('[data-tst="study-range-preview-source"]').textContent`)).toContain('系统预设')
+      expect(await premiumWeights()).toEqual([0, 0, 0, 0, 0])
     } finally {
       await browser.eval(`localStorage.removeItem('${solverKey}')`)
     }

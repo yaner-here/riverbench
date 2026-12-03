@@ -97,6 +97,7 @@ import { StudyGameModeDialog, type GameModeOption } from './game-modes/game-mode
 import { StudySolverSettingsDialog } from './solver/settings-dialog.tsx'
 import { studyFoldSettlement } from './spot/fold-settlement.ts'
 import { cashStudyRake } from '../../../data/public/cash-study-rake.ts'
+import { studyHoldemPresetRange, usesNl25StudyPresets } from '../../../data/public/study-holdem-ranges.ts'
 import { NL25_LIMP_PROFILE, NL25_SB_COMPLETE_PROFILE } from '../../../data/public/nl25-game-modes.ts'
 import { boardStreet, customHoldemSolveUnavailable, holdemStudyMethod, usesSeatRanges } from './solver/holdem-method.ts'
 import { solveStudyFullTree } from './solver/full-tree.ts'
@@ -664,8 +665,11 @@ export const StudyPage = clientEntry(
       const liveMultiwayHoldem = variant === 'nlholdem' && handProg.street !== 'preflop' &&
         handProg.currentActivePositions.length > 2
       const custom = activeTab === 'custom'
-      const seatRanges = studyHoldemSeatRanges(handProg, customSeatRanges, { gametype, depth })
+      const rangeContext = { gametype, depth }
+      const seatRanges = studyHoldemSeatRanges(handProg, customSeatRanges, rangeContext)
       const customSolve = custom || handProg.currentActivePositions.some((seat) => Boolean(customSeatRanges[street][seat]?.trim()))
+      const usePresetInputs = usesNl25StudyPresets(rangeContext) &&
+        handProg.currentActivePositions.some((seat) => studyHoldemPresetRange(handProg.preflop, seat, rangeContext))
       const method = holdemStudyMethod(handProg, settings, street, customSolve)
       const fullTree = method.kind === 'sampled' ? method.algorithm : undefined
       const callOrFoldOnly = handProg.preflop.readyForFlop && handProg.street !== 'preflop' &&
@@ -838,14 +842,10 @@ export const StudyPage = clientEntry(
       spot = street === 'preflop'
         ? computePreflopFallbackSpot({ ...preflopParams, solve: false })
         : createCurrentNodePreview()
-      // The opening libraries have no update-rule metadata. Only reuse a
-      // live result keyed to the requested rule, unless offline-only was chosen.
-      if (fullTree && (cachePolicy === 'bypass' || (cachePolicy === 'prefer' && calibratedOpening))) {
-        await solveFullTreeNode(fullTree)
-        return
-      }
-      if (cachePolicy === 'bypass') {
-        await solvePostflopNode()
+      // The offline library has no preset-range provenance or opening update-rule metadata.
+      if (cachePolicy === 'bypass' || (cachePolicy === 'prefer' && (usePresetInputs || (fullTree && calibratedOpening)))) {
+        if (fullTree) await solveFullTreeNode(fullTree)
+        else await solvePostflopNode()
         return
       }
       loadingSpot = true

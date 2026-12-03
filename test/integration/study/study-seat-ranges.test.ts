@@ -2,7 +2,8 @@ import { afterAll, expect, test } from 'bun:test'
 
 import { getProfileSpec } from '../../../app/data/gto/profile-specs.ts'
 import { solveFullTree, type FullTreePlan } from '../../../app/data/public/full-tree.ts'
-import { cardText, handClass } from '../../../app/data/public/poker.js'
+import { cards, cardText, handClass, parseRange } from '../../../app/data/public/poker.js'
+import { cash6Max100BbChart } from '../../../app/data/public/cash-6max-100bb-reference.ts'
 import { getGtoWasmSync, nativeCardToJs } from '../../../app/data/public/wasm-solver.ts'
 import { createDrizzleStorageContext } from '../../../app/data/storage/index.ts'
 import { createAppRouter } from '../../../app/router.ts'
@@ -71,6 +72,26 @@ test('six-seat Study preflop overrides reach the full-tree WASM without changing
     return handClass(a!, b!)
   })).toEqual(['AA'])
   expect(await readPlan(opening)).toEqual(automatic)
+}, 25_000)
+
+test('NL25 30 BB clean BTN versus BB flop uses the system raise and call presets in the native model', async () => {
+  const node = { preflop_actions: 'F-F-F-R2.5-F-C', board: 'Ts7h3s', history_spot: '0' }
+  const plan = await readPlan(node)
+  const chart = cash6Max100BbChart('BTN')!
+  for (const [seat, range] of [['BTN', chart.open.range], ['BB', chart.bbDefense.callRange]] as const) {
+    const hands = seatHands(plan, seat)
+    const actual = hands.map(({ combo }) => {
+      const [a, b] = cards(combo)
+      return handClass(a!, b!)
+    })
+    const expected = parseRange(range, cards(node.board)).map(({ a, b }) => handClass(a, b))
+    expect(actual.sort()).toEqual(expected.sort())
+    expect(hands.every(({ weight }) => weight === 1)).toBe(true)
+  }
+  const custom = await readPlan(node, { BB: 'AhAc:0.6' })
+  const btnHands = parseRange(chart.open.range, cards(`${node.board}AhAc`)).length
+  expect(custom.combinationsBySeat).toMatchObject({ BB: 1, BTN: btnHands })
+  expect(seatHands(custom, 'BB').map(({ weight }) => weight)).toEqual([0.6])
 }, 25_000)
 
 test('three-way Study flop applies exact weights after removing board blockers and restores original suits in WASM rows', async () => {

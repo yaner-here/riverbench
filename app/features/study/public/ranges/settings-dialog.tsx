@@ -100,7 +100,8 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
     const range = selected && overview
       ? draft ? editedRange ?? defaultRange ?? '' : overview.getRange(selected.street, selected.seat)
       : ''
-    const previewSource = draft?.source?.label ?? (manualRange ? copy.rangePreview.manual : copy.rangePreview.default)
+    const defaultSource = selected && overview?.isPresetDefault(selected.seat) ? copy.rangePreview.preset : copy.rangePreview.default
+    const previewSource = draft?.source?.label ?? (manualRange ? copy.rangePreview.manual : defaultSource)
     const preview = selected ? getWeights(range, selectedBoard) : undefined
     const canSave = dirty && (editedRange === undefined || Boolean(preview?.size))
     const saveRange = () => {

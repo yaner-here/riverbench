@@ -1,6 +1,6 @@
 import { conditionStudyHoldemRange } from '../../../../data/public/study-range-conditioning.ts'
 import { on, type Handle } from 'remix/component'
-import { defaultStudyHoldemRange, type StudyRangeContext } from '../../../../data/public/study-holdem-ranges.ts'
+import { defaultStudyHoldemRange, studyHoldemPresetRange, type StudyRangeContext } from '../../../../data/public/study-holdem-ranges.ts'
 import { type HandProgressionState } from '../../../../data/public/hand-progression.ts'
 import type { StudySeatRanges } from '../../../../data/public/full-tree.ts'
 import { getUiLocale } from '../../../../ui/public/i18n/locale-scope.tsx'
@@ -48,6 +48,7 @@ export function studyRangeOverview(
     return memo.get(key)!
   }
   return { street: state.street, actor: state.actorPos, seats, rows, getDefaultRange, drafts, onEdit,
+    isPresetDefault: (seat: string) => Boolean(studyHoldemPresetRange(state.preflop, seat, context)),
     getRange: (street: StudyStreet, seat: string) => drafts[street][seat]?.trim() || getDefaultRange(street, seat) }
 }
 
