@@ -2801,10 +2801,8 @@ export const StudyPage = clientEntry(
             getOverview={() => rangeOverview ??= studyRangeOverview(handProg, boardCardsList, customSeatRanges, { gametype, depth }, (street, seat, range) => {
               if (range === undefined) delete customSeatRanges[street][seat]
               else customSeatRanges[street][seat] = range
-              if (street !== currentStreet || !handProg.currentActivePositions.includes(seat)) {
-                void handle.update()
-                return
-              }
+              void handle.update()
+              if (street !== currentStreet || !handProg.currentActivePositions.includes(seat)) return
               // Confirming an unsaved edit can also start a solve in the same click.
               const seq = requestSeq
               queueMicrotask(() => {

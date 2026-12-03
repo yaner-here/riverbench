@@ -3440,6 +3440,64 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     }
   }, 45_000)
 
+  test('Study repaints the historical UTG thumbnail when saving its preflop range', async () => {
+    const browser = cdp
+    if (!browser) return
+    const settingsKey = 'riverbench.study-solver-settings.v1'
+    const rail = '[data-tst="study-rail-range-thumbnail"][data-street="preflop"][data-seat="UTG"]'
+    const tile = studyRangeTile('preflop', 'UTG')
+    const readPixels = (selector: string) => browser.eval<number[]>(`(() => {
+      const ctx = document.querySelector(${JSON.stringify(selector + ' canvas')}).getContext('2d');
+      return [1, 5].map(x => ctx.getImageData(x, 1, 1, 1).data[1]);
+    })()`)
+    const { identifier } = await browser.send<{ identifier: string }>('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+      const fetchReal = window.fetch.bind(window);
+      window.heldRangePlans = 0;
+      window.fetch = (input, options) => {
+        const url = new URL(typeof input === 'string' ? input : input.url ?? input, location.href);
+        if (url.pathname === '/solutions/full-tree-plan/' && options?.method === 'POST') {
+          window.heldRangePlans++;
+          return new Promise((resolve, reject) => {
+            options.signal?.addEventListener('abort', () => reject(options.signal.reason), { once: true });
+          });
+        }
+        return fetchReal(input, options);
+      };
+    })()` })
+
+    try {
+      await browser.navigate(`${ctx.baseUrl}/practice/play`)
+      await browser.eval(`localStorage.setItem('${settingsKey}', JSON.stringify({
+        preflop: {algorithm:'full-cfr-plus', cache:'bypass', wasmBudget:{iterations:1}},
+      }))`)
+      await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL500R500&depth=100&preflop_actions=C&history_spot=1`)
+      await openStudyRangeSettings(browser)
+      const original = await readPixels(rail)
+      expect(original).toEqual([204, 204])
+
+      await setStudyStreetRange(browser, 'preflop', 'UTG', 'AA', false)
+      expect(await readPixels(rail)).toEqual(original)
+      await browser.clickSelector(studyRangeTile('preflop', 'HJ'))
+      await browser.clickSelector('[data-tst="study-range-confirm-save"]')
+
+      const deadline = Date.now() + 3_000
+      while (Date.now() < deadline && (await readPixels(rail))[1]! > 160) await sleep(40)
+      const saved = await readPixels(tile)
+      expect(saved[0]).toBeGreaterThan(180)
+      expect(saved[1]).toBeLessThan(160)
+      expect(await readPixels(rail)).toEqual(saved)
+      expect(await browser.eval<number>('window.heldRangePlans')).toBeGreaterThan(0)
+
+      await setStudyStreetRange(browser, 'preflop', 'UTG', '')
+      const resetDeadline = Date.now() + 3_000
+      while (Date.now() < resetDeadline && (await readPixels(rail))[1] !== original[1]) await sleep(40)
+      expect(await readPixels(rail)).toEqual(original)
+    } finally {
+      await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier })
+      await browser.eval(`localStorage.removeItem('${settingsKey}')`)
+    }
+  }, 30_000)
+
   test('Study shows the current seat range below the action node while solving', async () => {
     const browser = cdp
     if (!browser) return
