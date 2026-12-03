@@ -43,7 +43,7 @@ const RANGE_SPOTS: ReadonlyArray<RangeSpotPreset> = [
     id, label: name.zh, labelEn: name.en, preflopActions, historySpot, actorPos, flopActions: '', board: '',
   })),
   // Keep the comparison context for analyses saved before the defense templates were removed.
-  ...CASH_6MAX_100BB_OPENERS.map((opener) => ({
+  ...CASH_6MAX_100BB_OPENERS.filter((opener) => opener !== 'BTN').map((opener) => ({
     id: `bb-vs-${opener.toLowerCase()}-srp`,
     label: `BB 对 ${opener} 开池`, labelEn: `BB vs ${opener} open`,
     preflopActions: CASH_6MAX_100BB_OPENERS.map((seat) =>

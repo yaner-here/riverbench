@@ -3,14 +3,14 @@ import { studyHoldemSeatRanges, type StudyRangesByStreet } from '../../../app/fe
 import { CASH_6MAX_100BB_CHARTS as charts, CASH_6MAX_100BB_OPENERS as openers } from '../../../app/data/public/cash-6max-100bb-reference.ts'
 import { analyzePreflopActions, simulateHandProgression } from '../../../app/data/public/hand-progression.ts'
 import { parseRange } from '../../../app/data/public/poker.js'
-import { RANGE_STRATEGY_PRESETS } from '../../../app/data/public/range-strategy-presets.ts'
+import { BB_VS_BTN_PRESET_ID, RANGE_STRATEGY_PRESETS } from '../../../app/data/public/range-strategy-presets.ts'
 import { BB_VS_BTN_REFERENCE } from '../../../app/data/public/bb-vs-btn-reference.ts'
 import { parseRangeStrategyGrid, strategyRangeText } from '../../../app/data/public/range-strategies.ts'
 
 const context = { gametype: 'Cash6mGeneral_6mNL50R50', depth: '100' }
 
 test('6-max 100 BB templates retain the published action combo counts and legal starting nodes', () => {
-  expect(RANGE_STRATEGY_PRESETS.map(({ actorPos }) => actorPos)).toEqual([...openers])
+  expect(RANGE_STRATEGY_PRESETS.map(({ actorPos }) => actorPos)).toEqual([...openers, 'BB'])
   const expected = [
     [190, 86, 204],
     [250, 86, 256],
@@ -35,20 +35,28 @@ test('6-max 100 BB templates retain the published action combo counts and legal 
   }
 })
 
-test('NL25 uses the sourced BB mix only against a clean 2.5 BB BTN open', () => {
+test('Study and the preset library share the sourced BB mix for a clean 2.5 BB BTN open', () => {
   const spot = { gametype: 'Cash6mGeneral_6mNL25R25', depth: '30' }
   const drafts: StudyRangesByStreet = { preflop: {}, flop: {}, turn: {}, river: {} }
-  const preflopActions = 'F-F-F-R2.5-F'
-  const decision = simulateHandProgression({ ...spot, preflopActions })
-  const called = simulateHandProgression({ ...spot, preflopActions: `${preflopActions}-C`, board: 'Ts7h3s' })
-  expect(studyHoldemSeatRanges(decision, drafts, spot).BB).toBe(BB_VS_BTN_REFERENCE.range)
-  expect(studyHoldemSeatRanges(called, drafts, spot).BB).toBe(BB_VS_BTN_REFERENCE.callRange)
+  const preset = RANGE_STRATEGY_PRESETS.find(({ id }) => id === BB_VS_BTN_PRESET_ID)!
+  const { preflopActions } = preset
+  expect(preset.defaultImportAction).toBe('call')
+  expect(strategyRangeText(preset.grid, 'call')).toBe(BB_VS_BTN_REFERENCE.callRange)
+  expect(strategyRangeText(preset.grid, 'continue')).toBe(BB_VS_BTN_REFERENCE.range)
+  expect(preset.grid.AA).toEqual({ raise: 1 })
+  for (const mode of [spot, context]) {
+    const decision = simulateHandProgression({ ...mode, preflopActions })
+    const called = simulateHandProgression({ ...mode, preflopActions: `${preflopActions}-C`, board: 'Ts7h3s' })
+    expect(studyHoldemSeatRanges(decision, drafts, mode).BB).toBe(BB_VS_BTN_REFERENCE.range)
+    expect(studyHoldemSeatRanges(called, drafts, mode).BB).toBe(BB_VS_BTN_REFERENCE.callRange)
+  }
   expect(BB_VS_BTN_REFERENCE.range).toContain('A4o:0.615')
   expect(BB_VS_BTN_REFERENCE.callRange).toContain('A4o:0.382')
 
   const larger = simulateHandProgression({ ...spot, preflopActions: 'F-F-F-R3-F' })
   expect(studyHoldemSeatRanges(larger, drafts, spot).BB).toBe('*')
   drafts.flop.BB = 'AA'
+  const called = simulateHandProgression({ ...spot, preflopActions: `${preflopActions}-C`, board: 'Ts7h3s' })
   expect(studyHoldemSeatRanges(called, drafts, spot).BB).toBe('AA')
 })
 

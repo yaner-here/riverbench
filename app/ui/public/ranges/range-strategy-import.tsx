@@ -1,7 +1,6 @@
 import { on, type Handle } from 'remix/component'
 import { cards, parseRange } from '../../../data/public/poker.js'
-import { RANGE_STRATEGY_PRESETS } from '../../../data/public/range-strategy-presets.ts'
-import { CASH_6MAX_100BB_SOURCE } from '../../../data/public/cash-6max-100bb-reference.ts'
+import { RANGE_STRATEGY_PRESETS, RANGE_STRATEGY_PRESET_SOURCES } from '../../../data/public/range-strategy-presets.ts'
 import { strategyRangeActions, strategyRangeText, type RangeStrategyAction, type RangeStrategyRecord } from '../../../data/public/range-strategies.ts'
 import { routes } from '../../../routes.ts'
 import { getUiLocale } from '../i18n/locale-scope.tsx'
@@ -9,7 +8,10 @@ import { listRangeStrategies } from './range-strategies-api.ts'
 import { RangeStrategyCard, watchRangeStrategyPalette } from './range-strategy-card.tsx'
 
 type ImportStatus = 'board' | 'blocked' | 'empty' | 'imported'
-type ImportStrategy = Pick<RangeStrategyRecord, 'id' | 'name' | 'depth' | 'grid'> & { preset?: boolean }
+type ImportStrategy = Pick<RangeStrategyRecord, 'id' | 'name' | 'depth' | 'grid'> & {
+  preset?: boolean
+  defaultImportAction?: RangeStrategyAction
+}
 export type RangeStrategySelection = { id: string; action: RangeStrategyAction; label: string; range: string }
 
 const actionLabels: Record<RangeStrategyAction, readonly [string, string]> = {
@@ -43,8 +45,8 @@ export function RangeStrategyImport(handle: Handle<RangeStrategyImportProps>) {
   let importedTarget = ''
   let expanded = false
   const readPalette = watchRangeStrategyPalette(handle)
-  const presets = (): ImportStrategy[] => RANGE_STRATEGY_PRESETS.map(({ id, name, depth, grid }) => ({
-    id: `preset:${id}`, name: name[getUiLocale(handle)], depth, grid, preset: true,
+  const presets = (): ImportStrategy[] => RANGE_STRATEGY_PRESETS.map(({ id, name, depth, grid, defaultImportAction }) => ({
+    id: `preset:${id}`, name: name[getUiLocale(handle)], depth, grid, preset: true, defaultImportAction,
   }))
 
   const loadStrategies = async () => {
@@ -120,17 +122,19 @@ export function RangeStrategyImport(handle: Handle<RangeStrategyImportProps>) {
       empty: text('此策略没有可导入的组合。', 'This strategy has no combos to import.'),
       imported: text(`已应用至${targetLabel(importedTarget)}。`, `Applied to ${targetLabel(importedTarget)}.`),
     }
-    const renderCards = (items: readonly ImportStrategy[], label: string, source?: string) => (
+    const renderCards = (items: readonly ImportStrategy[], label: string, sources: typeof RANGE_STRATEGY_PRESET_SOURCES = []) => (
       <div class="min-w-0">
         <div class="flex flex-wrap items-baseline justify-between gap-x-2">
           <span class="text-text-secondary">{label}</span>
-          {source ? <a href={source} target="_blank" rel="noreferrer" class="text-[11px] text-text-secondary underline">GTO MAX AI</a> : null}
+          {sources.map(({ name, url }) => (
+            <a key={url} href={url} target="_blank" rel="noreferrer" class="text-[11px] text-text-secondary underline">{name}</a>
+          ))}
         </div>
         <div class="rw-range-library-cards rw-range-import-cards" role="group" aria-label={label}>
           {items.map((strategy) => (
             <RangeStrategyCard key={strategy.id} name={strategy.name} depth={strategy.depth} grid={strategy.grid} palette={palette}
               testId={`${testIdPrefix}-range-${strategy.preset ? 'preset' : 'strategy'}`} strategyId={strategy.id} selected={activeId === strategy.id}
-              onLoad={() => choose(strategy, activeId === strategy.id ? activeAction ?? 'continue' : 'continue')}
+              onLoad={() => choose(strategy, (activeId === strategy.id ? activeAction : undefined) ?? strategy.defaultImportAction ?? 'continue')}
             />
           ))}
         </div>
@@ -139,7 +143,7 @@ export function RangeStrategyImport(handle: Handle<RangeStrategyImportProps>) {
 
     const content = () => (
         <div class={study ? 'grid min-w-0 gap-2' : 'grid min-w-0 gap-2 px-2 pb-2'}>
-          {renderCards(systemPresets, text('系统预设 · 六人桌 100BB 现金局', 'System presets · 6-max 100 BB cash'), CASH_6MAX_100BB_SOURCE)}
+          {renderCards(systemPresets, text('系统预设 · 六人桌 100BB 现金局', 'System presets · 6-max 100 BB cash'), RANGE_STRATEGY_PRESET_SOURCES)}
           {loadState === 'error' ? (
             <div class="grid gap-2" role="status">
               <span>{text('未能加载策略库。', 'Could not load saved strategies.')}</span>

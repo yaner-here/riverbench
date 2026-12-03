@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { DEFAULT_SOLVED_NLH_SPOT as DEFAULT_OFFLINE_SPOT } from '../../../app/features/study/public/spot/default-solved-spot.ts'
 import { cards, handClass, parseRange } from '../../../app/data/public/poker.js'
-import { RANGE_STRATEGY_PRESETS } from '../../../app/data/public/range-strategy-presets.ts'
+import { BB_VS_BTN_PRESET_ID, RANGE_STRATEGY_PRESETS } from '../../../app/data/public/range-strategy-presets.ts'
 import { BB_VS_BTN_REFERENCE, BB_VS_BTN_REFERENCE_SOURCE } from '../../../app/data/public/bb-vs-btn-reference.ts'
 import { strategyRangeText } from '../../../app/data/public/range-strategies.ts'
 import { sleep } from '../support/chromium.ts'
@@ -300,6 +300,11 @@ describe('Study action rail and strategy inspector', () => {
     if (!browser) return
     await browser.navigate(`${ctx.baseUrl}/study/strategy`)
     await openStudyRangeSettings(browser)
+    const bbPreset = `[data-tst="study-range-preset"][data-strategy-id="preset:${BB_VS_BTN_PRESET_ID}"]`
+    const source = '[data-tst="study-range-preview-source"]'
+    expect(await browser.eval(`document.querySelector('${source}').textContent`)).toContain('BB 跟注范围')
+    expect(await browser.eval(`document.querySelector('[data-preview-hand="AA"]').dataset.rangeWeight`)).toBe('0')
+    expect(await browser.eval(`document.querySelector('${studyRangeInput}').value`)).toBe(BB_VS_BTN_REFERENCE.callRange)
     await selectStudyRangeStreet(browser, 'preflop')
 
     const ranges = await browser.eval<{ seat: string; matches: boolean; railHands: number; settingsHands: number }[]>(`(() => {
@@ -321,19 +326,25 @@ describe('Study action rail and strategy inspector', () => {
     })()`)
     expect(ranges.map(({ seat }) => seat)).toEqual(['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB'])
     expect(ranges.filter(({ matches }) => !matches)).toEqual([])
-    expect(await browser.eval(`document.querySelectorAll('[data-tst="study-range-preset"][data-strategy-id^="preset:bb-vs-"]').length`)).toBe(0)
+    expect(await browser.eval(`Array.from(document.querySelectorAll('[data-tst="study-range-preset"][data-strategy-id^="preset:bb-vs-"]'), card => card.dataset.strategyId)`)).toEqual([`preset:${BB_VS_BTN_PRESET_ID}`])
     for (const { seat } of ranges) {
       await browser.clickSelector(studyRangeTile('preflop', seat))
       const value = await browser.eval(`document.querySelector('${studyRangeInput}').value`)
       if (seat === 'BB') {
         expect(value).toBe(BB_VS_BTN_REFERENCE.callRange)
-        expect(await browser.eval(`document.querySelector('[data-tst="study-range-preview-source"] a').href`)).toBe(BB_VS_BTN_REFERENCE_SOURCE)
+        expect(await browser.eval(`document.querySelector('${source} a').href`)).toBe(BB_VS_BTN_REFERENCE_SOURCE)
       } else {
         const preset = RANGE_STRATEGY_PRESETS.find(({ id }) => id === `${seat.toLowerCase()}-rfi`)!
         expect(value).toBe(strategyRangeText(preset.grid, 'raise'))
         expect(await browser.eval(`document.querySelector('[data-tst="study-range-preview-source"]').textContent`)).toContain('系统预设')
       }
     }
+    await browser.clickSelector(bbPreset)
+    expect(await browser.eval(`document.querySelector('${studyRangeInput}').value`)).toBe(BB_VS_BTN_REFERENCE.callRange)
+    await browser.clickSelector('[data-tst="study-range-action-continue"]')
+    expect(await browser.eval(`document.querySelector('${studyRangeInput}').value`)).toBe(BB_VS_BTN_REFERENCE.range)
+    await browser.clickSelector('[data-tst="study-range-action-raise"]')
+    expect(await browser.eval(`document.querySelector('[data-preview-hand="AA"]').dataset.rangeWeight`)).toBe('1')
   }, 30_000)
 
   test('Study opens range settings at the top and keeps the editor two lines tall', async () => {

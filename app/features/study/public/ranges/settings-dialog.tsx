@@ -131,6 +131,7 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
       : ''
     const defaultSource = selected && overview ? overview.defaultSource(selected.seat) : 'default'
     const previewSource = draft?.source?.label ?? (manualRange ? copy.rangePreview.manual : copy.rangePreview[defaultSource])
+    const isBbPreset = defaultSource === 'bbPresetCall' || defaultSource === 'bbPresetContinue'
     const preview = selected ? getWeights(range, selectedBoard) : undefined
     const canSave = dirty && (editedRange === undefined || Boolean(preview?.size))
     const saveRange = () => {
@@ -276,7 +277,7 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
                   <span class="text-text-secondary">{copy.streets[selected.street]} · {selected.seat}</span>
                 </div>
                 <p class="text-text-secondary break-words" data-tst="study-range-preview-source">
-                  {!manualRange && !draft?.source && defaultSource === 'bbOnline'
+                  {!manualRange && !draft?.source && isBbPreset
                     ? <a href={BB_VS_BTN_REFERENCE_SOURCE} target="_blank" rel="noreferrer" class="underline">{previewSource}</a>
                     : previewSource}
                 </p>

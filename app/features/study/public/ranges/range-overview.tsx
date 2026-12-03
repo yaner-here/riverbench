@@ -1,6 +1,7 @@
 import { conditionStudyHoldemRange } from '../../../../data/public/study-range-conditioning.ts'
 import { on, type Handle } from 'remix/component'
-import { defaultStudyHoldemRange, studyHoldemPresetRange, usesNl25StudyPresets, type StudyRangeContext } from '../../../../data/public/study-holdem-ranges.ts'
+import { BB_VS_BTN_REFERENCE } from '../../../../data/public/bb-vs-btn-reference.ts'
+import { defaultStudyHoldemRange, studyHoldemPresetRange, type StudyRangeContext } from '../../../../data/public/study-holdem-ranges.ts'
 import { type HandProgressionState } from '../../../../data/public/hand-progression.ts'
 import type { StudySeatRanges } from '../../../../data/public/full-tree.ts'
 import { getUiLocale } from '../../../../ui/public/i18n/locale-scope.tsx'
@@ -49,9 +50,12 @@ export function studyRangeOverview(
   }
   return { street: state.street, actor: state.actorPos, seats, rows, getDefaultRange, drafts, onEdit,
     defaultSource: (seat: string) => {
-      if (!studyHoldemPresetRange(state.preflop, seat, context)) return 'default'
+      const presetRange = studyHoldemPresetRange(state.preflop, seat, context)
+      if (!presetRange) return 'default'
       if (seat !== 'BB') return 'preset'
-      return usesNl25StudyPresets(context) ? 'bbOnline' : 'bbReference'
+      if (presetRange === BB_VS_BTN_REFERENCE.callRange) return 'bbPresetCall'
+      if (presetRange === BB_VS_BTN_REFERENCE.range) return 'bbPresetContinue'
+      return 'bbReference'
     },
     getRange: (street: StudyStreet, seat: string) => drafts[street][seat]?.trim() || getDefaultRange(street, seat) }
 }

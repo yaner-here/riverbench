@@ -17,14 +17,13 @@ export function studyHoldemPresetRange(preflop: PreflopActionAnalysis, seat: str
   if (opener?.kind === 'allin' || preflop.steps.some(({ kind, index }) => kind === 'call' && (!opener || index < opener.index))) return
   if (seat === 'BB') {
     const called = preflop.steps.some(({ pos, kind }) => pos === 'BB' && kind === 'call')
-    if (nl25Preset) {
-      if (opener?.pos !== 'BTN' || opener.committedAfter !== 2.5 ||
-        preflop.steps.some(({ pos, kind }) => pos !== 'BB' && kind === 'call')) return
+    if (opener?.pos === 'BTN' && opener.committedAfter === 2.5 &&
+        !preflop.steps.some(({ pos, kind }) => pos !== 'BB' && kind === 'call')) {
       if (called) return BB_VS_BTN_REFERENCE.callRange
       if (preflop.actorPos === 'BB') return BB_VS_BTN_REFERENCE.range
       return
     }
-    return called && opener ? cash6Max100BbChart(opener.pos)?.bbDefense.callRange : undefined
+    return !nl25Preset && called && opener ? cash6Max100BbChart(opener.pos)?.bbDefense.callRange : undefined
   }
   // Folded seats can show their positional reference without constraining the deal.
   if (opener?.pos === seat || (nl25Preset && preflop.folded.has(seat))) return cash6Max100BbChart(seat)?.open.range

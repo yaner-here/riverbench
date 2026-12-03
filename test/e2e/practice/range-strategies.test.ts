@@ -254,7 +254,7 @@ test.skipIf(!findBrowserExecutable())('Practice compares the live draft and prev
     await cdp.navigate(practiceUrl)
     await cdp.clickSelector(tst('range-strategy-new'))
     expect(await cdp.eval(control('range-strategy-library') + '.innerText')).toMatch(/\p{Script=Han}/u)
-    expect(await cdp.eval(`document.querySelectorAll('[data-tst^="range-strategy-preset-bb-vs-"]').length`)).toBe(0)
+    expect(await cdp.eval(`Array.from(document.querySelectorAll('[data-tst^="range-strategy-preset-bb-vs-"]'), card => card.dataset.tst)`)).toEqual(['range-strategy-preset-bb-vs-btn-srp'])
     await cdp.clickSelector(`${tst('range-strategy-load')}[data-strategy-id="${savedDefense.id}"]`)
     await cdp.clickSelector(tst('btn-rb-reset'))
     await paint(1, 1, 75)

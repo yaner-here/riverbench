@@ -32,6 +32,7 @@ for (const [action, rows] of Object.entries(frequencies)) {
 }
 
 export const BB_VS_BTN_REFERENCE = {
+  grid,
   callRange: strategyRangeText(grid, 'call'),
   range: strategyRangeText(grid, 'continue'),
 }
