@@ -476,9 +476,7 @@ private:
 
     std::size_t compact_river_node(detail::RiverTree& out, const State& state, std::size_t first, std::size_t depth,
                                    const std::vector<std::size_t>& active_syms, std::size_t multiplicity) {
-        if (out.nodes.size() >= compact_public_node_limit_ || depth > std::min<std::size_t>(options_.max_depth, 1024)) {
-            throw std::length_error("compact river public tree exceeds node or depth limits");
-        }
+        check_tree_budget(out.nodes.size(), depth, compact_public_node_limit_);
         const auto next = position(state, first);
         const auto id = out.nodes.size();
         const std::size_t active_idx = (next.player == compact_active_seats_[1]) ? 1u : 0u;
@@ -771,10 +769,18 @@ private:
         }
     }
 
+    void check_tree_budget(std::size_t count, std::size_t depth, std::size_t effective_node_limit) const {
+        if (count >= options_.max_nodes)
+            throw std::length_error("node budget exceeded (" + std::to_string(count + 1) + " > " + std::to_string(options_.max_nodes) + ")");
+        // The work budget can impose a lower ceiling than max_nodes.
+        if (count >= effective_node_limit) throw std::length_error("work budget exceeded");
+        const auto depth_limit = std::min<std::size_t>(options_.max_depth, 1024);
+        if (depth > depth_limit)
+            throw std::length_error("depth budget exceeded (" + std::to_string(depth) + " > " + std::to_string(depth_limit) + ")");
+    }
+
     std::size_t append(Node node, std::size_t depth) {
-        if (game_.nodes.size() >= node_limit_ || depth > std::min<std::size_t>(options_.max_depth, 1024)) {
-            throw std::length_error("poker tree exceeds the node, work or depth budget");
-        }
+        check_tree_budget(game_.nodes.size(), depth, node_limit_);
         game_.nodes.push_back(std::move(node));
         return game_.nodes.size() - 1;
     }

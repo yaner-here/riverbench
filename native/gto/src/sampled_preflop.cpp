@@ -174,8 +174,7 @@ private:
     }
 
     std::size_t build(const Table& state, History& history) {
-        if (nodes.size() >= budget.max_nodes.value_or(175'000) || history.size() > budget.max_depth.value_or(128))
-            fail(ErrorCode::budget_exceeded, "sampled preflop tree exceeds the node or depth budget");
+        check_sampled_tree_budget(budget, nodes.size() + 1, history.size());
         const auto index = nodes.size();
         nodes.emplace_back();
         if (!state.s.actor) {

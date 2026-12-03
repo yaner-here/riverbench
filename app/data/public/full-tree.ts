@@ -107,8 +107,10 @@ export function solveFullTree(plan: FullTreePlan, wasm: GtoWasmExports, onProgre
       const reason = readLastWasmError(wasm, wasmTrace)
       if (wasmTrace) wasmTrace.error = reason
       if (status !== 2) throw new Error(reason)
-      const limit = reason === 'poker tree exceeds the node, work or depth budget' ? '达到节点、训练工作量或深度上限'
-        : reason === 'std::bad_alloc' ? '内存不足' : reason
+      const limit = reason === 'std::bad_alloc' || reason === 'WASM allocation failed' ? '内存不足'
+        : reason.replace(/^nodes? budget exceeded/, '节点数超限')
+          .replace(/^depth budget exceeded/, '行动树深度超限')
+          .replace(/^work budget exceeded/, '训练工作量超限')
       throw new Error(`全树求解超出预算（${limit}）。可在求解算法设置中选择其他算法。`)
     }
     const outputJson = readWasmOutputString(wasm, wasmTrace)

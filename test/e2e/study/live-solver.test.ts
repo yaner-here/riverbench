@@ -620,6 +620,43 @@ describe('Study live solver and settings', () => {
     }
   }, 120_000)
 
+  for (const iterations of [undefined, 48]) {
+    test(`Study solves the five-way 13 BB flop at ${iterations ?? 'default'} rounds in the browser`, async () => {
+      const { ctx, cdp: browser } = getWorkbench()
+      if (!browser) return
+      const key = 'riverbench.study-solver-settings.v1'
+      const rounds = iterations ?? 16
+      const settings = { flop: { cache: 'bypass', wasmBudget: { iterations } } }
+      try {
+        await browser.navigate(ctx.baseUrl + '/practice/play')
+        await browser.eval(`localStorage.setItem('${key}', JSON.stringify(${JSON.stringify(settings)}))`)
+        await browser.navigate(ctx.baseUrl + '/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30' +
+          '&preflop_actions=C-C-R2.5-C-F-C-C-C&board=5hKc7d&history_spot=0')
+        const evidence = `document.querySelector('[data-tst="study-full-tree-evidence"]')?.textContent ?? ''`
+        const deadline = Date.now() + 90_000
+        let details = ''
+        while (Date.now() < deadline) {
+          details = await browser.eval<string>(evidence)
+          if (details.includes(`${rounds} / ${rounds}`)) break
+          const status = await browser.eval<string>(`document.querySelector('[data-tst="study-solve-status"]')?.textContent ?? ''`)
+          if (status.includes('超出预算')) throw new Error(status)
+          await sleep(100)
+        }
+        expect(details).toContain(`${rounds} / ${rounds}`)
+        expect(details).toContain('C++17 WASM')
+        expect(details).toContain('采样 MCCFR（Vanilla CFR）')
+        const nodes = Number(details.match(/模型节点([\d,]+)/)?.[1]?.replaceAll(',', ''))
+        expect(nodes).toBeGreaterThan(iterations ? 350_000 : 175_000)
+        expect(nodes).toBeLessThanOrEqual(iterations ? 500_000 : 350_000)
+        const frequencies = await browser.eval<number[]>(`['X', 'B33', 'B75', 'B125'].map(code =>
+          parseFloat(document.querySelector('[data-tst="matrix-action-frequency-' + code + '"]')?.textContent))`)
+        expect(Math.abs(frequencies.reduce((sum, p) => sum + p, 0) - 100)).toBeLessThan(0.21)
+      } finally {
+        await browser.eval(`localStorage.removeItem('${key}')`)
+      }
+    }, 110_000)
+  }
+
   test('Study sampled Vanilla CFR carries the four-seat turn through the sampled river', async () => {
     const { ctx, cdp: browser } = getWorkbench()
     if (!browser) return

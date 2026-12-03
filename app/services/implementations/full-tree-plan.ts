@@ -123,12 +123,17 @@ export function prepareFullTreePlan(
   const continuation: StreetTreeSpec = { maxRaises: 1, bets: [{ kind: 'pot', fraction: .66 }], raises: [] }
   const facingPreflopRaise = !street && sixMaxHoldem && position.preflop.raisesCount > 0 && position.currentActivePositions.length > 2
   const defaultIterations = facingPreflopRaise ? 96 : calibratedOpening ? 64 : !holdEm ? 32 : street === 1 && (current?.seats.length ?? 0) >= 3 ? 16 : 48
-  const maxNodes = !street && holdEm && profile.seats.length === 9 ? 500_000 : 175_000
+  // The five-way NL25 flop visits 271k public nodes at 16 rounds and 485k at 48.
+  // Keep this in sync with the hard ceiling after trace replay in wasm_api.cpp.
+  const multiwayFlop = street === 1 && holdEm && position.currentActivePositions.length >= 5
+  const iterationBudget = iterations ?? defaultIterations
+  const flopNodeLimit = iterationBudget > 16 ? 500_000 : 350_000
+  const maxNodes = multiwayFlop ? flopNodeLimit : !street && holdEm && profile.seats.length === 9 ? 500_000 : 175_000
   const sizing = (index: number) => index === street ? streetMenu
     : street > 0 && index > street && shortTable ? continuation : CHECKDOWN
   const model = emitProfileGtoModel({
     profileId: profile.id, depthBb, chipsPerBb: CHIPS_PER_BB, seats, algorithm, threads: 1,
-    iterations: iterations ?? defaultIterations,
+    iterations: iterationBudget,
     maxNodes, maxDepth: 128, maxWork: 0, maxJointHands: 25_000,
     preflopSizes: !street && position.preflop.raisesCount === 0 ? studyPreflopSizes(profile, actor) : [],
     streetOverrides: { 0: preflopMenu, 1: sizing(1), 2: sizing(2), 3: sizing(3) },
@@ -154,7 +159,7 @@ export function prepareFullTreePlan(
       : parseRange('*', cards(board.join(''))).map(({ a, b }) => handClass(a, b))
     : undefined
   return {
-    algorithm, iterationBudget: iterations ?? defaultIterations, nashConvTarget: target, maxSeatGainTarget: seatTarget, variant: profile.variant, actorPos: profile.seats[actor]!, villainPos: position.villainPos,
+    algorithm, iterationBudget, nashConvTarget: target, maxSeatGainTarget: seatTarget, variant: profile.variant, actorPos: profile.seats[actor]!, villainPos: position.villainPos,
     potType: position.potType, model, trace, canonicalSuitToOriginal, sampledOpening: calibratedOpening || undefined,
     sampledStudy: !calibratedOpening || undefined, conditionedActions: ranges.conditionedActions,
     actorRangeClasses: actorClasses ? new Set(actorClasses).size : undefined,

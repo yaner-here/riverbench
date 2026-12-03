@@ -618,9 +618,7 @@ private:
             deal(problem, board, placeholders[stage]);
         }
         const auto id = nodes.size() + (search ? search->nodes.size() : 0);
-        if (id >= options.budget.max_nodes.value_or(175'000) ||
-            depth > options.budget.max_depth.value_or(128))
-            fail(ErrorCode::budget_exceeded, "Study betting tree exceeds the node or depth budget");
+        check_sampled_tree_budget(options.budget, id + 1, depth);
         auto& node = search ? search->nodes.emplace_back() : nodes.emplace_back();
         node.street = stage;
         node.depth = depth;

@@ -610,7 +610,11 @@ int gto_solve_full_tree(const char* model_data, std::uint32_t model_len, const c
         // The full set of preflop raises makes nine-seat Study trees larger.
         const bool nine_seat_study_preflop = sampling == StudySampling::general &&
             p.variant == Variant::nlhe && p.state.board.empty() && p.seats.size() == 9;
-        const std::size_t node_limit = nine_seat_study_preflop ? 500'000 : 175'000;
+        const bool multiway_study_flop = sampling == StudySampling::general && p.variant == Variant::nlhe &&
+            p.state.board.size() == 3 && std::count_if(p.seats.begin(), p.seats.end(),
+                [](const Seat& seat) { return !seat.folded; }) >= 5;
+        const std::size_t flop_node_limit = o.budget.iterations > 16 ? 500'000 : 350'000;
+        const std::size_t node_limit = multiway_study_flop ? flop_node_limit : nine_seat_study_preflop ? 500'000 : 175'000;
         o.budget.max_nodes = std::min(*o.budget.max_nodes, node_limit);
         o.budget.max_depth = std::min(*o.budget.max_depth, std::size_t(128));
         o.budget.max_joint_hands = std::min(*o.budget.max_joint_hands, std::size_t(25'000));
