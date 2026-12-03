@@ -71,7 +71,7 @@ void check_sampled_nash_conv_estimate() {
         const auto out = solve(input, trace);
         expect(out.at("rows").array().size() == 1 && out.at("pot").integer() == 21 && out.at("call").integer() == 9,
                "expected one river decision against two all-in opponents");
-        expect(out.at("iterations").integer() == 1 && out.at("nashConv").null() &&
+        expect(out.at("iterations").integer() == 1 &&
                out.at("stopReason").text() == "iteration_limit", "sampled estimate must preserve the solve budget");
         const auto& row = out.at("rows").array().at(0);
         const auto& actions = row.at("actions").array();
@@ -80,6 +80,10 @@ void check_sampled_nash_conv_estimate() {
         // Only the caller can deviate. A call gains 21 chips over folding against KK
         // and loses 9 against JJ. With the specified range weights, it costs 4.5 chips on average.
         const double exact = (0.85 * 9 - 0.15 * 21) * row.at("probabilities").array()[1].fraction();
+        const auto& model_metric = out.at("sampledStudy").at("modelNashConv");
+        expect(model_metric.at("deals").integer() == 2 && std::abs(out.at("nashConv").fraction() - exact) < 1e-10 &&
+               std::abs(model_metric.at("value").fraction() - exact) < 1e-10,
+               "complete weighted river validation disagrees with the best-response oracle");
         const auto& estimate = out.at("sampledStudy").at("nashConvEstimate");
         const double gain = estimate.at("gain").fraction();
         const double error = estimate.at("standardError").fraction();
@@ -93,6 +97,7 @@ void check_sampled_nash_conv_estimate() {
     expect(positive_gain, "the oracle must exercise a fitted response with a positive gain");
 
     const auto locked = solve(toy, trace + " study_locks 1 Ah Ad 2 fold 1 call 0");
+    expect(locked.at("nashConv").fraction() == 0, "locked response must have zero constrained NashConv");
     const auto& estimate = locked.at("sampledStudy").at("nashConvEstimate");
     expect(estimate.at("gain").fraction() == 0 && estimate.at("standardError").fraction() == 0,
            "a fixed best action must produce a genuine zero sampled estimate");
