@@ -4,7 +4,7 @@ import { createRedirectResponse } from 'remix/response/redirect'
 import { AuthKey } from '../../middleware/auth.ts'
 import { routes } from '../../routes.ts'
 import type { AppContext } from '../../router.ts'
-import { notFound, renderPage } from '../render-page.tsx'
+import { notFound, renderPage } from '../../shell/render-page.tsx'
 import { isStudySection } from './sections.ts'
 
 function redirectToStrategy(context: AppContext) {

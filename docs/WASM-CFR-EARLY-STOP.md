@@ -6,7 +6,7 @@
 
 固定策略组合 `σ` 后，计算每个玩家单方面切换到合法最优反应能增加多少期望收益，再把所有玩家的增益相加。这个和就是 NashConv。平均策略应沿用引擎当前的策略平均方式，包括自身到达权重和算法的迭代加权。经典 CFR 的有限轮近似均衡论证以两人零和、完全回忆及平均策略为条件。多人、抽水和奖金模型可以测单方偏离收益，但两人零和的收敛结论不能直接外推。两人常和场景中，OpenSpiel 所称的 exploitability 是 NashConv 除以 2，比较外部阈值时要先对齐定义和单位。 [CFR 原论文，第 2.3 节和定理 2、3](https://proceedings.neurips.cc/paper/2007/file/08d98638c6fcd194a4b1e6992063e944-Paper.pdf) · [OpenSpiel 指标实现](https://github.com/google-deepmind/open_spiel/blob/master/open_spiel/python/algorithms/exploitability.py#L109-L185)
 
-PioSOLVER 的官方接口已提供按目标精度停止，目标可用筹码或当前底池比例表达。这个接口可以作为配置交互的参考，阈值应在 RiverBench 的模型上重新校准。RiverBench 现有结果把筹码 NashConv 换算为 BB，把奖金效用换算为奖金池百分点。首版阈值沿用这两种显示单位，避免 C++ 评估值、UI 和测试出现不同口径。现金局若以后增加底池百分比，可按根节点底池换算，且应明确是 `NashConv / 根底池`。 [PioSOLVER 官方 UPI](https://piosolver.com/docs/upi/commands/#set_accuracy) · [RiverBench 单位换算](../app/actions/study/public/study-full-tree.ts#L25-L30)
+PioSOLVER 的官方接口已提供按目标精度停止，目标可用筹码或当前底池比例表达。这个接口可以作为配置交互的参考，阈值应在 RiverBench 的模型上重新校准。RiverBench 现有结果把筹码 NashConv 换算为 BB，把奖金效用换算为奖金池百分点。首版阈值沿用这两种显示单位，避免 C++ 评估值、UI 和测试出现不同口径。现金局若以后增加底池百分比，可按根节点底池换算，且应明确是 `NashConv / 根底池`。 [PioSOLVER 官方 UPI](https://piosolver.com/docs/upi/commands/#set_accuracy) · [RiverBench 单位换算](../app/features/study/public/solver/full-tree.ts#L25-L30)
 
 ## 哪些停止条件适合使用
 

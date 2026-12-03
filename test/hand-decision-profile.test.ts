@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 
-import { buildActionSankey, sharesActionPath } from '../app/actions/analyze/public/decision-profile-sankey.ts'
+import { buildActionSankey, sharesActionPath } from '../app/features/analyze/public/decision-profile/sankey.ts'
 import type { DecisionProfile } from '../app/data/public/decision-profile-types.ts'
 import { buildActionLineFilters, buildActionLines } from '../app/data/decision-profile-lines.ts'
 import { buildProfileReview } from '../app/data/decision-profile-review.ts'

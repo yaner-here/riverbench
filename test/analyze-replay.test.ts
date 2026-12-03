@@ -1,15 +1,14 @@
 import { expect, test } from 'bun:test'
-import { createReplaySelection } from '../app/actions/analyze/public/analyze-replay-selection.ts'
+import { createReplaySelection } from '../app/features/analyze/public/replay/selection.ts'
+import { buildPracticeDeepLink, buildStudyDeepLink } from '../app/features/analyze/public/hands/deep-links.ts'
 import {
-  buildPracticeDeepLink,
-  buildStudyDeepLink,
   parseActionsByStreet,
   parseCardPairs,
   parseHandReplay,
-} from '../app/actions/analyze/public/analyze-types.ts'
-import { DEMO_BATCHES } from '../app/actions/analyze/public/analyze-demo-hands.ts'
+} from '../app/features/analyze/public/replay/hand-replay.ts'
+import { DEMO_BATCHES } from '../app/features/analyze/public/uploads/demo-hands.ts'
 import type { HandHistoryRecord } from '../app/data/public/hand-history-types.ts'
-import { createReplayOddsCalculator } from '../app/actions/analyze/public/analyze-replay-ui.tsx'
+import { createReplayOddsCalculator } from '../app/features/analyze/public/replay/controls.tsx'
 import { importMultiFormatHands } from '../app/data/hand-history-importer.ts'
 import { MULTIWAY_ALL_IN_HAND } from './fixtures/analyze-reports-histories.ts'
 import { SAMPLE_POKERSTARS_HAND } from './fixtures/sample-hand-history.ts'

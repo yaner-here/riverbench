@@ -9,7 +9,7 @@ import {
   pushRangeSnapshot,
   redoRangeHistory,
   undoRangeHistory,
-} from '../app/actions/practice/public/range-builder-engine.ts'
+} from '../app/features/practice/public/range-builder/engine.ts'
 
 test('undo and redo restore the painted range grid', () => {
   let h = createRangeHistory({})

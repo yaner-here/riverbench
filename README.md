@@ -46,16 +46,19 @@ For an existing SDK, run `emsdk_env.ps1` from its directory in the PowerShell se
 
 ## Architecture & Assets
 
+The server-side document in `app/shell/` composes the feature pages. Each page lives alongside its panels, state and presentation logic under `app/features/`. [Frontend directory guide (中文)](docs/FRONTEND.md)
+
 - **Routes (`app/routes.ts`)**:
-  - `/` (`home`) — **Dashboard** (`app/actions/public/dashboard-view.tsx`)
-  - `/play` — **Practice Table** (`app/actions/public/play-view.tsx`)
-  - `/study`, `/study/:section` (`strategy`, `study`, `ranges`, `breakdown`, `reports`, `custom`, `plans`, `coaching`, `spot`, `guide`) — **Study Workspace** (`app/actions/study/public/study-view.tsx`)
-  - `/practice`, `/practice/:section` (`play`, `trainer`, `range`, `range-builder`, `sessions`, `stats`, `drills`, `hands`, `guide`) — **Practice Workspace** (`app/actions/practice/public/practice-view.tsx`)
-  - `/analyze`, `/analyze/:section` (`hands`, `results`, `stats`, `reports`, `uploads`, `guide`) — **Analyze Workspace** (`app/actions/analyze/public/analyze-view.tsx`)
-  - `/user`, `/user/:section` (`account`, `subscription`, `game-settings`, `appearance`, `hotkeys`, `lang`) — **Settings & Account** (`app/actions/user/public/user-view.tsx`)
+  - `/` (`home`) — **Dashboard** (`app/features/dashboard/public/page.tsx`)
+  - `/login` — **Sign-in and registration** (`app/features/auth/public/page.tsx`)
+  - `/play` — **Practice Table** (`app/features/play/public/page.tsx`)
+  - `/study`, `/study/:section` (`strategy`, `study`, `ranges`, `breakdown`, `reports`, `custom`, `plans`, `coaching`, `spot`, `guide`) — **Study Workspace** (`app/features/study/public/page.tsx`)
+  - `/practice`, `/practice/:section` (`play`, `trainer`, `range`, `range-builder`, `sessions`, `stats`, `drills`, `hands`, `guide`) — **Practice Workspace** (`app/features/practice/public/page.tsx`)
+  - `/analyze`, `/analyze/:section` (`hands`, `results`, `stats`, `reports`, `uploads`, `guide`) — **Analyze Workspace** (`app/features/analyze/public/page.tsx`)
+  - `/user`, `/user/:section` (`account`, `subscription`, `game-settings`, `appearance`, `hotkeys`, `lang`) — **Settings & Account** (`app/features/user/public/page.tsx`)
   - `/api/*` & Workbench REST APIs (`app/actions/api/controller.ts`, `app/actions/workbench-api/controller.ts`)
-- **Shared Shell & Native CSS Layers (`app/ui/public/`)**:
-  - `app/ui/public/navigation.tsx` — `56px` sticky top navigation bar, collapsible `Hold'em / PLO4 / PLO5 / PLO` variant switcher, mega-menu dropdowns, Focus mode (`f`), Help `?` & Account menus, Upload Hand History drawer, and Plan/Code modal.
+- **Shared UI & Native CSS Layers (`app/ui/public/`)**:
+  - `app/ui/public/navigation/navigation.tsx` — `56px` sticky top navigation bar, collapsible `Hold'em / PLO4 / PLO5 / PLO` variant switcher, mega-menu dropdowns, Focus mode (`f`), Help `?` & Account menus, Upload Hand History drawer, and Plan/Code modal.
   - `app/ui/public/icons.tsx` — RiverBench wordmark & tools brand marks (`RiverWordmarkSvg`, `RiverToolsLogoSvg`), standalone `@tabler/icons` SVGs (`WorkbenchIcon`), suit badges (`CardMini`), and 5-level GTO grading badges (`GradeBadgeIcon`).
   - `app/ui/public/styles/` — Native CSS `@layer theme, base, components, rmx, utilities` tokens (`tokens.css`), shell layout (`shell.css`), and page stylesheets (`pages.css`).
 - **Local Static Assets (`public/`)**:

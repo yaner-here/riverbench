@@ -6,7 +6,7 @@ import {
   SUPPORTED_LANGUAGES,
   setLocale,
   t,
-} from '../app/ui/public/i18n.ts'
+} from '../app/ui/public/i18n/i18n.ts'
 import { installDomGlobals } from './fixtures/dom-globals.ts'
 
 test('switching languages updates visible strings, local preferences and the account', async () => {

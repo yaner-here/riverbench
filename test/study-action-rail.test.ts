@@ -9,11 +9,12 @@ import {
   simulateHandProgression,
   simulatePostflopStreet,
 } from '../app/data/public/hand-progression.ts'
-import { buildActionRailNodes, buildTableSeatsState } from '../app/actions/study/public/study-types.ts'
-import { parseStudySearchParams } from '../app/actions/study/public/study-url.ts'
+import { buildActionRailNodes } from '../app/features/study/public/spot/action-rail-model.ts'
+import { buildTableSeatsState } from '../app/features/study/public/spot/table-seats.ts'
+import { parseStudySearchParams } from '../app/features/study/public/url.ts'
 import { computePreflopFallbackSpot } from '../app/data/public/preflop-spot.ts'
 import type { SpotSolutionModel } from '../app/data/public/spot-solution.ts'
-import { DEFAULT_SOLVED_NLH_SPOT as DEFAULT_OFFLINE_SPOT } from '../app/actions/study/public/default-solved-spot.ts'
+import { DEFAULT_SOLVED_NLH_SPOT as DEFAULT_OFFLINE_SPOT } from '../app/features/study/public/spot/default-solved-spot.ts'
 import { solveCustomSpotInBrowser } from '../app/data/public/browser-cfr.ts'
 
 function makeSpot(overrides: Partial<SpotSolutionModel>): SpotSolutionModel {
@@ -439,7 +440,7 @@ describe('Study Action Rail & Street Closure Progression', () => {
     const pagesCss = await Bun.file(new URL('../app/ui/public/styles/pages.css', import.meta.url)).text()
     expect(pagesCss).not.toContain('.rw-felt-ring::before')
 
-    const { getTableRailPerimeterU, getTableSeatLayoutCoords } = await import('../app/ui/public/poker-table.tsx')
+    const { getTableRailPerimeterU, getTableSeatLayoutCoords } = await import('../app/ui/public/poker/poker-table.tsx')
     const sixCoords = getTableSeatLayoutCoords(6)
     const us = sixCoords.map((c) => getTableRailPerimeterU(c.x, c.y))
     for (let i = 1; i < us.length; i++) {

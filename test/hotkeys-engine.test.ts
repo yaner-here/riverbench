@@ -9,7 +9,7 @@ import {
   resetHotkeysToDefault,
   saveHotkeysPrefs,
   updateHotkeyBinding,
-} from '../app/ui/public/hotkeys-engine.ts'
+} from '../app/ui/public/preferences/hotkeys-engine.ts'
 import { installDomGlobals } from './fixtures/dom-globals.ts'
 
 test('Hotkeys Engine matches defaults, skips editable inputs, toggles focus mode, rebinds & resets', () => {

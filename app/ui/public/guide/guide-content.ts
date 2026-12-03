@@ -1,0 +1,230 @@
+import { routes } from '../../../routes.ts'
+import type { GradeKind } from '../icons.tsx'
+import type { LocaleCode } from '../i18n/i18n.ts'
+import { englishGuides } from './guide-content-en.ts'
+
+export type GuideLink = readonly [label: string, url: string]
+
+export interface GuideSection {
+  title: string
+  subtitle?: string
+  steps: readonly string[]
+  links: readonly GuideLink[]
+}
+
+export interface GuideHotkeyItem {
+  keys: readonly string[]
+  action: string
+  detail: string
+}
+
+export interface GuideGradeItem {
+  grade: GradeKind
+  label: string
+  scoreHint: string
+  desc: string
+}
+
+export interface GuideConceptItem {
+  badge: string
+  title: string
+  desc: string
+}
+
+export interface Guide {
+  title: string
+  badge: string
+  intro: string
+  sections: readonly GuideSection[]
+  grades?: readonly GuideGradeItem[]
+  hotkeys?: readonly GuideHotkeyItem[]
+  concepts?: readonly GuideConceptItem[]
+}
+
+const guides = {
+  study: {
+    title: '研究指南',
+    badge: '预计算 GTO 库 + 浏览器 CFR',
+    intro: '从一个具体局面开始，读懂每个组合的行动频率与 EV，再将关键节点一键送入训练器反复巩固。',
+    sections: [
+      {
+        title: '选择局面、读取范围',
+        subtitle: '策略矩阵与精确组合',
+        steps: [
+          '在策略研究页选择街道、公共牌和决策节点。等待载入后，先确认动作列与你要比较的节点一致。',
+          '点选矩阵里的牌型，查看可用的花色组合和各动作频率。公共牌阻挡的组合不应当计入。',
+          '右侧双列检查器同屏展示精确组合、筛选器、行动总览、范围总结与阻断牌效应，无需反复切换选项卡。',
+        ],
+        links: [],
+      },
+      {
+        title: '看清数据覆盖与自定义求解',
+        subtitle: '聚合报告与 Web Worker CFR',
+        steps: [
+          '先查看当前解的模型标签：命中预计算库时毫秒级返回精确策略，未命中或自定义节点由浏览器后台线程 实时 CFR 求解。',
+          '聚合报告支持按花色、成对、连接性与子集筛选翻牌面，快速提炼整体持续下注与过牌频率规律。',
+        ],
+        links: [['打开聚合报告', routes.study.section.href({ section: 'reports' })]],
+      },
+      {
+        title: '把一个发现变成练习',
+        subtitle: '从研究无缝衔接到实战训练',
+        steps: [
+          '在矩阵按「练习这个场景」将当前牌面、筹码深度与行动线直接送入训练器，立即开始专项对抗。',
+          '也可在聚合报告查看翻牌面整体频率，并跳转至训练器反复演练薄弱纹理。',
+        ],
+        links: [['进入 GTO 训练器', routes.practice.section.href({ section: 'trainer' })]],
+      },
+    ],
+  },
+  practice: {
+    title: '训练指南',
+    badge: '本地 GTO 决策库 + 浏览器后台线程 CFR',
+    intro: '一站式掌握 GTO 训练器、左侧练习预设管理、5 级评分体系、范围构建器，以及对局集、手牌和逐步决策的复盘流程。',
+    sections: [
+      {
+        title: '使用训练器与左侧练习预设栏',
+        subtitle: '1–4 桌实战对抗 · 预设全生命周期管理',
+        steps: [
+          '展开训练器左侧的「预设」后可浏览「全部预设 / 我的练习预设 / 系统练习预设」，支持按赛制、仅收藏、关键词以及多选标签下拉框快速筛选。',
+          '点击「+ 新建预设」可自定义解算库、筹码深度、起始街、底池类型与双方位置；也可克隆系统预设、编辑或通过 JSON 批量导入导出。',
+          '点击任意预设的「开始练习」或牌桌下方「开始训练」即可发牌作答；点击「所有设置」可配置 1–4 桌同屏、牌面纹理、手牌过滤、RNG 骰子、频率输入模式、时间银行与学习模式。',
+        ],
+        links: [['进入练习中心', routes.practice.section.href({ section: 'play' })]],
+      },
+      {
+        title: '善用 RNG 骰子、频率输入与实时检查器',
+        subtitle: '精准掌握混合策略与决策边界',
+        steps: [
+          '点击牌桌上方黄色 RNG 骰子可开启 0–100 随机数模式：系统按 GTO 各行动的累积频率桶映射本手目标动作，帮助你严格执行混合频率而非盲目纯策略。',
+          '在「模式」设置中切换为「频率」输入模式，可为当前手牌手动拖动各行动百分比，直接评估你对混合频率分布的掌握准确度。',
+          '作答后右侧实时检查器自动展开 13×13 策略矩阵、双方范围权益对比、阻断牌影响、本次对局集历史与底池赔率；开启「学习模式」可在决策前预览参考策略。',
+        ],
+        links: [],
+      },
+      {
+        title: '给范围里的牌型填写频率',
+        subtitle: '范围构建器',
+        steps: [
+          '从策略库载入已保存的策略、参考模板，或新建空白策略。选择画笔动作与频率后，可点击或拖动矩阵修改手牌范围。',
+          '打开「GTO 参考」查看对应场景的参考范围。「范围评价」逐格对照当前草稿，修改、撤销或重做时会实时更新匹配度。',
+          '为策略命名并保存后，可以再次载入编辑，也可以在策略研究的自定义设置中导入对应的行动范围。',
+        ],
+        links: [['打开范围构建器', routes.practice.section.href({ section: 'range' })]],
+      },
+      {
+        title: '沿对局集、手牌与逐步决策复盘并追踪统计',
+        subtitle: '三层实体互引用 · 长期数据下钻',
+        steps: [
+          '每次训练自动归档至本机 SQLite：每手牌包含多个决策，每个对局集包含多手牌。',
+          '在「对局集」中可展开预览手牌与决策标签、进入对局集详情重命名/筛选；在「全部对局」中可点击「所属对局集」或任意决策标签互相跳转定位，并一键打开策略研究页复盘。',
+          '在「统计数据」按赛制追踪累计手数、GTO 均分、最近 100 手得分曲线及 6 种底池类型（SRP / 3bet / 4bet / 5bet / iso / limp），点击任意底池卡片直达对应对局列表。',
+        ],
+        links: [
+          ['打开对局集', routes.practice.section.href({ section: 'sessions' })],
+          ['查看全部对局', routes.practice.section.href({ section: 'hands' })],
+          ['打开统计数据', routes.practice.section.href({ section: 'stats' })],
+        ],
+      },
+    ],
+    grades: [
+      {
+        grade: 'best',
+        label: '最佳移动',
+        scoreHint: 'GTO 95% – 100%',
+        desc: '选中最高 EV / 最高频率动作，或在 RNG 模式下精确命中骰子对应的频率区间，几乎零 EV 损失。',
+      },
+      {
+        grade: 'correct',
+        label: '正确',
+        scoreHint: 'GTO 80% – 94%',
+        desc: '合理的 GTO 混合分支动作，虽非唯一最高频选项，但 EV 损失极低，实战中完全可接受。',
+      },
+      {
+        grade: 'inaccuracy',
+        label: '不准确',
+        scoreHint: 'GTO 60% – 79%',
+        desc: '存在轻度频率偏差或小幅 EV 流失，建议结合右侧 13×13 矩阵观察同类手牌的下注/过牌边界。',
+      },
+      {
+        grade: 'mistake',
+        label: '错误',
+        scoreHint: 'GTO 35% – 59%',
+        desc: '明显偏离均衡策略并产生可观 EV 损失，系统会将其计入「错误数」，建议重点复盘该底池类型。',
+      },
+      {
+        grade: 'blunder',
+        label: '巨大错误',
+        scoreHint: 'GTO 0% – 34%',
+        desc: '严重漏招（例如在极高 EV 节点误弃或极端反向尺度），建议收藏该对局并按 Shift+S 查看此局面的策略。',
+      },
+    ],
+    hotkeys: [
+      { keys: ['1', '2', '3', '4'], action: '快速执行行动', detail: '依次对应当前聚焦牌桌的第 1 至第 4 个行动按钮（如 弃牌 / 过牌 / 跟注 / 下注）。' },
+      { keys: ['E'], action: '下一手牌', detail: '在当前牌桌立即发出一手新牌（输入法或弹窗打开时自动屏蔽，防止误触）。' },
+      { keys: ['R'], action: '重玩当前手牌', detail: '保留当前相同的公共牌、起手牌与初始行动线重新作答，适合验证不同决策分支。' },
+      { keys: ['Shift', 'S'], action: '学习此局面', detail: '携带当前对局的解算库、筹码深度、牌面与行动线直接打开完整策略视图。' },
+    ],
+    concepts: [
+      {
+        badge: '层级模型',
+        title: '对局集、手牌与逐步决策',
+        desc: '一次训练过程保存为一个「对局集」，包含若干「对局」，每局由翻前到河牌的多次决策组成；三者在列表中均可互相点击跳转定位。',
+      },
+      {
+        badge: '双引擎求解',
+        title: '预计算 GTO 库 + 浏览器后台线程 CFR',
+        desc: '常见标准节点直接命中 14MB 本地预计算 GTO 库；自定义牌面、范围或冷门分支自动在浏览器后台线程 求解，完全离线本地运行。',
+      },
+      {
+        badge: '数据隔离',
+        title: '本地 SQLite 持久化',
+        desc: '你的预设、对局集、每手牌的逐步决策、收藏标星与统计曲线全部保存在本地账户隔离存储中，刷新或重启后不丢失。',
+      },
+    ],
+  },
+  analyze: {
+    title: '牌谱分析指南',
+    badge: '本地牌谱导入 · 真实盈亏 + GTO 体检',
+    intro: '先用内置示例熟悉回放与筛选，再导入你在外部扑克平台（PokerStars / GGPoker / WPT 等）的真实牌谱历史。',
+    sections: [
+      {
+        title: '导入牌谱并选择分析模型',
+        subtitle: '上传批次与范围解析',
+        steps: [
+          '打开导入面板，载入本地 PokerStars 文本或先用内置可评分示例。不支持的牌谱或局面会标出原因。',
+          '如需模型评分，请填写相应街道双方的输入范围。只有符合本地树、范围和可重建条件的决策才评分。',
+        ],
+        links: [['打开上传与批次记录', routes.analyze.section.href({ section: 'uploads' })]],
+      },
+      {
+        title: '查看原始决策而不是模型改写的路线',
+        subtitle: '逐街回放与决策对比',
+        steps: [
+          '在手牌列表筛选后点击牌号。普通步进按记录展示动作和公共牌；即使翻牌已全下，仍可查看已记录的转牌和河牌。',
+          '回放会用当前公共牌估算自己在摊牌时的权益，未亮牌的对手按随机底牌计算。选中自己面对下注的行动可查看跟注所需的最低权益。',
+          '「上一次／下一次自己的决策」只跳到实际选择，不把发牌、下盲注或收底池算作决策。原始金额与模型的动作频率、EV 是两套数据。模型结果没覆盖的动作不按零损失处理。',
+        ],
+        links: [],
+      },
+      {
+        title: '区分实际盈亏和模型损失',
+        subtitle: '结果曲线与自定义筛选统计',
+        steps: [
+          '「结果」中的实际净额按有结算样本的手牌统计，模型 EV 损失按已评分决策统计；不是全下调整 EV。',
+          '在「统计」中可保存筛选配置并重新应用；换一批牌谱后，样本随当前筛选重新计算。',
+        ],
+        links: [['打开分析报告（结果 · 统计 · GTO）', routes.analyze.section.href({ section: 'reports' })]],
+      },
+    ],
+  },
+} as const satisfies Record<string, Guide>
+
+export type GuideGroup = keyof typeof guides
+export function isGuideGroup(group: string): group is GuideGroup {
+  return Object.hasOwn(guides, group)
+}
+
+export function getGuide(group: GuideGroup, locale: LocaleCode): Guide {
+  return locale === 'zh' ? guides[group] : englishGuides[group]
+}

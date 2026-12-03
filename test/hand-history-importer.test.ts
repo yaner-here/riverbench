@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { parseActionsByStreet, parseHandGrading } from '../app/actions/analyze/public/analyze-types.ts'
-import { DEMO_BATCHES } from '../app/actions/analyze/public/analyze-demo-hands.ts'
+import { parseActionsByStreet, parseHandGrading } from '../app/features/analyze/public/replay/hand-replay.ts'
+import { DEMO_BATCHES } from '../app/features/analyze/public/uploads/demo-hands.ts'
 import { importMultiFormatHands } from '../app/data/hand-history-importer.ts'
 import { SAMPLE_POKERSTARS_HAND } from './fixtures/sample-hand-history.ts'
 import type { GtoSpotPayload } from '../app/data/public/gto-library-types.ts'

@@ -2,8 +2,8 @@
 import { expect, test } from 'bun:test'
 import { renderToString } from 'remix/component/server'
 
-import { StudyNashConvStatus, StudySolveStatus } from '../app/actions/study/public/study-solve-status.tsx'
-import { createStudySpotPreview } from '../app/actions/study/public/study-types.ts'
+import { StudyNashConvStatus, StudySolveStatus } from '../app/features/study/public/solver/solve-status.tsx'
+import { createStudySpotPreview } from '../app/features/study/public/spot/solution-model.ts'
 import type { FullTreeEvidence } from '../app/data/public/full-tree.ts'
 
 function detailsText(html: string): string {

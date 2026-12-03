@@ -11,7 +11,7 @@ import {
   getPreferredSeat,
   hydrateAppearanceFromServer,
   normalizeAppearancePrefs,
-} from '../app/ui/public/appearance-engine.ts'
+} from '../app/ui/public/preferences/appearance-engine.ts'
 import { installDomGlobals } from './fixtures/dom-globals.ts'
 
 test('saved temporary action palettes return to the original preset colors', () => {

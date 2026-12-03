@@ -1,9 +1,10 @@
 import { expect, test } from 'bun:test'
 import type { RemixNode } from 'remix/component'
 import { renderToStream } from 'remix/component/server'
-import { DashboardView } from '../app/actions/public/dashboard-view.tsx'
+import { DashboardView } from '../app/features/dashboard/public/page.tsx'
 import { logoutCookie } from '../app/middleware/auth.ts'
-import { WorkbenchNavigation, routeHref } from '../app/ui/public/navigation.tsx'
+import { WorkbenchNavigation } from '../app/ui/public/navigation/navigation.tsx'
+import { routeHref } from '../app/ui/public/navigation/routes.ts'
 
 const resolveClientEntry = async (_id: string, component: { name: string }) => ({
   href: '/test/navigation.js',

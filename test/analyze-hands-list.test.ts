@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test'
-import { buildFilteredHandsCsv, buildHandsCsv, createDefaultFilterState } from '../app/actions/analyze/public/analyze-types.ts'
+import { createDefaultFilterState } from '../app/features/analyze/public/filters/filter-state.ts'
+import { buildFilteredHandsCsv, buildHandsCsv } from '../app/features/analyze/public/hands/export-csv.ts'
 import { makeSampleHand } from './fixtures/analyze-hand.ts'
-import { applyClientRangeRefinements } from '../app/actions/analyze/public/analyze-types.ts'
+import { applyClientRangeRefinements } from '../app/features/analyze/public/filters/filter-state.ts'
 
 test('CSV export consumes every filtered page and writes one header', async () => {
   const ids = Array.from({ length: 501 }, (_, index) => `hand-${index}`)

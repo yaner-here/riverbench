@@ -61,7 +61,7 @@ test(
         ['/assets/app/data/public/poker.js', 'javascript'],
         ['/assets/app/data/public/history.js', 'javascript'],
         ['/assets/app/data/public/browser-cfr.ts', 'javascript'],
-        ['/assets/app/actions/public/entry.ts', 'javascript'],
+        ['/assets/app/shell/public/entry.ts', 'javascript'],
       ]) {
         const r = await fetch(url + assetPath)
         expect(r.status).toBe(200)
@@ -134,10 +134,10 @@ test(
     try {
       app = await start(join(tmp, 'research.sqlite'))
       for (const modulePath of [
-        '/assets/app/actions/practice/public/practice-view.tsx',
-        '/assets/app/actions/practice/public/trainer-engine.ts',
-        '/assets/app/actions/analyze/public/analyze-view.tsx',
-        '/assets/app/actions/study/public/study-view.tsx',
+        '/assets/app/features/practice/public/page.tsx',
+        '/assets/app/features/practice/public/trainer/engine.ts',
+        '/assets/app/features/analyze/public/page.tsx',
+        '/assets/app/features/study/public/page.tsx',
       ]) {
         const response = await fetch(app.url + modulePath)
         expect(response.status).toBe(200)
@@ -148,7 +148,7 @@ test(
         '/app.js',
         '/assets/app/actions/practice/controller.tsx',
         '/assets/app/actions/analyze/controller.tsx',
-        '/assets/app/actions/practice/public/not-allowed.js',
+        '/assets/app/features/practice/public/not-allowed.js',
       ]) {
         expect((await fetch(app.url + denied)).status).toBe(404)
       }
@@ -360,8 +360,8 @@ test(
         expect(html).toContain('data-initial-subpage="' + sub + '"')
         expect(html).toContain('rel="stylesheet" href="/assets/app/ui/public/styles/workbench.css"')
         expect(html).toContain('id="rmx-data"')
-        expect(html).toContain('/assets/app/ui/public/navigation.tsx')
-        expect(html).toContain('/assets/app/actions/public/entry.ts')
+        expect(html).toContain('/assets/app/ui/public/navigation/navigation.tsx')
+        expect(html).toContain('/assets/app/shell/public/entry.ts')
         const nonce = r.headers.get('Content-Security-Policy')?.match(/'nonce-([^']+)'/)?.[1]
         expect(nonce?.length ?? 0).toBeGreaterThan(15)
         expect(html).toMatch(
@@ -377,10 +377,10 @@ test(
       expect(tokensCss).toContain('--palette-background-default')
       const shellCss = await (await fetch(app.url + '/assets/app/ui/public/styles/shell.css')).text()
       expect(shellCss).toContain('.rw-megamenu-panel')
-      const client = await fetch(app.url + '/assets/app/ui/public/navigation.tsx')
+      const client = await fetch(app.url + '/assets/app/ui/public/navigation/navigation.tsx')
       expect(client.status).toBe(200)
       expect(client.headers.get('Content-Type')).toContain('javascript')
-      const menusModule = './navigation-menus.tsx'
+      const menusModule = './menus.tsx'
       expect(await client.text()).toContain(menusModule)
       const menus = await fetch(new URL(menusModule, client.url))
       expect(menus.status).toBe(200)

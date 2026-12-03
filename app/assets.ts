@@ -52,7 +52,7 @@ export const assets = createAssetServer({
   watch: isDevelopment,
 })
 
-const SCRIPT_ENTRY = 'app/actions/public/entry.ts'
+const SCRIPT_ENTRY = 'app/shell/public/entry.ts'
 const GTO_WASM_ENTRY = 'app/data/public/river-gto.wasm'
 const STYLESHEET = 'app/ui/public/styles/workbench.css'
 

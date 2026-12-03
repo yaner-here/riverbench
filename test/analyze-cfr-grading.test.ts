@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import type { HandHistoryRecord } from '../app/data/public/hand-history-types.ts'
-import { buildHandBrowserCfrSpot, gradeHandWithBrowserCfr } from '../app/actions/analyze/public/analyze-browser-cfr.ts'
+import { buildHandBrowserCfrSpot, gradeHandWithBrowserCfr } from '../app/features/analyze/public/replay/cfr-grading.ts'
 import { makeSampleHand } from './fixtures/analyze-hand.ts'
 
 test('Browser CFR never peeks at Villain showdown cards and rejects off-tree actions honestly', async () => {

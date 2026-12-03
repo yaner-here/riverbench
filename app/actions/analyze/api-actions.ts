@@ -4,7 +4,7 @@ import type { AppContext } from '../../router.ts'
 import { HAND_EXPORT_CHUNK_SIZE } from '../../routes.ts'
 import type { AnalysisService } from '../../services/analysis.ts'
 import { json, readJsonBody, parseClampedInt } from '../http.ts'
-import { DEFAULT_COLUMNS } from './public/hand-columns.ts'
+import { DEFAULT_COLUMNS } from '../../features/analyze/public/hands/hand-columns.ts'
 
 const HAND_FILTER_STRING_ARRAYS = [
   'streets',

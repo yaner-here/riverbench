@@ -1,5 +1,6 @@
 @import "tailwindcss";
-@source "../../actions";
+@source "../../features";
+@source "../../shell";
 @source "../../ui";
 
 @theme {

@@ -1,0 +1,345 @@
+import { attrs, on, ref } from 'remix/component'
+import type { Handle } from 'remix/component'
+import { closeTopLayerDialog, handleDialogBackdropClick } from '../../../../ui/public/dialog-utils.ts'
+import { HandMatrix } from '../../../../ui/public/poker/hand-matrix.tsx'
+import { WorkbenchIcon } from '../../../../ui/public/icons.tsx'
+import { getUiLocale } from '../../../../ui/public/i18n/locale-scope.tsx'
+import { RangeStrategyImport, type RangeStrategySelection } from '../../../../ui/public/ranges/range-strategy-import.tsx'
+import { studyCopy } from '../copy.ts'
+import { StudyRangeOverview, type RangeSelection, type StudyRangeOverviewData } from './range-overview.tsx'
+import { createStudyRangeWeightResolver } from './thumbnail.tsx'
+import type { NodelockEntry } from '../solver/nodelock.ts'
+import { type StudyMatrixView } from '../url.ts'
+
+type StudyRangeSettingsDialogProps = {
+  solveUnavailable?: string
+  seatInputs?: { seats: readonly string[]; drafts: Record<string, string>; defaultRange: string }
+  getOverview?: () => StudyRangeOverviewData
+  setOpen: (open: () => void) => void
+  perSeat: boolean
+  rangeHelp?: string
+  locks: readonly NodelockEntry[]
+  betSizesText?: string
+  removeNodelock: (hand: string) => void | Promise<void>
+  solvingCfr: boolean
+  solveProgress?: number
+  view: StudyMatrixView | 'custom'
+  onBetSizesChange?: (value: string) => void
+  onSolve: () => void
+  setSolveButtonLabelRef?: (el: HTMLSpanElement) => void
+  onReturnToStrategy: () => void
+}
+
+export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialogProps>) {
+  let mounted = false
+  let dialog: HTMLDialogElement | undefined
+  let selection: RangeSelection | undefined
+  let draft: { value: string; source?: RangeStrategySelection } | undefined
+  let pendingLeave: (() => void) | undefined
+  let confirmation: HTMLDialogElement | undefined
+  let editor: HTMLInputElement | undefined
+  const dialogRef = ref<HTMLDialogElement>((element) => { dialog = element })
+  const confirmationRef = ref<HTMLDialogElement>((element) => { confirmation = element })
+  const editorRef = ref<HTMLInputElement>((element) => { editor = element })
+  const getWeights = createStudyRangeWeightResolver()
+
+  const open = async () => {
+    if (handle.signal.aborted || dialog?.open) return
+    if (!dialog) {
+      mounted = true
+      await handle.update()
+    }
+    if (dialog?.isConnected && !dialog.open) {
+      dialog.showModal()
+      void handle.update()
+    }
+  }
+  handle.queueTask((signal) => {
+    if (!signal.aborted) handle.props.setOpen(open)
+  })
+
+  const selectRange = (next: RangeSelection, focus = false) => {
+    selection = next
+    draft = undefined
+    void handle.update()
+    if (focus) handle.queueTask((signal) => { if (!signal.aborted) editor?.focus() })
+  }
+  return () => {
+    if (!mounted) return null
+    const locale = getUiLocale(handle)
+    const copy = studyCopy(locale)
+    const {
+      solveUnavailable,
+      seatInputs,
+      getOverview,
+      perSeat,
+      rangeHelp = copy.seatRangeHelp,
+      locks,
+      betSizesText,
+      removeNodelock,
+      solvingCfr,
+      solveProgress,
+      view,
+      onBetSizesChange,
+      onSolve,
+      setSolveButtonLabelRef,
+      onReturnToStrategy,
+    } = handle.props
+    const overview = getOverview?.()
+    const solveLabel = !solvingCfr ? copy.solve
+      : solveProgress === undefined ? copy.solveStatus.running : copy.solving(solveProgress)
+    const selected = overview && (selection && overview.seats.includes(selection.seat) ? selection : {
+      street: overview.street, seat: overview.actor ?? overview.seats[0]!,
+    })
+    const selectedBoard = overview?.rows.find(({ street }) => street === selected?.street)?.board ?? ''
+    const savedRange = selected && overview?.drafts[selected.street][selected.seat]
+    const defaultRange = selected && overview?.getDefaultRange(selected.street, selected.seat)
+    const editedRange = draft?.value.trim() || undefined
+    const dirty = draft !== undefined && editedRange !== savedRange && (savedRange !== undefined || editedRange !== defaultRange)
+    const manualRange = draft ? editedRange : savedRange
+    const range = selected && overview
+      ? draft ? editedRange ?? defaultRange ?? '' : overview.getRange(selected.street, selected.seat)
+      : ''
+    const previewSource = draft?.source?.label ?? (manualRange ? copy.rangePreview.manual : copy.rangePreview.default)
+    const preview = selected ? getWeights(range, selectedBoard) : undefined
+    const canSave = dirty && (editedRange === undefined || Boolean(preview?.size))
+    const saveRange = () => {
+      if (!overview || !selected || !canSave) return
+      overview.onEdit(selected.street, selected.seat, editedRange)
+      if (!editedRange) draft = undefined
+      void handle.update()
+    }
+    const leave = (proceed: () => void) => {
+      if (!dirty) {
+        proceed()
+      } else if (confirmation && !confirmation.open) {
+        pendingLeave = proceed
+        confirmation.showModal()
+      }
+    }
+    const finishLeave = (save: boolean) => {
+      if (!pendingLeave || (save && !canSave)) return
+      if (save) saveRange()
+      const proceed = pendingLeave
+      pendingLeave = undefined
+      confirmation?.close()
+      proceed()
+    }
+    const closeSettings = () => leave(() => closeTopLayerDialog(dialog))
+    const requestSelection = (next: RangeSelection, focus = false) => {
+      if (next.street === selected?.street && next.seat === selected.seat) {
+        if (focus) editor?.focus()
+        return
+      }
+      leave(() => selectRange(next, focus))
+    }
+    const cellPercent = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 })
+    const percentages = new Map<number, string>()
+
+    return (
+      <dialog
+        id="study-range-settings-dialog"
+        class="rw-dialog"
+        data-tst="study-range-settings-dialog"
+        aria-labelledby="study-range-settings-title"
+        mix={[attrs({ closedby: 'any' }), dialogRef, on('close', (event) => {
+          if (event.target !== event.currentTarget) return
+          selection = undefined
+          draft = undefined
+          void handle.update()
+        }), on('cancel', (event) => {
+          if (event.target !== event.currentTarget) return
+          event.preventDefault()
+          closeSettings()
+        }), on('click', (event) => {
+          handleDialogBackdropClick(event, closeSettings)
+        })]}
+      >
+        <div class={overview ? 'rw-study-range-dialog rw-study-range-dialog--overview' : 'rw-study-range-dialog rw-study-range-dialog--single'}>
+          <header class="rw-study-range-dialog-header">
+            <h2 id="study-range-settings-title" class="font-heading text-[17px] font-bold text-text-primary">{copy.rangeSettings}</h2>
+            <button type="button" aria-label={copy.close} class="rw-icon-btn" data-tst="study-range-settings-close" mix={on('click', closeSettings)}>
+              <WorkbenchIcon name="close" />
+            </button>
+          </header>
+          {overview && selected ? <StudyRangeOverview data={overview} selected={selected}
+            getWeights={getWeights} onSelect={(next) => requestSelection(next, true)}
+            onSelectStreet={(street) => requestSelection({ street, seat: selected.seat })} /> : null}
+          <div class="rw-study-range-dialog-body">
+            <div class="flex min-w-0 flex-col gap-3">
+              {!perSeat && onBetSizesChange ? <label class="flex flex-col gap-1">
+                <span class="text-text-secondary">{copy.betSizes}</span>
+                <input
+                  type="text"
+                  value={betSizesText}
+                  class="h-8 min-w-0 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
+                  mix={on('input', (e) => onBetSizesChange(e.currentTarget.value))}
+                />
+              </label> : null}
+
+              {overview && selected ? (
+                <>
+                  <label class="flex flex-col gap-1">
+                    <span class="text-text-secondary">{copy.streets[selected.street]} · {copy.seatRange(selected.seat)}</span>
+                    <input type="text" data-tst="study-street-range-input" data-street={selected.street} data-seat={selected.seat}
+                      value={draft?.value ?? savedRange ?? defaultRange} spellcheck={false} aria-describedby="study-seat-range-help"
+                      class="h-8 min-w-0 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
+                      mix={[attrs({ autofocus: true }), editorRef, on('input', (event) => {
+                        draft = { value: event.currentTarget.value }
+                        void handle.update()
+                      })]}
+                    />
+                  </label>
+                  <p id="study-seat-range-help" class="text-text-secondary">{rangeHelp}</p>
+                  {dialog?.open ? <RangeStrategyImport testIdPrefix="study" selection={draft?.source}
+                    onSelect={(source) => {
+                      draft = { value: source.range, source }
+                      void handle.update()
+                    }} /> : null}
+                </>
+              ) : seatInputs ? (
+                <div class="grid grid-cols-1 gap-2" data-tst="study-custom-range-fields">
+                  <p id="study-seat-range-help" class="text-text-secondary">{rangeHelp}</p>
+                  {seatInputs.seats.map((target, index) => (
+                    <label key={target} class="flex flex-col gap-1">
+                      <span class="text-text-secondary">
+                        {copy.seatRange(target)}
+                      </span>
+                      <input
+                        type="text"
+                        data-tst="study-custom-seat-range"
+                        data-seat={target}
+                        value={seatInputs.drafts[target] ?? seatInputs.defaultRange}
+                        spellcheck={false}
+                        aria-describedby="study-seat-range-help"
+                        class="h-8 min-w-0 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
+                        mix={[attrs({ autofocus: index === 0 }), on('input', (e) => {
+                          seatInputs.drafts[target] = e.currentTarget.value
+                        }), on('focusout', (e) => {
+                          if (e.currentTarget.value.trim()) return
+                          delete seatInputs.drafts[target]
+                          void handle.update()
+                        })]}
+                      />
+                    </label>
+                  ))}
+                </div>
+              ) : null}
+
+              {locks.length > 0 ? (
+                <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span class="text-text-secondary">{copy.lockedNodes}</span>
+                  {locks.map((l) => (
+                    <span
+                      key={l.hand}
+                      class="inline-flex items-center gap-1.5 rounded border border-[var(--clr-yellow)] px-2 py-0.5 bg-paper-elevation3"
+                    >
+                      <strong>🔒 {l.hand}</strong>
+                      <button
+                        type="button"
+                        class="text-text-secondary hover:text-text-primary"
+                        aria-label={copy.unlock(l.hand)}
+                        mix={on('click', () => {
+                          void removeNodelock(l.hand)
+                        })}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+            {selected ? (
+              <section class="rw-study-range-preview" aria-labelledby="study-range-preview-title">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <h3 id="study-range-preview-title" class="font-semibold text-text-primary">{copy.rangePreview.title}</h3>
+                  <span class="text-text-secondary">{copy.streets[selected.street]} · {selected.seat}</span>
+                </div>
+                <p class="text-text-secondary break-words" data-tst="study-range-preview-source">
+                  {previewSource}
+                </p>
+                <HandMatrix layout="square" aria-label={copy.rangePreview.title} mix={attrs({ 'data-tst': 'study-range-preview' })} renderCell={(hand) => {
+                  const weight = preview?.get(hand) ?? 0
+                  const label = percentages.get(weight) ?? cellPercent.format(weight)
+                  percentages.set(weight, label)
+                  return <div key={hand} class="rw-matrix-cell" data-preview-hand={hand} data-range-weight={weight}
+                    title={`${hand} · ${label}`} style={{ '--range-weight': String(weight) }}>
+                    <span>{hand}</span>
+                    <span class="rw-study-range-cell-weight"> {label}</span>
+                  </div>
+                }} />
+                <p class={preview?.size ? 'text-text-secondary' : 'text-error-light'} role="status">
+                  {preview?.size ? copy.rangePreview.legend(preview.size) : preview ? copy.rangePreview.empty : copy.rangePreview.invalid}
+                </p>
+              </section>
+            ) : null}
+          </div>
+          <footer class="rw-study-range-dialog-footer">
+            {overview && selected?.street !== overview.street ? (
+              <p class="text-text-secondary">{copy.rangePreview.solveCurrent(copy.streets[overview.street])}</p>
+            ) : null}
+            {solveUnavailable ? (
+              <p id="study-range-settings-reason" class="text-text-secondary">{solveUnavailable}</p>
+            ) : null}
+            <div class="flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                data-tst="cfr_solve_btn"
+                class={dirty ? 'rw-btn rw-btn-sm rw-btn-outline' : 'rw-btn rw-btn-sm rw-btn-primary'}
+                disabled={Boolean(solveUnavailable)}
+                aria-describedby={solveUnavailable ? 'study-range-settings-reason' : undefined}
+                mix={on('click', () => leave(() => {
+                  closeTopLayerDialog(dialog)
+                  onSolve()
+                }))}
+              >
+                <span
+                  mix={setSolveButtonLabelRef ? ref(setSolveButtonLabelRef) : undefined}
+                >
+                  {solveLabel}
+                </span>
+              </button>
+              {view === 'custom' ? (
+                <button
+                  type="button"
+                  data-tst="study-return-to-library"
+                  class="rw-btn rw-btn-sm rw-btn-outline"
+                  mix={on('click', () => leave(() => {
+                    closeTopLayerDialog(dialog)
+                    onReturnToStrategy()
+                  }))}
+                >
+                  {copy.returnToStrategy}
+                </button>
+              ) : null}
+              {selected ? (
+                <button type="button" class={dirty ? 'rw-btn rw-btn-sm rw-btn-primary' : 'rw-btn rw-btn-sm rw-btn-outline'} data-tst="study-range-save"
+                  disabled={!canSave} mix={on('click', saveRange)}>{copy.rangePreview.save}</button>
+              ) : null}
+            </div>
+          </footer>
+        </div>
+        {selected ? (
+          <dialog class="rw-dialog" role="alertdialog" aria-labelledby="study-range-confirm-title" aria-describedby="study-range-confirm-message"
+            data-tst="study-range-confirm" mix={[confirmationRef, on('close', () => { pendingLeave = undefined })]}>
+            <div class="flex max-w-sm flex-col gap-3 p-4">
+              <h2 id="study-range-confirm-title" class="font-semibold">{copy.rangePreview.unsaved}</h2>
+              <p id="study-range-confirm-message" class="text-text-secondary">
+                {copy.rangePreview.confirmLeave(copy.streets[selected.street], selected.seat)}
+              </p>
+              <div class="flex flex-wrap justify-end gap-2">
+                <button type="button" class="rw-btn rw-btn-sm rw-btn-outline" data-tst="study-range-keep-editing"
+                  mix={[attrs({ autofocus: true }), on('click', () => confirmation?.close())]}>{copy.rangePreview.keepEditing}</button>
+                <button type="button" class="rw-btn rw-btn-sm rw-btn-outline" data-tst="study-range-discard"
+                  mix={on('click', () => finishLeave(false))}>{copy.rangePreview.discard}</button>
+                <button type="button" class="rw-btn rw-btn-sm rw-btn-primary" data-tst="study-range-confirm-save"
+                  disabled={!canSave} mix={on('click', () => finishLeave(true))}>{copy.rangePreview.save}</button>
+              </div>
+            </div>
+          </dialog>
+        ) : null}
+      </dialog>
+    )
+  }
+}

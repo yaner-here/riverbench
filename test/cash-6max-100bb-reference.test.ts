@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { studyHoldemSeatRanges, type StudyRangesByStreet } from '../app/actions/study/public/study-range-overview.tsx'
+import { studyHoldemSeatRanges, type StudyRangesByStreet } from '../app/features/study/public/ranges/range-overview.tsx'
 import { CASH_6MAX_100BB_CHARTS as charts, CASH_6MAX_100BB_OPENERS as openers } from '../app/data/public/cash-6max-100bb-reference.ts'
 import { analyzePreflopActions, simulateHandProgression } from '../app/data/public/hand-progression.ts'
 import { parseRange } from '../app/data/public/poker.js'

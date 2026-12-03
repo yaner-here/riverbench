@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
-import { buildSolutionsUrl, DEFAULT_TRAINER_SETTINGS, parseTrainerUrlParams } from '../app/actions/practice/public/practice-types.ts'
-import { pickSpotBlueprint } from '../app/actions/practice/public/trainer-engine.ts'
+import { buildSolutionsUrl, parseTrainerUrlParams } from '../app/features/practice/public/trainer/links.ts'
+import { DEFAULT_TRAINER_SETTINGS } from '../app/features/practice/public/trainer/settings/model.ts'
+import { pickSpotBlueprint } from '../app/features/practice/public/trainer/engine.ts'
 
 test('a study link uses its requested stack depth and action node', () => {
   const { patch } = parseTrainerUrlParams(

@@ -2,11 +2,12 @@
 import { describe, expect, test } from 'bun:test'
 import type { RemixNode } from 'remix/component'
 import { renderToStream } from 'remix/component/server'
-import { DISPLAY_TOGGLE_DEFS, type PracticeHandItem } from '../app/actions/practice/public/practice-types.ts'
+import { DISPLAY_TOGGLE_DEFS } from '../app/features/practice/public/trainer/settings/options.ts'
+import type { PracticeHandItem } from '../app/features/practice/public/types.ts'
 import { parseCards } from '../app/ui/public/icons.tsx'
-import { parseHandTurns } from '../app/actions/practice/public/practice-hand-detail.tsx'
-import { filterSessionHands, matchesSessionHandSearch } from '../app/actions/practice/public/practice-session-detail.tsx'
-import { extractPracticeSessionId, normalizePracticeSub, PracticePage } from '../app/actions/practice/public/practice-view.tsx'
+import { parseHandTurns } from '../app/features/practice/public/hands/hand-detail.tsx'
+import { filterSessionHands, matchesSessionHandSearch } from '../app/features/practice/public/sessions/session-detail.tsx'
+import { extractPracticeSessionId, normalizePracticeSub, PracticePage } from '../app/features/practice/public/page.tsx'
 import { practiceHandWrite } from './fixtures/practice-hand.ts'
 
 const resolveClientEntry = async (_id: string, component: { name: string }) => ({

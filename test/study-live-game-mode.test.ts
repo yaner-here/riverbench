@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 
-import { DEFAULT_GAME_MODES, withOfflineGameModes } from '../app/actions/study/public/study-gmf.ts'
-import { getStudyGameModeDestination, parseStudySearchParams } from '../app/actions/study/public/study-url.ts'
+import { DEFAULT_GAME_MODES, withOfflineGameModes } from '../app/features/study/public/game-modes/catalog.ts'
+import { getStudyGameModeDestination, parseStudySearchParams } from '../app/features/study/public/url.ts'
 import { simulateHandProgression } from '../app/data/public/hand-progression.ts'
 
 const nl100 = '?gametype=Cash6mGeneral_6mNL100R100&depth=100'

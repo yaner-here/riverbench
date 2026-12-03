@@ -2,8 +2,8 @@
 import { expect, test } from 'bun:test'
 import { renderToString } from 'remix/component/server'
 
-import { StudyHandInspector } from '../app/actions/study/public/study-inspector-panels.tsx'
-import { normalizeBrowserSolve } from '../app/actions/study/public/study-types.ts'
+import { StudyHandInspector } from '../app/features/study/public/strategy/inspector-panels.tsx'
+import { normalizeBrowserSolve } from '../app/features/study/public/spot/solution-model.ts'
 import { solveCustomSpotInBrowser } from '../app/data/public/browser-cfr.ts'
 import type { SpotSolutionModel } from '../app/data/public/spot-solution.ts'
 

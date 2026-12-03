@@ -3,7 +3,7 @@ import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 
-import { DEFAULT_SOLVED_NLH_SPOT } from '../app/actions/study/public/default-solved-spot.ts'
+import { DEFAULT_SOLVED_NLH_SPOT } from '../app/features/study/public/spot/default-solved-spot.ts'
 
 const chromePath = process.env.RWB_TEST_CHROME
 const table = (index) => '[data-tst="trainer-table-' + index + '"]'

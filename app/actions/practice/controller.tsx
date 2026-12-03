@@ -1,7 +1,7 @@
 import { createController } from 'remix/router'
 
 import { routes } from '../../routes.ts'
-import { notFound, renderPage } from '../render-page.tsx'
+import { notFound, renderPage } from '../../shell/render-page.tsx'
 
 const practiceSections = new Set([
   'play',

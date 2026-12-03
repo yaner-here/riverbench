@@ -3,13 +3,13 @@ import { prepareFullTreePlan } from '../app/services/implementations/full-tree-p
 import { simulateHandProgression, headsUpBettingNode } from '../app/data/public/hand-progression.ts'
 import { cards, score, parseRange } from '../app/data/public/poker.js'
 import { holdemPercentiles } from '../app/data/public/study-range-conditioning.ts'
-import { studyHoldemSeatRanges } from '../app/actions/study/public/study-range-overview.tsx'
+import { studyHoldemSeatRanges } from '../app/features/study/public/ranges/range-overview.tsx'
 import { analyzeStreetActions, ensureClosedNonFoldStreet } from '../app/data/public/hand-progression.ts'
 import { solveCustomSpotAsync } from '../app/data/public/browser-cfr.ts'
 import { solveFullTree } from '../app/data/public/full-tree.ts'
 import { getGtoWasmSync, nativeCardToJs } from '../app/data/public/wasm-solver.ts'
-import { parseStudySearchParams } from '../app/actions/study/public/study-url.ts'
-import { parseStudySolverSettings, studyLiveMethod } from '../app/actions/study/public/study-solver-settings.ts'
+import { parseStudySearchParams } from '../app/features/study/public/url.ts'
+import { parseStudySolverSettings, studyLiveMethod } from '../app/features/study/public/solver/settings.ts'
 import { PROFILE_SPECS_LIST } from '../app/data/gto/profile-specs.ts'
 
 const headsUp = { gametype: 'Cash6mGeneral_6mNL100R100', depth: '100', preflopActions: 'F-F-F-R2.25-F-C',

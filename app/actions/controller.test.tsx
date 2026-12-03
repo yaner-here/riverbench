@@ -3,18 +3,18 @@ import { renderToStream } from 'remix/component/server'
 
 import { router } from '../router.ts'
 import { routes } from '../routes.ts'
-import { Document, type WorkbenchPage } from './document.tsx'
+import { Document, type WorkbenchPage } from '../shell/document.tsx'
 
 const pages: WorkbenchPage[] = ['dashboard', 'play', 'study', 'practice', 'analyze', 'user']
 const scripts = {
-  href: '/assets/app/actions/public/entry.ts',
+  href: '/assets/app/shell/public/entry.ts',
   preloads: ['/assets/npm/remix/component.js'],
   importMap: {
     imports: { 'remix/component': '/assets/npm/remix/component.js' },
   },
 }
 const resolveClientEntry = async (_id: string, component: { name: string }) => ({
-  href: '/assets/app/ui/public/navigation.tsx',
+  href: '/assets/app/ui/public/navigation/navigation.tsx',
   exportName: component.name,
   preloads: [],
   importMap: { imports: {} },
@@ -50,7 +50,7 @@ test('server document bootstraps the Remix client runtime entry with CSP nonce',
   expect(html).toContain('href="/assets/app/ui/public/styles/workbench.css"')
   expect(html).toContain('type="importmap" nonce="fixture"')
   expect(html).toContain('rel="modulepreload" href="/assets/npm/remix/component.js"')
-  expect(html).toContain('src="/assets/app/actions/public/entry.ts" nonce="fixture"')
+  expect(html).toContain('src="/assets/app/shell/public/entry.ts" nonce="fixture"')
 })
 
 test('each Guide deep link renders standalone help and same-origin next steps', async () => {

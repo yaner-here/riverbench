@@ -2,8 +2,8 @@ import { expect, test } from 'bun:test'
 import { deck } from '../app/data/public/poker.js'
 import {
   dealSparringHand, playSparringAction, sparringOptions, sparringPot, type SparringAction, type SparringHand,
-} from '../app/actions/practice/public/sparring-hand.ts'
-import { chooseSparringAction } from '../app/actions/practice/public/sparring-opponent.ts'
+} from '../app/features/practice/public/trainer/sparring-hand.ts'
+import { chooseSparringAction } from '../app/features/practice/public/trainer/sparring-opponent.ts'
 
 function play(hand: SparringHand, actor: number, action: SparringAction): void {
   expect(hand.actor).toBe(actor)

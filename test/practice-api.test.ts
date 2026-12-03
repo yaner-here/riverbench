@@ -8,10 +8,10 @@ import { openGtoLibrarySqlite } from '../app/data/storage/drizzle/connection.ts'
 import { gtoFlopReports, gtoGameModes, gtoNodes } from '../app/data/storage/drizzle/gto-schema.ts'
 import { createDrizzleStorageContext } from '../app/data/storage/index.ts'
 import { createAppRouter } from '../app/router.ts'
-import { apiListPracticeTags } from '../app/actions/practice/public/practice-api.ts'
-import { type SpotSolutionPayload } from '../app/actions/practice/public/practice-types.ts'
+import { apiListPracticeTags } from '../app/features/practice/public/api.ts'
+import type { SpotSolutionPayload } from '../app/features/practice/public/types.ts'
 import { practiceHandWrite } from './fixtures/practice-hand.ts'
-import { resolveTrainerSpotSolution } from '../app/actions/practice/public/trainer-engine.ts'
+import { resolveTrainerSpotSolution } from '../app/features/practice/public/trainer/engine.ts'
 
 test('Practice API rejects a success response that cannot be parsed as JSON', async () => {
   const fetchMock = spyOn(globalThis, 'fetch').mockResolvedValue(new Response('<html>'))
@@ -377,7 +377,7 @@ test('Practice API routes persist drills, hands, totals, sessions, and range-bui
     expect(await missingDetailRes.text()).toContain('data-session-id="non-existent-session"')
 
     const detailAssetRes = await app.fetch(
-      new Request('http://127.0.0.1/assets/app/actions/practice/public/practice-session-detail.tsx'),
+      new Request('http://127.0.0.1/assets/app/features/practice/public/sessions/session-detail.tsx'),
     )
     expect(detailAssetRes.status).toBe(200)
     expect(detailAssetRes.headers.get('Content-Type')).toContain('javascript')

@@ -1,4 +1,4 @@
-import { studyHoldemSeatRanges } from '../app/actions/study/public/study-range-overview.tsx'
+import { studyHoldemSeatRanges } from '../app/features/study/public/ranges/range-overview.tsx'
 import { expect, test } from 'bun:test'
 import { getProfileSpec, PROFILE_SPECS_LIST } from '../app/data/gto/profile-specs.ts'
 import { analyzePreflopActions, simulateHandProgression, simulatePostflopStreet } from '../app/data/public/hand-progression.ts'
@@ -9,7 +9,7 @@ import { cards, deck, handClass, parseRange } from '../app/data/public/poker.js'
 import { cashStudyRake } from '../app/data/public/cash-study-rake.ts'
 import { prepareFullTreePlan } from '../app/services/implementations/full-tree-plan.ts'
 import { studyRanges } from '../app/services/implementations/study-ranges.ts'
-import { parseStudySolverSettings, studyLiveMethod } from '../app/actions/study/public/study-solver-settings.ts'
+import { parseStudySolverSettings, studyLiveMethod } from '../app/features/study/public/solver/settings.ts'
 
 const nl25 = 'Cash6mGeneral_6mNL25R25'
 

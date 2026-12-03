@@ -1,5 +1,6 @@
 import { expect, spyOn, test } from 'bun:test'
-import { DEFAULT_TRAINER_SETTINGS, type SpotSolutionPayload } from '../app/actions/practice/public/practice-types.ts'
+import { DEFAULT_TRAINER_SETTINGS } from '../app/features/practice/public/trainer/settings/model.ts'
+import type { SpotSolutionPayload } from '../app/features/practice/public/types.ts'
 import { solveCustomSpotInBrowser } from '../app/data/public/browser-cfr.ts'
 import {
   classifyFlopBoard,
@@ -16,7 +17,7 @@ import {
   replayTrainerPreflopAction,
   resolveRngTargetAction,
   resolveTrainerSpotSolution,
-} from '../app/actions/practice/public/trainer-engine.ts'
+} from '../app/features/practice/public/trainer/engine.ts'
 
 test('the BB turn fallback gives the matrix the line-derived range independently of the deal filter', async () => {
   const request = {

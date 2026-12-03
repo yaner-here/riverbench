@@ -6,20 +6,16 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { RemixNode } from 'remix/component'
 import { renderToStream } from 'remix/component/server'
-import { buildHandBrowserCfrSpot, gradeHandWithBrowserCfr } from '../app/actions/analyze/public/analyze-browser-cfr.ts'
-import { HandsTableView } from '../app/actions/analyze/public/analyze-hands-view.tsx'
-import { HandReplayDrawer } from '../app/actions/analyze/public/analyze-replay-drawer.tsx'
-import { ReportsView } from '../app/actions/analyze/public/analyze-reports-view.tsx'
-import { ResultsView } from '../app/actions/analyze/public/analyze-results-view.tsx'
-import {
-  buildApiFilterPayload,
-  buildFilteredHandsCsv,
-  createDefaultFilterState,
-  parseHandGrading,
-  parseHandReplay,
-} from '../app/actions/analyze/public/analyze-types.ts'
-import { DEMO_BATCHES } from '../app/actions/analyze/public/analyze-demo-hands.ts'
-import { DEFAULT_COLUMNS } from '../app/actions/analyze/public/hand-columns.ts'
+import { buildHandBrowserCfrSpot, gradeHandWithBrowserCfr } from '../app/features/analyze/public/replay/cfr-grading.ts'
+import { HandsTableView } from '../app/features/analyze/public/hands/hands-view.tsx'
+import { HandReplayDrawer } from '../app/features/analyze/public/replay/drawer.tsx'
+import { ReportsView } from '../app/features/analyze/public/reports/gto-reports.tsx'
+import { ResultsView } from '../app/features/analyze/public/reports/results-view.tsx'
+import { buildApiFilterPayload, createDefaultFilterState } from '../app/features/analyze/public/filters/filter-state.ts'
+import { buildFilteredHandsCsv } from '../app/features/analyze/public/hands/export-csv.ts'
+import { parseHandGrading, parseHandReplay } from '../app/features/analyze/public/replay/hand-replay.ts'
+import { DEMO_BATCHES } from '../app/features/analyze/public/uploads/demo-hands.ts'
+import { DEFAULT_COLUMNS } from '../app/features/analyze/public/hands/hand-columns.ts'
 import { importMultiFormatHands } from '../app/data/hand-history-importer.ts'
 import { SAMPLE_POKERSTARS_HAND } from './fixtures/sample-hand-history.ts'
 import { openGtoLibrarySqlite } from '../app/data/storage/drizzle/connection.ts'

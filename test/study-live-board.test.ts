@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 
-import { normalizeStudyCustomBoard } from '../app/actions/study/public/study-url.ts'
+import { normalizeStudyCustomBoard } from '../app/features/study/public/url.ts'
 
 test('Study custom board accepts complete flop, turn, and river codes and normalizes case and spaces', () => {
   expect(normalizeStudyCustomBoard('  aS\tKh\n2D  ')).toBe('AsKh2d')

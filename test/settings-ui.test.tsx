@@ -4,8 +4,8 @@ import { createAssetServer } from 'remix/assets'
 import { renderToStream } from 'remix/component/server'
 import { rootDir } from '../app/assets.ts'
 import { router } from '../app/router.ts'
-import { WorkbenchNavigation } from '../app/ui/public/navigation.tsx'
-import { defaultAppearance, parseAppearance } from '../app/ui/public/settings-model.ts'
+import { WorkbenchNavigation } from '../app/ui/public/navigation/navigation.tsx'
+import { defaultAppearance, parseAppearance } from '../app/ui/public/preferences/settings-model.ts'
 
 test('Account popover menu exposes all 6 /user settings routes plus Logout', async () => {
   const resolveClientEntry = async (_id: string, component: { name: string }) => ({
@@ -60,7 +60,7 @@ test('appearance profile accepts exactly the supported model and rejects injecte
 
 test('replay arrow preference alone persists in local storage, defaults on, and handles stale values', async () => {
   const { loadReplayArrowKeys, saveReplayArrowKeys, replayArrowKeysKey } = await import(
-    '../app/ui/public/settings-hotkeys.ts'
+    '../app/ui/public/preferences/settings-hotkeys.ts'
   )
   const values = new Map<string, string>()
   const storage = {
@@ -78,7 +78,7 @@ test('replay arrow preference alone persists in local storage, defaults on, and 
 })
 
 test('production browser asset preserves the named hotkey exports', async () => {
-  const source = 'app/ui/public/settings-hotkeys.ts'
+  const source = 'app/ui/public/preferences/settings-hotkeys.ts'
   const assets = createAssetServer({ rootDir, basePath: '/assets', allowFiles: [source], minify: true, fingerprint: true, watch: false })
   try {
     const href = await assets.getHref(source)
@@ -87,7 +87,7 @@ test('production browser asset preserves the named hotkey exports', async () => 
     expect(res.status).toBe(200)
     const compiled = await res.text()
     const output = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
-    const original = await import('../app/ui/public/settings-hotkeys.ts')
+    const original = await import('../app/ui/public/preferences/settings-hotkeys.ts')
     expect(Object.keys(output).sort()).toEqual(Object.keys(original).sort())
   } finally {
     await assets.close()
@@ -101,7 +101,7 @@ test('Classic action-line setting persists independently of Analyze and defaults
     loadStudyActionRailKeys,
     saveStudyActionRailKeys,
     studyActionRailKeysKey,
-  } = await import('../app/ui/public/settings-hotkeys.ts')
+  } = await import('../app/ui/public/preferences/settings-hotkeys.ts')
   const values = new Map<string, string>()
   const storage = {
     getItem: (key: string) => values.get(key) ?? null,

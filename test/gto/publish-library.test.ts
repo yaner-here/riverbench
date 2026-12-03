@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { publishGtoLibrary } from '../../scripts/gto/publish-library.ts'
 import { publishNativeGtoOverlay } from '../../scripts/overlay-native-gto.ts'
 import { openGtoLibrarySqlite } from '../../app/data/storage/drizzle/connection.ts'
-import { DEFAULT_SOLVED_NLH_SPOT } from '../../app/actions/study/public/default-solved-spot.ts'
+import { DEFAULT_SOLVED_NLH_SPOT } from '../../app/features/study/public/spot/default-solved-spot.ts'
 
 test('keeps the published GTO database if staging fails and replaces it after validation', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'gto-publish-'))

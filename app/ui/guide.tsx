@@ -1,7 +1,7 @@
 import type { Handle } from 'remix/component'
 import { routes } from '../routes.ts'
-import { getGuide, type GuideGroup } from './public/guide-content.ts'
-import { t, type LocaleCode, type TranslationKey } from './public/i18n.ts'
+import { getGuide, type GuideGroup } from './public/guide/guide-content.ts'
+import { t, type LocaleCode, type TranslationKey } from './public/i18n/i18n.ts'
 import { GradeBadgeIcon } from './public/icons.tsx'
 
 const GUIDE_TABS: ReadonlyArray<{ id: GuideGroup; label: TranslationKey; href: string }> = [

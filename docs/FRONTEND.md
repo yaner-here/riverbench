@@ -1,26 +1,32 @@
-# 前端与全栈工程结构（Remix 3 + Bun）
+# RiverBench 前端工程结构
 
-当前栈：**Remix 3.3.0**、**TypeScript**、**Bun**，零外部构建步骤。前端与服务端规范遵循官方 Remix 3 Starter 约定（详见 `node_modules/remix/INDEX.md`）。
+RiverBench 使用 Remix 3、TypeScript 和 Bun。访问页面时，`app/routes.ts` 匹配 URL 和 HTTP 方法，`app/router.ts` 将请求交给对应控制器。`app/shell/render-page.tsx` 准备会话与资源 URL，`document.tsx` 选择页面并输出 HTML。浏览器从 `app/shell/public/entry.ts` 启动 Remix，再加载页面所声明的 `clientEntry`。
 
-## 归属与入口
+## 按修改目标找文件
 
-| 路径 | 职责 |
-|---|---|
-| `server.ts` | Bun 回环进程入口（`127.0.0.1`），桥接 `router.fetch(request)` 并负责 `SIGINT`/`SIGTERM` 优雅释放 |
-| `remix.json` | Remix CLI 与 `app/assets.ts` 共享的资产访问边界及 `doctor.strict` 配置 |
-| `app/routes.ts` | 前后端共享的路由与方法契约，提供类型安全的 `routes.*.href()` |
-| `app/router.ts` | 中间件管线（`securityHeaders`、`staticFiles`、`cop`、`csp`、`solveCache`、`render`）及控制器映射 |
-| `app/assets.ts` | 基于 `createAssetServer` 的按需 TS/TSX/CSS 编译、模块预加载（`modulepreload`）与生产环境内容指纹 |
-| `app/actions/` | 根控制器 `controller.tsx`、文档壳 `document.tsx` 及按子路由拆分的 `study/`、`practice/`、`analyze/`、`api/` |
-| `app/**/public/` | 显式浏览器可达源码边界（含 `entry.ts`、工作区协调器、各业务面板控制器及原生 `@layer` 样式） |
-| `app/data/` | 独立于 UI 的牌型规则、CFR 求解器、牌谱解析与 `bun:sqlite` 缓存（浏览器复用的纯函数置于 `app/data/public/`） |
-| `public/` | 仅存放原样返回的静态文件（如 `favicon.svg`） |
+| 修改目标 | 所在目录 |
+| --- | --- |
+| 增加 URL 或 API | 在 `app/routes.ts` 定义契约，在 `app/actions/<路由组>/` 实现请求处理。服务实例由 `app/router.ts` 注入 |
+| 修改页面布局与交互 | 从 `app/features/<功能>/public/page.tsx` 进入，页面负责组合面板与协调状态 |
+| 修改 Study 的行动线、范围或解算设置 | `app/features/study/public/spot/`、`ranges/`、`solver/`。矩阵在 `strategy/`，奥马哈界面在 `omaha/` |
+| 修改 Practice 的训练器、预设或历史记录 | `app/features/practice/public/trainer/`、`drills/`、`hands/`、`sessions/`。发牌、下注、评分在 `trainer/engine/` |
+| 修改 Analyze 的筛选、导出或回放 | `app/features/analyze/public/filters/`、`hands/export-csv.ts`、`replay/`。报告在 `reports/`，行动线分析在 `decision-profile/` |
+| 修改首页、练习入口、登录或用户设置 | `app/features/` 下的 `dashboard/`、`play/`、`auth/` 和 `user/` |
+| 修改多页共用的导航、牌桌、快捷键或翻译 | `app/ui/public/` 下的 `navigation/`、`poker/`、`preferences/` 和 `i18n/` |
+| 修改扑克牌规则、Worker 或 WASM 客户端 | `app/data/public/`。这些模块供浏览器和服务端共同使用 |
+| 修改服务端工作流、存储或缓存 | `app/services/`、`app/data/storage/` 和 `app/data/solve-cache.ts` |
 
-## 常用命令（统一使用 Bun）
+例如要改 Analyze 的 CSV，直接编辑 `hands/export-csv.ts`。要改「哪些手牌被导出」，先看 `filters/filter-state.ts` 生成的过滤参数，再沿页面使用的 API 查到服务端。
 
-- `bun install`：安装依赖。
-- `bun run dev`：Bun 监听服务端文件变化并开启 `remix/assets` 源码监听。
-- `bun run start`：以 `NODE_ENV=production` 直接启动生产服务（自动启用代码压缩与指纹缓存，无需预构建）。
-- `bun run typecheck`：运行 `tsc --noEmit` 全工程严格类型检查。
-- `bun run doctor` / `bun run routes` / `bun run assets`：执行 Remix 工程规范、路由所有权与公开资产边界检查。
-- `bun test`：执行全量单元、路由器、SSR、CSS、渐进增强表单与真实 HTTP 回环集成测试。
+## 模块与资源边界
+
+- 页面专用的组件、文案和数据转换放在对应功能的子目录。跨页面复用的展示组件属于 `app/ui/`。界面无关的牌型、范围和求解规则由 `app/data/` 管理。
+- 前端模块通过 `app/routes.ts` 生成请求 URL。服务端控制器调用服务接口，存储实现和会话校验留在服务端。
+- Remix 将 `app/**/public/**` 下的源码及共享路由契约暴露给浏览器。`app/assets.ts` 管理脚本、样式、Worker 和 WASM 的开发路径及生产指纹。根目录 `public/` 存放字体、图标等静态资源。
+- 全局 CSS 的入口是 `app/ui/public/styles/workbench.css`。Tailwind 的扫描配置在 `app/ui/styles/tailwind.input.css`，添加工具类后运行 `bun run css:build`。
+
+## 验证
+
+安装依赖后，运行 `bun run typecheck` 和 `bun run doctor --strict` 检查类型和 Remix 工程约定。`bun run routes` 可核对 URL 与控制器的对应关系，`bun run assets` 可查看资源映射。
+
+启用 Emscripten SDK 后，运行 `bun run build` 构建 WASM，再用 `bun test` 运行回归。将 `RW_ACCEPTANCE_BROWSER` 和 `RWB_TEST_CHROME` 指向 Chromium 或 Chrome 的可执行文件，可启用两个真实浏览器测试套件。

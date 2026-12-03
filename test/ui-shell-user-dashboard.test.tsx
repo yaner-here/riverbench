@@ -6,16 +6,17 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { RemixNode } from 'remix/component'
 import { renderToStream } from 'remix/component/server'
-import { ALL_SHORTCUT_TILES, DashboardView } from '../app/actions/public/dashboard-view.tsx'
-import { UserPage } from '../app/actions/user/public/user-view.tsx'
+import { ALL_SHORTCUT_TILES, DashboardView } from '../app/features/dashboard/public/page.tsx'
+import { UserPage } from '../app/features/user/public/page.tsx'
 import { DEFAULT_DASHBOARD_TILES } from '../app/data/public/settings-defaults.ts'
 import { openGtoLibrarySqlite } from '../app/data/storage/drizzle/connection.ts'
 import { createDrizzleStorageContext } from '../app/data/storage/index.ts'
 import { createAppRouter } from '../app/router.ts'
-import { WorkbenchNavigation, megaMenus } from '../app/ui/public/navigation.tsx'
+import { megaMenus } from '../app/ui/public/navigation/menu-model.ts'
+import { WorkbenchNavigation } from '../app/ui/public/navigation/navigation.tsx'
 
 const resolveClientEntry = async (id: string, component: { name: string }) => ({
-  href: id.includes('navigation') ? '/assets/app/ui/public/navigation.tsx' : '/test/client.js',
+  href: id.includes('navigation') ? '/assets/app/ui/public/navigation/navigation.tsx' : '/test/client.js',
   exportName: component.name,
   importMap: { imports: {} },
   preloads: [],
@@ -154,7 +155,7 @@ describe('Global Shell, Auth Gate, Dashboard & User Settings SSR + APIs', () => 
       expect(loginHtml).not.toContain('pro@riverworkbench.local')
       expect(loginHtml).toContain('注册')
       expect(loginHtml).not.toContain('创建隔离账户')
-      expect(loginHtml).toContain('/assets/app/ui/public/navigation.tsx')
+      expect(loginHtml).toContain('/assets/app/features/auth/public/page.tsx')
 
       // Register & verify isolated session cookie
       const regRes = await app.fetch(
@@ -225,12 +226,12 @@ describe('Global Shell, Auth Gate, Dashboard & User Settings SSR + APIs', () => 
 
       // Verify new browser assets are reachable under Remix asset boundary
       for (const assetPath of [
-        '/assets/app/ui/public/appearance-engine.ts',
-        '/assets/app/ui/public/hotkeys-engine.ts',
-        '/assets/app/ui/public/i18n.ts',
-        '/assets/app/ui/public/navigation.tsx',
-        '/assets/app/actions/public/dashboard-view.tsx',
-        '/assets/app/actions/user/public/user-view.tsx',
+        '/assets/app/ui/public/preferences/appearance-engine.ts',
+        '/assets/app/ui/public/preferences/hotkeys-engine.ts',
+        '/assets/app/ui/public/i18n/i18n.ts',
+        '/assets/app/ui/public/navigation/navigation.tsx',
+        '/assets/app/features/dashboard/public/page.tsx',
+        '/assets/app/features/user/public/page.tsx',
       ]) {
         const assetRes = await app.fetch(new Request('http://127.0.0.1' + assetPath))
         expect({ assetPath, status: assetRes.status }).toEqual({ assetPath, status: 200 })

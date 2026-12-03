@@ -2,9 +2,10 @@
 import { expect, test } from 'bun:test'
 import { renderToString } from 'remix/component/server'
 
-import { studyRangeExport } from '../app/actions/study/public/range-export.ts'
-import { StudyStrategyMatrix } from '../app/actions/study/public/study-strategy-matrix.tsx'
-import { actionColorMap, normalizeBrowserSolve } from '../app/actions/study/public/study-types.ts'
+import { studyRangeExport } from '../app/features/study/public/ranges/range-export.ts'
+import { StudyStrategyMatrix } from '../app/features/study/public/strategy/strategy-matrix.tsx'
+import { normalizeBrowserSolve } from '../app/features/study/public/spot/solution-model.ts'
+import { actionColorMap } from '../app/features/study/public/strategy/matrix.ts'
 import { solveCustomSpotInBrowser } from '../app/data/public/browser-cfr.ts'
 import { cardText, cards } from '../app/data/public/poker.js'
 

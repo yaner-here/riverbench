@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { studyFoldSettlement } from '../app/actions/study/public/fold-settlement.ts'
+import { studyFoldSettlement } from '../app/features/study/public/spot/fold-settlement.ts'
 import { simulateHandProgression } from '../app/data/public/hand-progression.ts'
 
 const query = { gametype: 'Cash6mGeneral_6mNL100R100', depth: 100, board: 'Tc9cJc7s4h',

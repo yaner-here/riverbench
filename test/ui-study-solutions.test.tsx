@@ -6,22 +6,17 @@ import { join } from 'node:path'
 
 import { solveCustomSpotInBrowser } from '../app/data/public/browser-cfr.ts'
 import { cards, cardText } from '../app/data/public/poker.js'
-import { classicRangeExport } from '../app/actions/study/public/range-export.ts'
+import { classicRangeExport } from '../app/features/study/public/ranges/range-export.ts'
 import { createDrizzleStorageContext } from '../app/data/storage/index.ts'
 import { createAppRouter, router } from '../app/router.ts'
-import { DEFAULT_GAME_MODES } from '../app/actions/study/public/study-gmf.ts'
-import {
-  actionColorMap,
-  buildActionRailNodes,
-  buildMatrixGradient,
-  defaultGmfFilters,
-  filterGameModes,
-  normalizeBrowserSolve,
-  normalizeRangeTextForCfr,
-  normalizeSpotSolution,
-} from '../app/actions/study/public/study-types.ts'
-import { buildPracticeTrainerHref, parseStudySearchParams } from '../app/actions/study/public/study-url.ts'
-import { DEFAULT_SOLVED_NLH_SPOT as DEFAULT_OFFLINE_SPOT } from '../app/actions/study/public/default-solved-spot.ts'
+import { DEFAULT_GAME_MODES } from '../app/features/study/public/game-modes/catalog.ts'
+import { defaultGmfFilters, filterGameModes } from '../app/features/study/public/game-modes/filters.ts'
+import { normalizeRangeTextForCfr } from '../app/features/study/public/ranges/normalize.ts'
+import { buildActionRailNodes } from '../app/features/study/public/spot/action-rail-model.ts'
+import { normalizeBrowserSolve, normalizeSpotSolution } from '../app/features/study/public/spot/solution-model.ts'
+import { actionColorMap, buildMatrixGradient } from '../app/features/study/public/strategy/matrix.ts'
+import { buildPracticeTrainerHref, parseStudySearchParams } from '../app/features/study/public/url.ts'
+import { DEFAULT_SOLVED_NLH_SPOT as DEFAULT_OFFLINE_SPOT } from '../app/features/study/public/spot/default-solved-spot.ts'
 
 describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
   test('SSR renders canonical Study, legacy Solutions and Play while removed sections return 404', async () => {
@@ -142,12 +137,11 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
   })
 
   test('Study client modules make zero /api/solve* calls and contain no paywall locks', async () => {
-    for (const rel of [
-      '../app/actions/study/public/study-view.tsx',
-      '../app/actions/study/public/study-types.ts',
-      '../app/actions/study/public/study-gmf.ts',
-    ]) {
-      const src = await Bun.file(new URL(rel, import.meta.url)).text()
+    const directory = join(import.meta.dir, '../app/features/study/public')
+    const modules = [...new Bun.Glob('**/*.{ts,tsx}').scanSync(directory)]
+    expect(modules).toContain('page.tsx')
+    for (const file of modules) {
+      const src = await Bun.file(join(directory, file)).text()
       expect(src).not.toMatch(/\/api\/solve/)
       expect(src).not.toMatch(/routes\.api\.solve/)
       expect(src).not.toContain('升级为高级版')
