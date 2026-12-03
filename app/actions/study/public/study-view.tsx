@@ -101,6 +101,7 @@ import { StudyBreakdown, StudyHandInspector } from './study-inspector-panels.tsx
 import { StudyFlopReports, type StudyFlopReportSortKey } from './study-flop-reports.tsx'
 import { StudyGameModeDialog, type GameModeOption } from './study-game-mode-dialog.tsx'
 import { StudySolverSettingsDialog } from './study-solver-settings-dialog.tsx'
+import { studyFoldSettlement } from './fold-settlement.ts'
 import { cashStudyRake } from '../../../data/public/cash-study-rake.ts'
 import { NL25_LIMP_PROFILE, NL25_SB_COMPLETE_PROFILE } from '../../../data/public/nl25-game-modes.ts'
 import { solveStudyFullTree } from './study-full-tree.ts'
@@ -2065,7 +2066,11 @@ export const StudyPage = clientEntry(
         cachedSeatsPlayers = activePlayersCount
         cachedSeatsClosed = currentStreetStatus.closed
       }
-      const tableSeats = cachedSeats
+      const settlement = studyFoldSettlement(handProg)
+      const tableSeats = settlement ? cachedSeats.map(seat => ({
+        ...seat, committedBb: 0, isHero: false, isVillain: false,
+        remainingBb: seat.pos === settlement.winner ? settlement.winnerStackBb : handProg.remainingBySeat[seat.pos]!,
+      })) : cachedSeats
       if (cachedGradSpot !== matrixSpot) {
         const nextGrads: Record<string, string> = {}
         const noActions = matrixSpot.actions.length === 0
@@ -2679,11 +2684,15 @@ export const StudyPage = clientEntry(
                   testId="study-poker-table"
                   showChipStacks
                   activeSeatPos={tableSeats.find((seat) => seat.isHero)?.pos}
-                  potBb={spot.potBb}
+                  potBb={settlement ? 0 : spot.potBb}
                   boardCards={boardCardsList}
                   seats={tableSeats}
                   transitionKey={`${spot.street}:${spot.preflopActions}:${spot.flopActions}:${spot.turnActions}:${spot.riverActions}:${spot.historySpot}`}
                 />
+                {settlement && <p data-tst="study-fold-payout" class="text-sm text-text-primary">
+                  {copy.foldPayout(settlement.winner, settlement.contestedBb, settlement.rakeBb,
+                    settlement.awardBb, settlement.returnedBb)}
+                </p>}
               </div>
 
               {/* Bottom Inspector */}

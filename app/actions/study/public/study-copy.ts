@@ -223,6 +223,8 @@ const zh = {
   },
   actionHistory: '行动线历史',
   streetFolded: '弃牌结束',
+  foldPayout: (seat: string, pot: number, rake: number, award: number, returned: number) =>
+    `${seat} 赢得 ${award} BB（底池 ${pot} BB，抽水 ${rake} BB）` + (returned ? ` · 未跟注退回 ${returned} BB` : ''),
   handFolded: '弃牌结束 · 本手完结',
   handShowdown: '摊牌结算 · 本手完结',
   rewind: '↩ 回退',
@@ -509,6 +511,8 @@ const en: typeof zh = {
   },
   actionHistory: 'Action history',
   streetFolded: 'Closed by a fold',
+  foldPayout: (seat: string, pot: number, rake: number, award: number, returned: number) =>
+    `${seat} wins ${award} BB (pot ${pot} BB, rake ${rake} BB)` + (returned ? ` · Uncalled bet returned: ${returned} BB` : ''),
   handFolded: 'Hand ended with a fold',
   handShowdown: 'Hand ended at showdown',
   rewind: '↩ Go back',
