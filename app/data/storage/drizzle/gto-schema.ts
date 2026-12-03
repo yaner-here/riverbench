@@ -82,3 +82,9 @@ export const gtoFlopReports = sqliteTable(
   },
   (t) => [index('idx_gto_flop_reports_key').on(t.gametype, t.depth, t.preflopActions)],
 )
+
+export const gtoModelSolutions = sqliteTable('gto_model_solutions', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  modelId: text('model_id').notNull().unique(),
+  payloadZstd: blob('payload_zstd', { mode: 'buffer' }).notNull(),
+})

@@ -78,7 +78,14 @@ export function buildCompactModelFromContext(ctx: PreparedWasmContext): {
         `street_tree ${st} max_raises 0 bets 0 oop_bets 0 ip_bets 0 raises 0 oop_raises 0 ip_raises 0`,
       )
     } else if (st === streetIdx) {
-      if (fChips > 0) {
+      if (ctx.req.retainStrategyTree) {
+        // Evaluate the response before presenting the root bet or raise to the player.
+        // Root sizes are absolute street targets. Continuation sizes depend on the new pot.
+        const rootRaises = fChips ? formatOptSizes(heroSeat === 0 ? 'oop_raises' : 'ip_raises', aggTargetsChips) : undefined
+        const raises = ['raises 1 1 pot 0.75', heroSeat === 0 && rootRaises ? rootRaises : 'oop_raises 0',
+          heroSeat === 1 && rootRaises ? rootRaises : 'ip_raises 0'].join(' ')
+        streetLines.push(`street_tree ${st} max_raises ${aggressionCount + 2} ${formatOptSizes('bets', fChips ? [price] : aggTargetsChips)} oop_bets 0 ip_bets 0 ${raises}`)
+      } else if (fChips > 0) {
         streetLines.push(
           `street_tree ${st} max_raises ${aggressionCount + 1} ${formatOptSizes('bets', [price])} oop_bets 0 ip_bets 0 ${formatOptSizes('raises', aggTargetsChips)} oop_raises 0 ip_raises 0`,
         )

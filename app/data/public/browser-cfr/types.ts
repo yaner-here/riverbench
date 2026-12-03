@@ -38,6 +38,7 @@ export interface BrowserSolveRequest {
   canRaise?: boolean
   customActions?: SpotAction[]
   locks?: Array<{ hand: string; probs: Record<string, number> }>
+  retainStrategyTree?: boolean
   runoutsSample?: number
   includeActionLikelihoods?: boolean
   preserveHeroClasses?: boolean
@@ -69,6 +70,7 @@ export interface BrowserSolveResult {
   convergence?: { stopReason: WasmStopReason; iterationBudget?: number; nashConvTarget?: number; nashConvBb: number }
   rangeCoverage?: BrowserRangeCoverage
   handCoverage?: Record<string, { input: number; solved: number }>
+  strategyTree?: CompactSolveOutput
   actionLikelihoods?: Record<string, Record<string, number>>
   exactPrecomputed: false
   solvedInBrowser: true

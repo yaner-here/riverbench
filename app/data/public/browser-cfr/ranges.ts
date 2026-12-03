@@ -191,6 +191,7 @@ export function capRangeStratified(
   locks?: ReadonlyMap<string, Record<string, number>>,
   preferHeavier = false,
   priorities?: ReadonlyMap<string, number>,
+  suitSeed?: string,
 ): ComboEntry[] {
   if (range.length <= maxN) {
     return range.map((c) => ({ ...c, scale: 1 }))
@@ -209,6 +210,17 @@ export function capRangeStratified(
   const rank = (entry: ComboEntry) =>
     Math.min(priorities?.get(entry.combo) ?? Number.MAX_SAFE_INTEGER, priorities?.get(entry.cls) ?? Number.MAX_SAFE_INTEGER)
   for (const group of classes) {
+    // Equal-weight combos often arrive in suit order. Spread representatives
+    // across suits reproducibly instead of selecting spades in every class.
+    if (suitSeed) {
+      const rng = makeRng(deterministicHash(suitSeed + group[0]!.cls))
+      for (let i = group.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1))
+        const tmp = group[i]!
+        group[i] = group[j]!
+        group[j] = tmp
+      }
+    }
     group.sort((a, b) => Number(locks?.has(b.combo) ?? false) - Number(locks?.has(a.combo) ?? false) ||
       rank(a) - rank(b) ||
       (preferHeavier ? b.w - a.w : 0))

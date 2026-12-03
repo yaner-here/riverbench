@@ -215,7 +215,11 @@ export function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmC
     ? new Map(req.preferredHeroHands.map((hand, index) => [hand, index])) : undefined
   const preferred = (entry: ComboEntry) => priorities?.has(entry.combo) || priorities?.has(entry.cls)
   const H = capRangeStratified(heroRange, maxHeroCap, lockMap, weightSamples, priorities)
-  const V = capRangeStratified(oppRange, maxVilCap, undefined, weightSamples)
+  // A retained response strategy needs a representative of each opponent hand class as well.
+  const responseCap = req.retainStrategyTree && !useCompactExact && holeCount === 2
+    ? Math.max(maxVilCap, new Set(oppRange.map(entry => entry.cls)).size) : maxVilCap
+  const V = capRangeStratified(oppRange, responseCap, undefined, weightSamples, undefined,
+    req.retainStrategyTree && !useCompactExact ? req.board : undefined)
   let unpaired = H.filter((hero) => V.every((opp) => combosOverlap(hero.holes, opp.holes)))
   if (coverClasses || unpaired.some(preferred) || (useCompactExact && unpaired.length === H.length)) {
     const extraBudget = useCompactExact ? 1 : 3

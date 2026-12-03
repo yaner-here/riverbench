@@ -11,6 +11,7 @@ const MAX_RANGE_REQUEST_BYTES = 512 * 1024
 
 function readSpotQuery(q: URLSearchParams): GtoSpotQuery {
   return {
+    ...(q.has('model_id') ? { modelId: q.get('model_id')! } : {}),
     gametype: q.get('gametype') ?? 'Cash6mGeneral_6mNL50R50',
     depth: q.get('depth') ?? '100',
     preflopActions: q.get('preflop_actions') ?? '',
@@ -103,6 +104,8 @@ export function createSolutionActions(service: SolutionsService) {
       }
       return json(service.resolveSpot(readSpotQuery(q), {
         cachePolicy,
+        ...(q.has('actor_pos') ? { actorPos: q.get('actor_pos')! } : {}),
+        ...(q.has('villain_pos') ? { villainPos: q.get('villain_pos')! } : {}),
         wantsLivePreflop: q.get('live_preflop') === '1',
         algorithm: q.get('preflop_algorithm') === 'mccfr' ? 'mccfr' : 'sample',
       }))

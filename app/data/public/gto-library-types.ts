@@ -33,6 +33,7 @@ export interface GtoGameModeFilter {
 }
 
 export interface GtoSpotQuery {
+  modelId?: string
   gametype: string
   depth: string
   preflopActions: string
@@ -131,6 +132,12 @@ export interface GtoSampleEvidence {
 }
 
 export interface GtoSpotPayload {
+  modelId?: string
+  strategyTree?: import('./wasm-solver.ts').CompactSolveOutput
+  rangeCoverage?: import('./browser-cfr/types.ts').BrowserRangeCoverage
+  handCoverage?: import('./browser-cfr/types.ts').BrowserSolveResult['handCoverage']
+  convergence?: import('./browser-cfr/types.ts').BrowserSolveResult['convergence']
+  iterations?: number
   spotKey: string
   gametype: string
   depth: string

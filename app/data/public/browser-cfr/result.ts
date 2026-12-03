@@ -124,7 +124,7 @@ export function assembleFromCompactOutput(
     (out.locked_information_sets > 0 ? out.constrained_nash_conv : out.nash_conv) / scale
   const heroProfileEvBb = (out.expected_utilities[heroSeat] ?? 0) / scale + priorShiftBb
 
-  return assembleBrowserSolveResult(
+  const result = assembleBrowserSolveResult(
     ctx,
     rootProbs,
     rootActionEvSum,
@@ -136,6 +136,8 @@ export function assembleFromCompactOutput(
     ctx.useCompactExact ? compactBackends[out.algorithm] : 'wasm_fast_cfr',
     out,
   )
+  if (ctx.req.retainStrategyTree) result.strategyTree = out
+  return result
 }
 
 function assembleBrowserSolveResult(
@@ -200,7 +202,7 @@ function assembleBrowserSolveResult(
   let heroPassiveTotal = 0
 
   const displayPot = req.displayPotBb ?? pot + facing
-  const pairedHero = new Set(H.flatMap((_, index) => rootCfReach[index]! > 0 ? [index] : []))
+  const pairedHero = new Set(H.flatMap((_, index) => rootCfReach[index]! > 0 && H[index]!.scale > 0 ? [index] : []))
   const handCoverage: BrowserSolveResult['handCoverage'] = variant === 'nlhe' ? {} : undefined
   if (handCoverage) {
     for (const [hand, input] of Object.entries(ctx.heroInputByClass)) handCoverage[hand] = { input, solved: 0 }

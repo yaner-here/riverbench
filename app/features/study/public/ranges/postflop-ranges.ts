@@ -1,3 +1,4 @@
+import { projectObservedAction } from '../../../../data/public/action-posterior.ts'
 import type { BrowserSolveRequest, BrowserSolveResult } from '../../../../data/public/browser-cfr.ts'
 import type { GtoSpotPayload, GtoSpotQuery } from '../../../../data/public/gto-library-types.ts'
 import {
@@ -122,44 +123,4 @@ export async function projectStudyPostflopRanges(
     }
   }
   return { ranges, evidence }
-}
-
-function projectObservedAction(
-  range: string,
-  board: string,
-  action: string,
-  policies: NonNullable<BrowserSolveResult['actionLikelihoods']>,
-  preserveSampledZeros = false,
-): string | undefined {
-  const combos = parseRange(range, cards(board))
-  const classMass = new Map<string, { weight: number; weightedLikelihood: number }>()
-  let totalWeight = 0
-  let totalLikelihood = 0
-  for (const { a, b, w } of combos) {
-    const likelihood = policies[cardText(a) + cardText(b)]?.[action]
-    if (likelihood === undefined || !Number.isFinite(likelihood) || likelihood < 0 || likelihood > 1) continue
-    const hand = handClass(a, b)
-    const mass = classMass.get(hand) ?? { weight: 0, weightedLikelihood: 0 }
-    mass.weight += w
-    mass.weightedLikelihood += w * likelihood
-    classMass.set(hand, mass)
-    totalWeight += w
-    totalLikelihood += w * likelihood
-  }
-  if (totalLikelihood <= 0) return
-  const unknownProbability = preserveSampledZeros ? totalLikelihood / totalWeight : 1
-
-  const updated = combos.map(({ a, b, w }) => {
-    const combo = cardText(a) + cardText(b)
-    const group = classMass.get(handClass(a, b))
-    const observed = policies[combo]?.[action]
-    const measured = observed !== undefined && Number.isFinite(observed) && observed >= 0 && observed <= 1
-    // A representative's zero does not establish the policy of unsampled suits.
-    const probability = measured ? observed : group && group.weightedLikelihood > 0
-      ? group.weightedLikelihood / group.weight : unknownProbability
-    const weight = w * (preserveSampledZeros && probability === 0 ? UNMODELED_HOLDEM_COMBO_WEIGHT : probability)
-    return { combo, weight }
-  })
-  const maxWeight = Math.max(...updated.map(({ weight }) => weight))
-  return updated.filter(({ weight }) => weight > 0).map(({ combo, weight }) => `${combo}:${weight / maxWeight}`).join(',')
 }
