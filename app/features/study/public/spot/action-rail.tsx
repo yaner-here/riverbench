@@ -18,6 +18,7 @@ type StudyActionRailProps = {
   boardCardsList: { rank: string; suit: 's' | 'h' | 'd' | 'c'; code: string; }[]
   preflopAnalysis: PreflopActionAnalysis
   getRange: StudyRangeOverviewData['getRange']
+  solvingCfr: boolean
   flopSteps: RailStep[]
   flopPotBb: number
   flopAnalysis: PostflopStreetSimulation
@@ -51,6 +52,7 @@ export function StudyActionRail(handle: Handle<StudyActionRailProps>) {
       boardCardsList,
       preflopAnalysis,
       getRange,
+      solvingCfr,
       flopSteps,
       flopPotBb,
       flopAnalysis,
@@ -106,6 +108,8 @@ export function StudyActionRail(handle: Handle<StudyActionRailProps>) {
           {preflop ? <div class="flex flex-col gap-1">{actions}</div> : actions}
         </div>
       )
+      if (step.active && !solvingCfr) return node
+
       const board = boardCardsList.slice(0, studyRangeBoardSizes[street]).map(({ code }) => code).join('')
       const range = getRange(street, step.seat)
       const label = `${copy.streets[street]} · ${copy.seatRange(step.seat)}${step.active ? ` · ${copy.rangePreview.acting}` : ''}`

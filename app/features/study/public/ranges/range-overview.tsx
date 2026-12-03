@@ -19,15 +19,16 @@ const pokerPracticeSources = new Map([
   [BB_VS_BTN_REFERENCE.raiseRange, 'bbPresetThreeBet'],
   [BTN_VS_BB_THREE_BET_REFERENCE.callRange, 'btnPresetCallThreeBet'],
 ] as const)
-export function studyHoldemRange(
-  state: HandProgressionState, ranges: StudyRangesByStreet, street: StudyStreet, seat: string, context: StudyRangeContext,
+function defaultSeatInput(
+  state: HandProgressionState, street: StudyStreet, seat: string, context: StudyRangeContext, preflopInput: HandProgressionState['preflop'],
 ): string {
-  return ranges[street][seat]?.trim() || conditionStudyHoldemRange(defaultStudyHoldemRange(state.preflop, seat, context), state, street, seat)
+  const preflop = street === 'preflop' ? preflopInput : state.preflop
+  return conditionStudyHoldemRange(defaultStudyHoldemRange(preflop, seat, context), state, street, seat)
 }
 
-export function studyHoldemSeatRanges(state: HandProgressionState, ranges: StudyRangesByStreet, context: StudyRangeContext): StudySeatRanges {
+export function studyHoldemSeatRanges(state: HandProgressionState, ranges: StudyRangesByStreet, context: StudyRangeContext, preflopInput = state.preflop): StudySeatRanges {
   return Object.fromEntries(state.currentActivePositions.map((seat) =>
-    [seat, studyHoldemRange(state, ranges, state.street, seat, context)]))
+    [seat, ranges[state.street][seat]?.trim() || defaultSeatInput(state, state.street, seat, context, preflopInput)]))
 }
 
 export function studyRangeOverview(
@@ -36,9 +37,9 @@ export function studyRangeOverview(
   drafts: StudyRangesByStreet,
   context: StudyRangeContext,
   onEdit: (street: StudyStreet, seat: string, range?: string) => void,
+  preflopInput = state.preflop,
 ) {
   const seats = state.preflop.seats
-  const defaults = Object.fromEntries(seats.map((seat) => [seat, defaultStudyHoldemRange(state.preflop, seat, context)]))
   const folded = new Set<string>()
   const rows = STUDY_STREETS.map((street) => {
     for (const seat of state[street].folded) folded.add(seat)
@@ -52,12 +53,13 @@ export function studyRangeOverview(
   const memo = new Map<string, string>()
   const getDefaultRange = (street: StudyStreet, seat: string) => {
     const key = street + seat
-    if (!memo.has(key)) memo.set(key, conditionStudyHoldemRange(defaults[seat]!, state, street, seat))
+    if (!memo.has(key)) memo.set(key, defaultSeatInput(state, street, seat, context, preflopInput))
     return memo.get(key)!
   }
   return { street: state.street, actor: state.actorPos, seats, rows, getDefaultRange, drafts, onEdit,
-    defaultSource: (seat: string) => {
-      const presetRange = studyHoldemPresetRange(state.preflop, seat, context)
+    defaultSource: (street: StudyStreet, seat: string) => {
+      if (street === 'preflop' && getDefaultRange(street, seat) === '*') return 'fullPreflop'
+      const presetRange = studyHoldemPresetRange(street === 'preflop' ? preflopInput : state.preflop, seat, context)
       if (!presetRange) return 'default'
       return pokerPracticeSources.get(presetRange) ?? (seat === 'BB' ? 'bbReference' : 'preset')
     },

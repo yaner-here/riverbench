@@ -373,12 +373,12 @@ describe('Study range editing and solving', () => {
     const settingsKey = 'riverbench.study-solver-settings.v1'
     const hook = await browser.send<{ identifier: string }>('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
       const fetch = window.fetch.bind(window);
-      window.studyAutomaticLookups = 0;
+      window.studyRangeCacheKeys = [];
       window.studySavedPlans = [];
       window.studySavedModels = [];
       window.fetch = (input, options) => {
         const url = new URL(typeof input === 'string' ? input : input.url ?? input, location.href);
-        if (url.pathname === '/solutions/spot-solution/' && url.searchParams.get('cache_policy') === 'only') window.studyAutomaticLookups++;
+        if (url.pathname === '/solutions/spot-solution/' && url.searchParams.get('cache_policy') === 'only') window.studyRangeCacheKeys.push(url.searchParams.get('model_id'));
         if (url.pathname === '/solutions/full-tree-plan/' && options?.method === 'POST') {
           window.studySavedPlans.push(JSON.parse(options.body).seatRanges);
         }
@@ -404,7 +404,8 @@ describe('Study range editing and solving', () => {
       }))`)
       await browser.navigate(studyUrl)
       await waitFor('window.studySavedModels.length > 0')
-      expect(await browser.eval('window.studyAutomaticLookups')).toBe(0)
+      const [defaultModelKey] = await browser.eval<string[]>('window.studyRangeCacheKeys')
+      expect(defaultModelKey).toMatch(/^[a-f0-9]{64}$/)
       await openStudyRangeSettings(browser)
       const range = 'AA,AKs,72o:0'
       await setStudyStreetRange(browser, 'preflop', 'BTN', range, false)
@@ -436,7 +437,9 @@ describe('Study range editing and solving', () => {
       await browser.navigate(`${ctx.baseUrl}/practice/play`)
       await browser.navigate(studyUrl)
       await waitFor('window.studySavedModels.length > 0')
-      expect(await browser.eval('window.studyAutomaticLookups')).toBe(0)
+      const [savedModelKey] = await browser.eval<string[]>('window.studyRangeCacheKeys')
+      expect(savedModelKey).toMatch(/^[a-f0-9]{64}$/)
+      expect(savedModelKey).not.toBe(defaultModelKey)
       expect(await browser.eval('window.studySavedPlans')).toEqual([{ BTN: range }])
       await waitFor(`${modelEvidence}?.includes('BTN 10')`)
       await openStudyRangeSettings(browser)

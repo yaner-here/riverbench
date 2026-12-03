@@ -130,7 +130,7 @@ export function StudyRangeSettingsDialog(handle: Handle<StudyRangeSettingsDialog
     const range = selected && overview
       ? draft ? editedRange ?? defaultRange ?? '' : overview.getRange(selected.street, selected.seat)
       : ''
-    const defaultSource = selected && overview ? overview.defaultSource(selected.seat) : 'default'
+    const defaultSource = selected && overview ? overview.defaultSource(selected.street, selected.seat) : 'default'
     const previewSource = draft?.source?.label ?? (manualRange ? copy.rangePreview.manual : copy.rangePreview[defaultSource])
     const isPokerPractice = defaultSource === 'bbPresetCall' || defaultSource === 'bbPresetContinue' ||
       defaultSource === 'bbPresetThreeBet' || defaultSource === 'btnPresetCallThreeBet'

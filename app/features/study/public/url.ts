@@ -28,6 +28,7 @@ export interface StudyUrlParams extends StudyTabs {
   riverActions: string
   historySpot: number
   variant: GameVariant
+  rangeStart?: number
   openCreateDialog: boolean
 }
 
@@ -199,8 +200,11 @@ export function parseStudySearchParams(search: string, subpage?: string): StudyU
     historySpot = Math.min(rawHistorySpot, normalizedPostflopCount)
   }
 
+  const rawRangeStart = q.get('preflop_range_start')
+  const rangeStart = rawRangeStart && /^\d+$/.test(rawRangeStart) ? Number(rawRangeStart) : undefined
   return {
     ...tabs,
+    ...(rangeStart !== undefined && rangeStart < pfAnalysis.tokens.length ? { rangeStart } : {}),
     solutionType: tab === 'custom' || q.get('solution_type') === 'custom' ? 'custom' : 'library',
     gametype,
     depth,
@@ -237,6 +241,7 @@ export function buildStudyQueryString(params: {
   turnActions: string
   riverActions: string
   historySpot: number
+  rangeStart?: number
 }): string {
   const q = new URLSearchParams()
   if (params.tab === 'custom') {
@@ -247,6 +252,7 @@ export function buildStudyQueryString(params: {
   }
   if (params.dataTab && params.dataTab !== 'overview') q.set('data_tab', params.dataTab)
   setStudySpotFields(q, params)
+  if (params.rangeStart !== undefined) q.set('preflop_range_start', String(params.rangeStart))
   q.set('history_spot', String(params.historySpot))
   return q.toString()
 }

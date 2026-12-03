@@ -143,6 +143,11 @@ export const StudyPage = clientEntry(
     let { tab: activeTab, matrixView: customMatrixView, dataTab: activeDataTab, variant,
       gametype, depth, board, preflopActions, flopActions, turnActions, riverActions, historySpot } = initialLocation
 
+    let rangeStart = initialLocation.rangeStart
+    const preflopInput = (state: HandProgressionState) => rangeStart === undefined || rangeStart >= state.preflop.tokens.length
+      ? state.preflop
+      : analyzePreflopActions(state.preflop.tokens.slice(0, rangeStart).join('-'), state.preflop.seats.length, Number(depth), gametype)
+
     let spot: SpotSolutionModel = parseBoardCards(board).length === 0
       ? computePreflopFallbackSpot({ ...initialLocation, solve: false })
       : createStudySpotPreview(initialLocation)
@@ -355,12 +360,13 @@ export const StudyPage = clientEntry(
 
     const studyLocation = () => ({ variant, gametype, depth, board, preflopActions, flopActions, turnActions, riverActions, historySpot })
 
-    const studyLocationHref = (tabToWrite: StudyTab, location = studyLocation()) => {
+    const studyLocationHref = (tabToWrite: StudyTab, destination?: ReturnType<typeof studyLocation>) => {
       const qs = buildStudyQueryString({
         tab: tabToWrite,
         customMatrixView,
         dataTab: activeDataTab,
-        ...location,
+        ...(destination ?? studyLocation()),
+        rangeStart: destination ? undefined : rangeStart,
       })
       return `${routeHref('study', tabToWrite)}?${qs}`
     }
@@ -439,7 +445,10 @@ export const StudyPage = clientEntry(
       return solveStudySpot(async (onProgress, signal, runs) => {
         const request = prepareTableSolve(preview, { policy, algorithm, budget, locks: locks ? [...locks] : undefined,
           lockSource: locks?.length ? preview : undefined, acceptPublishedProfile: published,
-          seatRanges: Object.fromEntries(Object.entries(customSeatRanges[preview.street]).filter(([pos]) => pos in seatRanges)) })
+          // A preflop action advances the betting line while the configured seat inputs stay fixed.
+          seatRanges: preview.street === 'preflop' && rangeStart !== undefined
+            ? seatRanges
+            : Object.fromEntries(Object.entries(customSeatRanges[preview.street]).filter(([pos]) => pos in seatRanges)) })
         const solved = await gtoSolver.solve(request, { signal, onProgress,
           onPlanTrace: ({ model, trace, ...workerInput }, wasm) => runs.push({ phase: 'solve', seatRanges, workerInput, wasm }) })
         signal.throwIfAborted()
@@ -655,7 +664,7 @@ export const StudyPage = clientEntry(
 
       const custom = activeTab === 'custom'
       const rangeContext = { gametype, depth }
-      const seatRanges = studyHoldemSeatRanges(handProg, customSeatRanges, rangeContext)
+      const seatRanges = studyHoldemSeatRanges(handProg, customSeatRanges, rangeContext, preflopInput(handProg))
       const customSolve = custom || handProg.currentActivePositions.some((seat) => Boolean(customSeatRanges[street][seat]?.trim()))
       const usePresetInputs = usesNl25StudyPresets(rangeContext) &&
         handProg.currentActivePositions.some((seat) => studyHoldemPresetRange(handProg.preflop, seat, rangeContext))
@@ -729,7 +738,7 @@ export const StudyPage = clientEntry(
         : ''
       const nashConvKey = method.kind === 'heads-up' ? postflopNashConvTarget(wasmBudget) ?? '' : (board ? wasmBudget.nashConvTarget : wasmBudget.maxSeatGainTarget) ?? ''
       const cacheKey = cachePolicy === 'prefer' && !customSolve
-        ? `cpp17|${gametype}|${depth}|${preflopActions}|${flopActions}|${turnActions}|${riverActions}|${historySpot}|${board}|${locksKey}|${algorithm}|${wasmBudget.iterations ?? ''}|${nashConvKey}`
+        ? `cpp17|${gametype}|${depth}|${preflopActions}|${flopActions}|${turnActions}|${riverActions}|${historySpot}|${board}|${locksKey}|${algorithm}|${wasmBudget.iterations ?? ''}|${nashConvKey}|${street === 'preflop' ? rangeStart ?? '' : ''}`
         : undefined
       const location = { gametype, depth, board, preflopActions, flopActions, turnActions, riverActions, historySpot }
       const createCurrentNodePreview = () => createStudySpotPreview(location, handProg)
@@ -1018,6 +1027,7 @@ export const StudyPage = clientEntry(
         } else if (activeTab === 'plo' || (handle.props.subpage ?? '') === 'plo') {
           ploAbortController?.abort()
           activeTab = 'strategy'
+          rangeStart = undefined
           const defaultLocation = parseStudySearchParams('')
           ;({ gametype, depth, board, preflopActions, flopActions, turnActions, riverActions, historySpot } = defaultLocation)
           spot = createStudySpotPreview(defaultLocation)
@@ -1036,6 +1046,7 @@ export const StudyPage = clientEntry(
         if (next.tab === 'plo') return
         ++railLoadSeq
         ;({ gametype, depth, board, preflopActions, flopActions, turnActions, riverActions, historySpot, variant } = next)
+        rangeStart = next.rangeStart
         activeTab = next.tab
         activeDataTab = next.dataTab
         customMatrixView = next.matrixView
@@ -1117,6 +1128,7 @@ export const StudyPage = clientEntry(
         window.location.assign(studyLocationHref(targetTab, location))
         return
       }
+      rangeStart = undefined
       ;({ gametype, depth, variant, preflopActions, flopActions, turnActions, riverActions, historySpot } = location)
       customDraft = { ...customDraft, locks: [] }
       if (!gmfPinned) closeTopLayerDialog(gmfDialog)
@@ -1160,6 +1172,7 @@ export const StudyPage = clientEntry(
       if (nextCards.length >= 3) {
         const pfCheck = analyzePreflopActions(preflopActions, activePlayers, depthNum, gametype)
         if (!pfCheck.readyForFlop) {
+          rangeStart = undefined
           preflopActions = getDefaultPreflopLineForMode(gametype)
         }
       }
@@ -1173,6 +1186,7 @@ export const StudyPage = clientEntry(
       const flopSeats = baseProg.flop
 
       if (nextCards.length === 0) {
+        rangeStart = undefined
         preflopActions = ''
         flopActions = ''
         turnActions = ''
@@ -1436,6 +1450,7 @@ export const StudyPage = clientEntry(
       let nextHist = poppedCount
       const parsedCards = parseBoardCards(currentBoardStr).map((c) => c.code)
       if (status.street === 'preflop') {
+        if (rangeStart !== undefined && rangeStart >= poppedCount) rangeStart = undefined
         preflopActions = popped
         flopActions = ''
         turnActions = ''
@@ -1592,6 +1607,7 @@ export const StudyPage = clientEntry(
             depth,
             urlQuery: buildStudyQueryString({
               tab: activeTab,
+              rangeStart,
               customMatrixView,
               dataTab: activeDataTab,
               gametype,
@@ -1604,6 +1620,7 @@ export const StudyPage = clientEntry(
               historySpot,
             }),
             configJson: JSON.stringify({
+              rangeStart,
               gametype,
               depth,
               board,
@@ -2071,6 +2088,10 @@ export const StudyPage = clientEntry(
           Number(depth) || 100,
           gametype,
         )
+        // A deep link can start with a chart already selected by its opening line.
+        // Further choices keep those defaults. Rewinding before the start selects a new starting node.
+        const start = rangeStart ?? handProg.preflop.tokens.length
+        rangeStart = start < nextPf.tokens.length ? start : undefined
         preflopActions = nextPf.normalized
         flopActions = ''
         turnActions = ''
@@ -2216,6 +2237,7 @@ export const StudyPage = clientEntry(
         void loadAggregatedReports()
       }
       const onOpenReportSpot = (row: GtoFlopReportRow) => {
+        rangeStart = undefined
         gametype = row.gametype
         depth = row.depth
         preflopActions = row.preflopActions
@@ -2298,6 +2320,8 @@ export const StudyPage = clientEntry(
             riverActions: cfg.riverActions ?? '',
             board,
           })
+          rangeStart = Number.isInteger(cfg.rangeStart) && cfg.rangeStart >= 0 && cfg.rangeStart < loadedProg.preflop.tokens.length
+            ? cfg.rangeStart : undefined
           flopActions = loadedProg.flop.normalized
           turnActions = loadedProg.turn.normalized
           riverActions = loadedProg.river.normalized
@@ -2339,7 +2363,7 @@ export const StudyPage = clientEntry(
       }
       let rangeOverview: ReturnType<typeof studyRangeOverview> | undefined
       const getRangeOverview = () => rangeOverview ??= studyRangeOverview(
-        handProg, boardCardsList, customSeatRanges, { gametype, depth }, saveSeatRange,
+        handProg, boardCardsList, customSeatRanges, { gametype, depth }, saveSeatRange, preflopInput(handProg),
       )
       const workspace = (
         <section
@@ -2403,6 +2427,7 @@ export const StudyPage = clientEntry(
                 boardCardsList={boardCardsList}
                 preflopAnalysis={preflopAnalysis}
                 getRange={getRangeOverview().getRange}
+                solvingCfr={solvingCfr}
                 flopSteps={flopSteps}
                 flopPotBb={flopPotBb}
                 flopAnalysis={flopAnalysis}

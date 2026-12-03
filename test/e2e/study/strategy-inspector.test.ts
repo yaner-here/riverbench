@@ -421,10 +421,10 @@ describe('Study action rail and strategy inspector', () => {
       })()`
       expect(await browser.eval(matchesSettings)).toEqual([true, true, true])
       expect(await browser.eval(`[...document.querySelectorAll('${historyThumbnail}')].map(tile => tile.dataset.street)`))
-        .toEqual(['preflop', 'preflop', 'preflop', 'preflop', 'preflop', 'preflop', 'flop', 'flop', 'flop', 'turn'])
+        .toEqual(['preflop', 'preflop', 'preflop', 'preflop', 'preflop', 'preflop', 'flop', 'flop', 'flop'])
       expect(await browser.eval(`document.querySelectorAll('.rw-action-rail .rw-rail-node[data-active="true"]').length`)).toBe(1)
-      expect(await browser.eval(`document.querySelectorAll('.rw-rail-step .rw-rail-node[data-active="true"]').length`)).toBe(1)
-      expect(await browser.eval(layout)).toEqual(Array(10).fill(true))
+      expect(await browser.eval(`document.querySelectorAll('.rw-rail-step .rw-rail-node[data-active="true"]').length`)).toBe(0)
+      expect(await browser.eval(layout)).toEqual(Array(9).fill(true))
 
       await setStudyStreetRange(browser, 'flop', 'BB', 'AdAc')
       const deadline = Date.now() + 6_000
@@ -435,7 +435,7 @@ describe('Study action rail and strategy inspector', () => {
       await browser.clickSelector('[data-tst="study-range-settings-close"]')
 
       await browser.setViewport(390, 844)
-      expect(await browser.eval(layout)).toEqual(Array(10).fill(true))
+      expect(await browser.eval(layout)).toEqual(Array(9).fill(true))
       expect(await browser.eval(`(() => {
         const rail = document.querySelector('.rw-action-rail'); return rail.scrollWidth > rail.clientWidth;
       })()`)).toBe(true)
@@ -658,8 +658,9 @@ describe('Study action rail and strategy inspector', () => {
         const deadline = Date.now() + 8_000
         while (Date.now() < deadline && !await browser.eval(`Boolean(document.querySelector('${fold}'))`)) await sleep(40)
         await browser.clickSelector(fold)
-        expect(await browser.eval(`document.querySelector('${activeNode} + ${thumbnail}[data-seat="${seat}"] canvas')?.toDataURL()`))
-          .toBe(expected.get(seat))
+        await openStudyRangeSettings(browser)
+        expect(await browser.eval(`document.querySelector('${studyRangeTile('preflop', seat)} canvas').toDataURL()`)).toBe(expected.get(seat))
+        await browser.clickSelector('[data-tst="study-range-settings-close"]')
       }
       expect(await browser.eval(`document.querySelector('${thumbnail}[data-seat="HJ"] canvas').toDataURL()`)).toBe(expected.get('HJ'))
     } finally {
@@ -667,7 +668,65 @@ describe('Study action rail and strategy inspector', () => {
     }
   }, 30_000)
 
-  test('Study keeps the configured seat range visible before, during and after solving', async () => {
+  for (const [seat, prefix, nextSeat] of [['UTG', '', 'HJ'], ['BTN', 'F-F-F', 'SB']] as const) {
+    test(`Study keeps the ${seat} starting range after Limp 1`, async () => {
+      const { ctx, cdp: browser } = getWorkbench()
+      if (!browser) return
+      const key = 'riverbench.study-solver-settings.v1'
+      const active = '.rw-rail-node[data-active="true"]'
+      const thumbnail = '[data-tst="study-rail-range-thumbnail"]'
+      const { identifier } = await browser.send<{ identifier: string }>('Page.addScriptToEvaluateOnNewDocument', {
+        source: `const realFetch = window.fetch.bind(window);
+          window.studyPlans = {};
+          window.fetch = async (...args) => {
+            const response = await realFetch(...args);
+            const url = new URL(response.url);
+            if (url.searchParams.has('full_tree_algorithm')) {
+              const { plan } = await response.clone().json();
+              if (plan) window.studyPlans[plan.actorPos] = plan.combinationsBySeat;
+            }
+            return response;
+          };`,
+      })
+      const waitForOptions = async (actor: string, action: string) => {
+        const ready = `document.querySelector('${active} strong')?.textContent === '${actor}' &&
+          Boolean(document.querySelector('${active} [data-action-code="${action}"]')) &&
+          !document.querySelector('[data-tst="study-stop-solve"]')`
+        const deadline = Date.now() + 12_000
+        while (Date.now() < deadline && !await browser.eval(ready)) await sleep(50)
+        expect(await browser.eval(ready)).toBe(true)
+        expect(await browser.eval(`Boolean(document.querySelector('${active} + ${thumbnail}'))`)).toBe(false)
+      }
+      try {
+        await browser.navigate(`${ctx.baseUrl}/practice/play`)
+        await browser.eval(`localStorage.setItem('${key}', JSON.stringify({preflop:{cache:'bypass',wasmBudget:{iterations:1}}}))`)
+        await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&board=&preflop_actions=${prefix}&history_spot=${prefix ? 3 : 0}`)
+        await waitForOptions(seat, 'C')
+        expect(await browser.eval(`window.studyPlans['${seat}']['${seat}']`)).toBe(1326)
+        await openStudyRangeSettings(browser)
+        await browser.clickSelector(studyRangeTile('preflop', seat))
+        expect(await browser.eval(`document.querySelector('${studyRangeInput}').value`)).toBe('*')
+        const original = await browser.eval<string>(`document.querySelector('${studyRangeTile('preflop', seat)} canvas').toDataURL()`)
+        await browser.clickSelector('[data-tst="study-range-settings-close"]')
+        await browser.clickSelector(`${active} [data-action-code="C"]`)
+        await waitForOptions(nextSeat, 'F')
+        expect(await browser.eval(`window.studyPlans['${nextSeat}']['${seat}']`)).toBe(1326)
+        await openStudyRangeSettings(browser)
+        await browser.clickSelector(studyRangeTile('preflop', seat))
+        expect(await browser.eval(`document.querySelector('${studyRangeInput}').value`)).toBe('*')
+        expect(await browser.eval(`document.querySelector('${thumbnail}[data-seat="${seat}"] canvas').toDataURL()`)).toBe(original)
+        await browser.navigate(await browser.eval<string>('location.href'))
+        await waitForOptions(nextSeat, 'F')
+        expect(await browser.eval(`window.studyPlans['${nextSeat}']['${seat}']`)).toBe(1326)
+        expect(await browser.eval(`document.querySelector('${thumbnail}[data-seat="${seat}"] canvas').toDataURL()`)).toBe(original)
+      } finally {
+        await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier })
+        await browser.eval(`localStorage.removeItem('${key}')`)
+      }
+    }, 40_000)
+  }
+
+  test('Study shows the current configured seat thumbnail only while solving', async () => {
     const { ctx, cdp: browser } = getWorkbench()
     if (!browser) return
     const settingsKey = 'riverbench.study-solver-settings.v1'
@@ -681,13 +740,12 @@ describe('Study action rail and strategy inspector', () => {
       await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=&board=&history_spot=0`)
       await openStudyRangeSettings(browser)
       await setStudyStreetRange(browser, 'preflop', 'UTG', 'AA')
-      const matchesUtg = `document.querySelector('${thumbnail}[data-seat="UTG"] canvas')?.toDataURL() ===
-        document.querySelector('${studyRangeTile('preflop', 'UTG')} canvas').toDataURL()`
-      expect(await browser.eval(matchesUtg)).toBe(true)
+      const hasCurrentThumbnail = `Boolean(document.querySelector('${thumbnail}'))`
+      expect(await browser.eval(hasCurrentThumbnail)).toBe(false)
       await browser.navigate(await browser.eval<string>('location.href'))
       await openStudyRangeSettings(browser)
       expect(await browser.eval(`document.querySelector('${studyRangeInput}').value`)).toBe('AA')
-      expect(await browser.eval(matchesUtg)).toBe(true)
+      expect(await browser.eval(hasCurrentThumbnail)).toBe(false)
       await browser.eval(`(() => {
         const postMessage = Worker.prototype.postMessage;
         window.restoreRailWorker = () => { Worker.prototype.postMessage = postMessage; };
@@ -712,7 +770,7 @@ describe('Study action rail and strategy inspector', () => {
       })()`)).toBe(true)
       await browser.clickSelector(stop)
       await openStudyRangeSettings(browser)
-      expect(await browser.eval(matchesUtg)).toBe(true)
+      expect(await browser.eval(hasCurrentThumbnail)).toBe(false)
     } finally {
       await browser.eval(`window.restoreRailWorker?.(); localStorage.removeItem('${settingsKey}')`)
     }
