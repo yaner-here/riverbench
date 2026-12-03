@@ -487,7 +487,7 @@ export function applyAppearancePrefs(
     // Theme palette tokens are defined in CSS (:root and :root[data-theme='light'])
     // as the single source of truth; root color-scheme + data-theme drive all theme switching.
     // Keep only the 3 explicit compatibility overrides verified by existing unit tests
-    // (test/ui-shell-user-dashboard.test.tsx M15) without duplicating the full 22-token table.
+    // (test/ui/shell/ui-shell-user-dashboard.test.tsx M15) without duplicating the full 22-token table.
     root.style.colorScheme = prefs.theme
     const lightCompatTokens = [
       ['--palette-paper-elevation5', '#cbd5e1'],

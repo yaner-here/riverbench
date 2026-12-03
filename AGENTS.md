@@ -36,6 +36,7 @@ Use a separate Git worktree for each feature batch and make focused commits. Aft
 - `app/routes.ts` defines the single URL & HTTP method contract imported by controllers, UI links/forms, browser modules, and tests.
 - `app/router.ts` wires service implementations into controllers and configures the middleware. Tests can substitute a service through `createAppRouter({ services })`.
 - `app/actions/` owns route controllers, request validation, HTTP responses, and service calls. Controllers receive service interfaces through their factories.
+- `test/` groups suites by unit, integration, UI rendering, and browser E2E. See the [test guide](test/README.md) for placement and commands.
 - `app/shell/` renders the document and starts hydration from `public/entry.ts`.
 - `app/features/<feature>/public/page.tsx` is the UI entry point for each workspace. Keep domain-specific components, state and helpers with the relevant subfeature. See [the frontend guide](docs/FRONTEND.md).
 - `app/services/` holds interfaces by business area. `app/services/implementations/` holds the workflows that use repositories, domain helpers, and Workers.

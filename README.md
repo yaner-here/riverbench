@@ -27,6 +27,8 @@ bun run assets
 bun test
 ```
 
+Run one layer with `bun run test:unit`, `test:integration`, `test:ui`, or `test:e2e`. The [test guide](test/README.md) lists suite locations and browser prerequisites.
+
 ### Windows PowerShell
 
 Put Python 3, CMake, and Ninja on `PATH`. To install Emscripten SDK 4.0.23 locally, run these commands from the RiverBench checkout.
