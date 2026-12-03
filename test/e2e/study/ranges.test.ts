@@ -521,7 +521,7 @@ describe('Study range editing and solving', () => {
       expect(await browser.eval(holes)).toEqual(['AcAh', 'AdAs'])
       const plans = await customPlans()
       expect(plans.at(-1)?.seatRanges).toMatchObject({ UTG: preflopRange, HJ: imported })
-      expect(Object.keys(plans.at(-1)!.seatRanges).sort()).toEqual(['HJ', 'UTG'])
+      expect(Object.keys(plans.at(-1)!.seatRanges).sort()).toEqual(['BB', 'BTN', 'CO', 'HJ', 'SB', 'UTG'])
 
       await openStudyRangeSettings(browser)
       await browser.clickSelector(tst('study-return-to-library'))

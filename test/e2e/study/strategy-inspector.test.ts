@@ -673,6 +673,9 @@ describe('Study action rail and strategy inspector', () => {
       const { ctx, cdp: browser } = getWorkbench()
       if (!browser) return
       const key = 'riverbench.study-solver-settings.v1'
+      const preset = RANGE_STRATEGY_PRESETS.find(p => p.id === seat.toLowerCase() + '-rfi')!
+      const expectedRange = strategyRangeText(preset.grid, 'continue')
+      const expectedCombos = parseRange(expectedRange).length
       const active = '.rw-rail-node[data-active="true"]'
       const thumbnail = '[data-tst="study-rail-range-thumbnail"]'
       const { identifier } = await browser.send<{ identifier: string }>('Page.addScriptToEvaluateOnNewDocument', {
@@ -702,22 +705,37 @@ describe('Study action rail and strategy inspector', () => {
         await browser.eval(`localStorage.setItem('${key}', JSON.stringify({preflop:{cache:'bypass',wasmBudget:{iterations:1}}}))`)
         await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&board=&preflop_actions=${prefix}&history_spot=${prefix ? 3 : 0}`)
         await waitForOptions(seat, 'C')
-        expect(await browser.eval(`window.studyPlans['${seat}']['${seat}']`)).toBe(1326)
+        expect(await browser.eval(`window.studyPlans['${seat}']['${seat}']`)).toBe(expectedCombos)
         await openStudyRangeSettings(browser)
+        if (seat === 'UTG') {
+          for (const chart of RANGE_STRATEGY_PRESETS.filter(p => p.id.endsWith('-rfi') || p.id === BB_VS_BTN_PRESET_ID)) {
+            const value = strategyRangeText(chart.grid, chart.defaultImportAction ?? 'continue')
+            await browser.clickSelector(studyRangeTile('preflop', chart.actorPos))
+            expect(await browser.eval(`document.querySelector('${studyRangeInput}').value`)).toBe(value)
+            expect(await browser.eval(`document.querySelector('[data-tst="study-range-preview-source"]').textContent`)).toContain('系统预设')
+            expect(await browser.eval(`window.studyPlans.UTG['${chart.actorPos}']`)).toBe(parseRange(value).length)
+          }
+          await setStudyStreetRange(browser, 'preflop', 'UTG', '*')
+          await waitForOptions('UTG', 'C')
+          expect(await browser.eval('window.studyPlans.UTG.UTG')).toBe(1326)
+          await setStudyStreetRange(browser, 'preflop', 'UTG', '')
+          await waitForOptions('UTG', 'C')
+          expect(await browser.eval('window.studyPlans.UTG.UTG')).toBe(expectedCombos)
+        }
         await browser.clickSelector(studyRangeTile('preflop', seat))
-        expect(await browser.eval(`document.querySelector('${studyRangeInput}').value`)).toBe('*')
+        expect(await browser.eval(`document.querySelector('${studyRangeInput}').value`)).toBe(expectedRange)
         const original = await browser.eval<string>(`document.querySelector('${studyRangeTile('preflop', seat)} canvas').toDataURL()`)
         await browser.clickSelector('[data-tst="study-range-settings-close"]')
         await browser.clickSelector(`${active} [data-action-code="C"]`)
         await waitForOptions(nextSeat, 'F')
-        expect(await browser.eval(`window.studyPlans['${nextSeat}']['${seat}']`)).toBe(1326)
+        expect(await browser.eval(`window.studyPlans['${nextSeat}']['${seat}']`)).toBe(expectedCombos)
         await openStudyRangeSettings(browser)
         await browser.clickSelector(studyRangeTile('preflop', seat))
-        expect(await browser.eval(`document.querySelector('${studyRangeInput}').value`)).toBe('*')
+        expect(await browser.eval(`document.querySelector('${studyRangeInput}').value`)).toBe(expectedRange)
         expect(await browser.eval(`document.querySelector('${thumbnail}[data-seat="${seat}"] canvas').toDataURL()`)).toBe(original)
         await browser.navigate(await browser.eval<string>('location.href'))
         await waitForOptions(nextSeat, 'F')
-        expect(await browser.eval(`window.studyPlans['${nextSeat}']['${seat}']`)).toBe(1326)
+        expect(await browser.eval(`window.studyPlans['${nextSeat}']['${seat}']`)).toBe(expectedCombos)
         expect(await browser.eval(`document.querySelector('${thumbnail}[data-seat="${seat}"] canvas').toDataURL()`)).toBe(original)
       } finally {
         await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier })

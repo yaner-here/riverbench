@@ -1,7 +1,7 @@
 import { conditionStudyHoldemRange } from '../../../../data/public/study-range-conditioning.ts'
 import { on, type Handle } from 'remix/component'
 import { BB_VS_BTN_REFERENCE, BTN_VS_BB_THREE_BET_REFERENCE } from '../../../../data/public/bb-vs-btn-reference.ts'
-import { defaultStudyHoldemRange, studyHoldemPresetRange, type StudyRangeContext } from '../../../../data/public/study-holdem-ranges.ts'
+import { defaultStudyHoldemRange, studyHoldemPresetRange, studyOpeningChartRange, usesStudyOpeningCharts, type StudyRangeContext } from '../../../../data/public/study-holdem-ranges.ts'
 import { type HandProgressionState } from '../../../../data/public/hand-progression.ts'
 import type { StudySeatRanges } from '../../../../data/public/full-tree.ts'
 import { getUiLocale } from '../../../../ui/public/i18n/locale-scope.tsx'
@@ -22,6 +22,10 @@ const pokerPracticeSources = new Map([
 function defaultSeatInput(
   state: HandProgressionState, street: StudyStreet, seat: string, context: StudyRangeContext, preflopInput: HandProgressionState['preflop'],
 ): string {
+  if (street === 'preflop' && usesStudyOpeningCharts(preflopInput, context)) {
+    const chart = studyOpeningChartRange(seat)
+    if (chart) return chart
+  }
   const preflop = street === 'preflop' ? preflopInput : state.preflop
   return conditionStudyHoldemRange(defaultStudyHoldemRange(preflop, seat, context), state, street, seat)
 }
@@ -58,6 +62,7 @@ export function studyRangeOverview(
   }
   return { street: state.street, actor: state.actorPos, seats, rows, getDefaultRange, drafts, onEdit,
     defaultSource: (street: StudyStreet, seat: string) => {
+      if (street === 'preflop' && usesStudyOpeningCharts(preflopInput, context)) return seat === 'BB' ? 'bbPresetCall' : 'preset'
       if (street === 'preflop' && getDefaultRange(street, seat) === '*') return 'fullPreflop'
       const presetRange = studyHoldemPresetRange(street === 'preflop' ? preflopInput : state.preflop, seat, context)
       if (!presetRange) return 'default'

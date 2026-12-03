@@ -87,11 +87,11 @@ test('Study shares the five opening presets and selects BB defense by the preflo
   const defaults = studyHoldemSeatRanges(opening, drafts, context)
   expect(Object.keys(defaults).sort()).toEqual(['BB', 'BTN', 'CO', 'HJ', 'SB', 'UTG'])
   for (const [i, seat] of openers.entries()) {
-    expect(parseRange(defaults[seat]).length).toBe(1326)
+    expect(defaults[seat]).toBe(charts[seat].open.range)
     const opened = simulateHandProgression({ ...context, preflopActions: [...Array(i).fill('F'), 'R2.5'].join('-') })
     expect(studyHoldemSeatRanges(opened, drafts, context)[seat]).toBe(charts[seat].open.range)
   }
-  expect(defaults.BB).toBe('*')
+  expect(defaults.BB).toBe(BB_VS_BTN_REFERENCE.callRange)
 
   const vsCo = 'F-F-R2.5-F-F'
   const bbDecision = simulateHandProgression({ ...context, preflopActions: vsCo })

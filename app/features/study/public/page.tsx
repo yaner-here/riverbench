@@ -96,7 +96,7 @@ import { StudyGameModeDialog, type GameModeOption } from './game-modes/game-mode
 import { StudySolverSettingsDialog } from './solver/settings-dialog.tsx'
 import { studyFoldSettlement } from './spot/fold-settlement.ts'
 import { cashStudyRake } from '../../../data/public/cash-study-rake.ts'
-import { studyHoldemPresetRange, usesNl25StudyPresets } from '../../../data/public/study-holdem-ranges.ts'
+import { studyHoldemPresetRange, usesNl25StudyPresets, usesStudyOpeningCharts } from '../../../data/public/study-holdem-ranges.ts'
 import { NL25_SB_COMPLETE_PROFILE } from '../../../data/public/nl25-game-modes.ts'
 import { boardStreet, customHoldemSolveUnavailable, holdemStudyMethod, usesSeatRanges } from './solver/holdem-method.ts'
 import { solveStudyPloSpot } from './omaha/solver.ts'
@@ -440,13 +440,13 @@ export const StudyPage = clientEntry(
       algorithm: FullTreeAlgorithm,
       budget: FullTreeBudget,
       reason: string,
-      { cacheKey, locks, seatRanges, policy = 'bypass', published = false, cacheMissMessage }: { cacheMissMessage?: string; policy?: CachePolicy; published?: boolean; cacheKey?: string; locks?: readonly NodelockEntry[]; seatRanges: StudySeatRanges },
+      { cacheKey, locks, seatRanges, useSeatInputs = false, policy = 'bypass', published = false, cacheMissMessage }: { useSeatInputs?: boolean; cacheMissMessage?: string; policy?: CachePolicy; published?: boolean; cacheKey?: string; locks?: readonly NodelockEntry[]; seatRanges: StudySeatRanges },
     ) => {
       return solveStudySpot(async (onProgress, signal, runs) => {
         const request = prepareTableSolve(preview, { policy, algorithm, budget, locks: locks ? [...locks] : undefined,
           lockSource: locks?.length ? preview : undefined, acceptPublishedProfile: published,
           // A preflop action advances the betting line while the configured seat inputs stay fixed.
-          seatRanges: preview.street === 'preflop' && rangeStart !== undefined
+          seatRanges: useSeatInputs
             ? seatRanges
             : Object.fromEntries(Object.entries(customSeatRanges[preview.street]).filter(([pos]) => pos in seatRanges)) })
         const solved = await gtoSolver.solve(request, { signal, onProgress,
@@ -664,7 +664,8 @@ export const StudyPage = clientEntry(
 
       const custom = activeTab === 'custom'
       const rangeContext = { gametype, depth }
-      const seatRanges = studyHoldemSeatRanges(handProg, customSeatRanges, rangeContext, preflopInput(handProg))
+      const startingLine = preflopInput(handProg)
+      const seatRanges = studyHoldemSeatRanges(handProg, customSeatRanges, rangeContext, startingLine)
       const customSolve = custom || handProg.currentActivePositions.some((seat) => Boolean(customSeatRanges[street][seat]?.trim()))
       const usePresetInputs = usesNl25StudyPresets(rangeContext) &&
         handProg.currentActivePositions.some((seat) => studyHoldemPresetRange(handProg.preflop, seat, rangeContext))
@@ -763,6 +764,7 @@ export const StudyPage = clientEntry(
           policy, published: !customSolve,
           locks: lockPreview ? customDraft.locks : undefined,
           seatRanges,
+          useSeatInputs: street === 'preflop' && (rangeStart !== undefined || usesStudyOpeningCharts(startingLine, rangeContext)),
         })
       }
       const solvePostflopNode = async (policy?: CachePolicy) => {

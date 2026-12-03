@@ -8,11 +8,23 @@ export function usesNl25StudyPresets({ gametype, depth }: StudyRangeContext): bo
   return gametype === NL25_LIMP_PROFILE && Number(depth) === 30
 }
 
+function supportsStudyRangeCharts(preflop: PreflopActionAnalysis, context: StudyRangeContext): boolean {
+  return preflop.seats.length === 6 && (usesNl25StudyPresets(context) || Number(context.depth) === 100) &&
+    /^Cash6m/i.test(context.gametype) && !/ante|straddle/i.test(context.gametype)
+}
+
+export function usesStudyOpeningCharts(preflop: PreflopActionAnalysis, context: StudyRangeContext): boolean {
+  return supportsStudyRangeCharts(preflop, context) && preflop.steps.every(step => step.kind === 'fold')
+}
+
+export function studyOpeningChartRange(seat: string): string | undefined {
+  // BB has no first-in chart. Its library preset imports the call column by default.
+  return seat === 'BB' ? BB_VS_BTN_REFERENCE.callRange : cash6Max100BbChart(seat)?.open.range
+}
+
 export function studyHoldemPresetRange(preflop: PreflopActionAnalysis, seat: string, context: StudyRangeContext): string | undefined {
-  const { gametype, depth } = context
   const nl25Preset = usesNl25StudyPresets(context)
-  if (preflop.seats.length !== 6 || (!nl25Preset && Number(depth) !== 100) || !/^Cash6m/i.test(gametype) || /ante|straddle/i.test(gametype) ||
-    preflop.raisesCount > 2) return
+  if (!supportsStudyRangeCharts(preflop, context) || preflop.raisesCount > 2) return
   const [opener, threeBet] = preflop.steps.filter(({ kind }) => kind === 'raise' || kind === 'allin')
   if (opener?.kind === 'allin' || preflop.steps.some(({ kind, index }) => kind === 'call' && (!opener || index < opener.index))) return
   const btnOpen = opener?.pos === 'BTN' && opener.committedAfter === 2.5
