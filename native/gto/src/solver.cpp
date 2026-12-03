@@ -462,6 +462,20 @@ struct Engine {
         boards.reserve(worlds.size());
         for(const auto& world:worlds){
             boards.push_back(sample_boards(world,shuffled_decks));
+            // Compact preflop reporting uses the same blocker-aware boards as the payoffs.
+            // Enumerating all five-card completions here would defeat the sampling budget.
+            if(o.mode==Mode::compact&&p.state.board.empty()){
+                size_t first=0;
+                while(p.seats[first].folded)++first;
+                size_t second=first+1;
+                while(p.seats[second].folded)++second;
+                double wins=0;
+                for(const auto& ranks:boards.back())
+                    wins+=ranks[first]==ranks[second]?.5:double(ranks[first]>ranks[second]);
+                const auto share=wins/boards.back().size();
+                equity_cache[{int(boards.size()-1),root_board,int(first)}]=share;
+                equity_cache[{int(boards.size()-1),root_board,int(second)}]=1-share;
+            }
             if(on_progress)report_progress(tree_ready,samples_ready,boards.size(),worlds.size());
         }
         // Reuse winning/tied order counts for every terminal with the same
@@ -698,7 +712,7 @@ struct Engine {
         require(o.mode==Mode::full_tree||o.mode==Mode::compact,"unknown mode");
         require(o.algorithm==Algorithm::cfr||o.algorithm==Algorithm::cfr_plus||o.algorithm==Algorithm::dcfr,"unknown algorithm");
         auto t=table(p);
-        const bool bounded_preflop = allow_bounded_preflop && !p.runout_deck.empty();
+        const bool bounded_preflop = allow_bounded_preflop && (!p.runout_deck.empty() || o.checkdown_samples > 0);
         if(o.mode==Mode::compact&&((p.state.board.empty()&&!bounded_preflop)||live(t)!=2||o.algorithm==Algorithm::cfr))fail(ErrorCode::unsupported_mode,"compact needs a postflop spot with exactly two unfolded seats and CFR+ or DCFR");
         if(!p.state.actor)fail(ErrorCode::no_pending_decision,"no pending decision");
         require(o.budget.iterations>0&&o.budget.threads>0,"iterations and threads must be positive");
@@ -760,7 +774,7 @@ struct Engine {
         }
     }
     std::uint64_t final_equity_work_bound() const {
-        if(o.mode!=Mode::compact)return 0;
+        if(o.mode!=Mode::compact||(p.state.board.empty()&&o.checkdown_samples))return 0;
         const int missing=5-int(p.state.board.size());
         int available=0;
         for(Mask eligible=deck&~root_board;eligible;eligible&=eligible-1)++available;

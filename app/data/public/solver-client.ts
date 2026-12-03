@@ -55,8 +55,10 @@ function takePending(id: string) {
   return entry
 }
 
+class WorkerTransportError extends Error {}
+
 function failAllPending(reason: string) {
-  for (const id of pending.keys()) takePending(id)?.reject(new Error(reason))
+  for (const id of pending.keys()) takePending(id)?.reject(new WorkerTransportError(reason))
 }
 
 function getWorker(): Worker | null {
@@ -64,6 +66,7 @@ function getWorker(): Worker | null {
   if (sharedWorker) return sharedWorker
   try {
     sharedWorker = new Worker(resolveWorkerHref(), { type: 'module' })
+    const worker = sharedWorker
     sharedWorker.onmessage = (event) => {
       const msg = event.data as
         | { id: string; type: 'progress'; progress: number }
@@ -81,11 +84,15 @@ function getWorker(): Worker | null {
       else entry.reject(new Error(msg.error))
     }
     sharedWorker.onerror = () => {
+      if (sharedWorker !== worker) return
       sharedWorker = null
+      worker.terminate?.()
       failAllPending('CFR worker failed to load or execute')
     }
     sharedWorker.onmessageerror = () => {
+      if (sharedWorker !== worker) return
       sharedWorker = null
+      worker.terminate?.()
       failAllPending('CFR worker message serialization error')
     }
     return sharedWorker
@@ -104,11 +111,12 @@ export async function runBrowserCfrSolve(
 
   const worker = getWorker()
   const wasmHref = resolveGtoWasmUrl()
-  if (!worker) {
+  const solveLocally = async () => {
     await preloadGtoWasm(wasmHref)
     return solveCustomSpotAsync(req, onProgress, signal, options?.onWasmTrace)
   }
 
+  if (!worker) return solveLocally()
   const id = `cfr-${++seq}`
   try {
     return await new Promise<BrowserSolveResult>((resolve, reject) => {
@@ -129,11 +137,17 @@ export async function runBrowserCfrSolve(
         signal.addEventListener('abort', onAbort, { once: true })
       }
       pending.set(id, { resolve, reject, onProgress, cleanup, onWasmTrace: options?.onWasmTrace })
-      worker.postMessage({ id, kind: 'solve', payload: req, wasmHref, captureWasm: Boolean(options?.onWasmTrace) } satisfies CfrWorkerRequest)
+      try {
+        worker.postMessage({ id, kind: 'solve', payload: req, wasmHref, captureWasm: Boolean(options?.onWasmTrace) } satisfies CfrWorkerRequest)
+      } catch (cause) {
+        reject(new WorkerTransportError('Failed to send CFR request', { cause }))
+      }
     })
   } catch (err) {
     takePending(id)
-    throw signal?.aborted ? createAbortError() : err
+    if (signal?.aborted) throw createAbortError()
+    if (err instanceof WorkerTransportError) return solveLocally()
+    throw err
   }
 }
 

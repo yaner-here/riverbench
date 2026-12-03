@@ -17,7 +17,7 @@ if(EMSCRIPTEN)
     --no-entry -fwasm-exceptions -msimd128
     -sSTANDALONE_WASM=1 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=4194304
     -sABORTING_MALLOC=0
-    "-sEXPORTED_FUNCTIONS=['_gto_engine_abi','_gto_alloc','_gto_free','_gto_last_error','_gto_output_data','_gto_output_size','_gto_rank_hand','_gto_compact_create','_gto_compact_step','_gto_compact_is_done','_gto_compact_finalize','_gto_compact_destroy','_gto_solve_full_tree']")
+    "-sEXPORTED_FUNCTIONS=['_gto_engine_abi','_gto_alloc','_gto_free','_gto_last_error','_gto_output_data','_gto_output_size','_gto_rank_hand','_gto_solve_river_tree','_gto_solve_public_tree','_gto_compact_create','_gto_compact_step','_gto_compact_is_done','_gto_compact_finalize','_gto_compact_destroy','_gto_solve_full_tree']")
   return()
 endif()
 add_executable(river-gto src/cli.cpp src/wasm_api.cpp)

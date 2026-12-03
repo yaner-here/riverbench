@@ -444,7 +444,6 @@ interface PreparedWasmContext {
   heroInputCount: number
   heroInputByClass: Record<string, number>
   villainInputCount: number
-  runoutDeck: number[]
   iterations: number
   nashConvTarget?: number
   K: number
@@ -613,7 +612,7 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
     : singleStreetCaps[street]
   const heroInputByClass: Record<string, number> = {}
   for (const { cls } of heroRange) heroInputByClass[cls] = (heroInputByClass[cls] ?? 0) + 1
-  const coverClasses = req.preserveHeroClasses !== false && holeCount === 2 && !useCompactExact && street !== 'preflop'
+  const coverClasses = req.preserveHeroClasses !== false && holeCount === 2 && !useCompactExact && (street !== 'preflop' || req.preserveHeroClasses === true)
   const maxHeroCap = coverClasses ? Math.max(baseHeroCap, Object.keys(heroInputByClass).length) : baseHeroCap
   // The fast flop keeps at least four opponent representatives. On later streets,
   // divide the original pair budget across the larger acting range.
@@ -692,20 +691,6 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
     for (let m = 0; m < M; m++) ww[m] = wwList[m]! / wTotal
   }
 
-  let runoutDeck: number[] = []
-  if (street === 'preflop') {
-    const remaining = Array.from({ length: 52 }, (_, i) => i)
-    const rng = makeRng(deterministicHash(`runouts|${variant}|${req.board}`))
-    const deckSize = holeCount === 2 ? 7 : Math.max(2 * holeCount + 5, 10)
-    for (let i = 0; i < deckSize; i++) {
-      const selected = i + Math.floor(rng() * (remaining.length - i))
-      const card = remaining[i]!
-      remaining[i] = remaining[selected]!
-      remaining[selected] = card
-    }
-    runoutDeck = remaining.slice(0, deckSize)
-  }
-
   const iterationBudget = parseWasmIterationBudget(req.iterationBudget)
   const nashConvTarget = parseNashConvTarget(req.nashConvTarget)
   // Allow a checkpoint before the default flop cap when a target is enabled.
@@ -757,7 +742,6 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
     heroInputCount: heroRange.length,
     heroInputByClass,
     villainInputCount: oppRange.length,
-    runoutDeck,
     iterations,
     nashConvTarget,
     K,
@@ -895,7 +879,7 @@ function buildCompactModelFromContext(ctx: PreparedWasmContext): {
     'straddle -1 0',
     rake ? `rake 1 ${rake.fraction} ${Math.round(rake.capBb * S)} ${rake.noFlopNoDrop ? 1 : 0}` : 'rake 0',
     `board ${ctx.boardCards.length}${boardTokens ? ` ${boardTokens}` : ''}`,
-    `deck ${ctx.runoutDeck.length} ${ctx.runoutDeck.map(cardText).join(' ')}`,
+    'deck 0',
     'seats 2',
   ]
 
@@ -910,10 +894,10 @@ function buildCompactModelFromContext(ctx: PreparedWasmContext): {
   lines.push(...streetLines)
   lines.push(`locks ${lockLines.length}`)
   lines.push(...lockLines)
-  if (!ctx.useCompactExact && (ctx.street === 'flop' || ctx.street === 'turn')) {
+  if (!ctx.useCompactExact && ctx.street !== 'river') {
     // Sample independently for each compatible private deal. 52 includes
     // every legal river after the public cards and both hands are removed.
-    lines.push(`checkdown_samples ${ctx.street === 'turn' ? 52 : 64}`)
+    lines.push(`checkdown_samples ${ctx.street === 'preflop' ? 128 : ctx.street === 'turn' ? 52 : 64}`)
   }
   if (ctx.nashConvTarget !== undefined) lines.push(`target_nash_conv ${ctx.nashConvTarget}`)
 

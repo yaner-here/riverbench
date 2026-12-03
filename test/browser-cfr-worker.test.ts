@@ -55,6 +55,30 @@ describe('CFR Worker assets and transport', () => {
     }
   })
 
+  test('a worker-reported solve error is returned without retrying the model', async () => {
+    const { runBrowserCfrSolve } = await import('../app/data/public/solver-client.ts')
+    const environment = globalThis as Record<string, unknown>
+    const previous = environment.Worker
+    let release = () => {}
+    class RejectingWorker {
+      onmessage?: (event: { data: unknown }) => void
+      onerror?: () => void
+      constructor() { release = () => this.onerror?.() }
+      postMessage({ id }: { id: string }) {
+        this.onmessage?.({ data: { id, type: 'done', ok: false, error: 'native model rejected' } })
+      }
+    }
+    environment.Worker = RejectingWorker
+    try {
+      await expect(runBrowserCfrSolve({
+        board: 'AsKd7c4h2s', pot: 6, stack: 20, oopRange: 'AA', ipRange: 'KK',
+      })).rejects.toThrow('native model rejected')
+    } finally {
+      release()
+      environment.Worker = previous
+    }
+  })
+
   test('a synchronous Worker send failure cleans up before falling back', async () => {
     const { runBrowserCfrSolve, runRangeBuilderGrade } = await import('../app/data/public/solver-client.ts')
     const environment = globalThis as Record<string, unknown>

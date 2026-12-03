@@ -507,6 +507,8 @@ __attribute__((import_module("env"), import_name("gto_full_tree_progress")))
 #endif
 void gto_full_tree_progress(unsigned percent);
 
+#include "packed_tree_abi.inc"
+
 int gto_engine_abi() { return 0x43505017; }
 void* gto_alloc(std::uint32_t bytes) { return std::malloc(bytes); }
 void gto_free(void* data) { std::free(data); }

@@ -252,7 +252,8 @@ export function computePreflopFallbackSpot(
     displayStackBb: actorRemainingBeforeBb || depthVal,
     customActions: rawActions,
     sizeUnit: 'bb',
-    iterations: 240,
+    preserveHeroClasses: true,
+    iterationBudget: 240,
   }
 
   const toSpot = (cfrRes: BrowserSolveResult): SpotSolutionModel => ({

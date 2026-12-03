@@ -55,6 +55,19 @@ function expectRootParity(
 }
 
 describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
+  test('preflop uses blocker-aware full-deck samples for payoffs and reported equity', async () => {
+    let model = ''
+    const result = await solveCustomSpotAsync({
+      board: '', pot: 6, stack: 20, oopRange: 'AsAh', ipRange: 'KsKh',
+      iterations: 4, betSizes: [50], actor: 'OOP',
+    }, undefined, undefined, trace => { model = trace.input.model })
+    expect(model.split('\n')).toContain('deck 0')
+    expect(model.split('\n')).toContain('checkdown_samples 128')
+    // Suits are shared: AA has about 82.6% equity over legal five-card boards.
+    expect(result.matrix.AA!.eq).toBeGreaterThan(0.72)
+    expect(result.matrix.AA!.eq).toBeLessThan(0.93)
+  })
+
   test('the sampled NL25 opener returns exact class masses and no bounded-model NashConv', () => {
     const plan = prepareFullTreePlan({
       gametype: 'Cash6mGeneral_6mNL25R25', depth: '30', preflopActions: '', historySpot: 0,
@@ -491,12 +504,12 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
       'street_tree 0 max_raises 0 bets 0 oop_bets 0 ip_bets 0 raises 0 oop_raises 0 ip_raises 0',
       'street_tree 1 max_raises 0 bets 0 oop_bets 0 ip_bets 0 raises 0 oop_raises 0 ip_raises 0',
       'street_tree 2 max_raises 0 bets 0 oop_bets 0 ip_bets 0 raises 0 oop_raises 0 ip_raises 0',
-      `street_tree 3 max_raises 1 bets 1 2 to ${10 * S} to ${20 * S} oop_bets 0 ip_bets 0 raises 1 1 to ${35 * S} oop_raises 0 ip_raises 0`,
+      `street_tree 3 max_raises 2 bets 1 2 to ${10 * S} to ${20 * S} oop_bets 0 ip_bets 0 raises 1 1 to ${35 * S} oop_raises 0 ip_raises 0`,
       'locks 0',
     ].join('\n')
 
     expect(() => createCompactWasmSession(model.replace('algorithm cfr_plus', 'algorithm vanilla'), 0))
-      .toThrow('compact solver supports only CFR+ and DCFR')
+      .toThrow(/CFR\+ (and|or) DCFR/)
     const session = createCompactWasmSession(model, 0)
     let progressed = 0
     const slices: number[] = []
@@ -554,7 +567,7 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
       'street_tree 0 max_raises 0 bets 0 oop_bets 0 ip_bets 0 raises 0 oop_raises 0 ip_raises 0',
       'street_tree 1 max_raises 0 bets 0 oop_bets 0 ip_bets 0 raises 0 oop_raises 0 ip_raises 0',
       'street_tree 2 max_raises 0 bets 0 oop_bets 0 ip_bets 0 raises 0 oop_raises 0 ip_raises 0',
-      `street_tree 3 max_raises 0 bets 1 2 to ${5 * S} to ${10 * S} oop_bets 0 ip_bets 0 raises 1 0 oop_raises 0 ip_raises 0`,
+      `street_tree 3 max_raises 1 bets 1 2 to ${5 * S} to ${10 * S} oop_bets 0 ip_bets 0 raises 1 0 oop_raises 0 ip_raises 0`,
       'locks 0',
     ].join('\n')
 
@@ -605,8 +618,8 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
       'hand 1 Qh Jh',
       'street_tree 0 max_raises 0 bets 0 oop_bets 0 ip_bets 0 raises 0 oop_raises 0 ip_raises 0',
       'street_tree 1 max_raises 0 bets 0 oop_bets 0 ip_bets 0 raises 0 oop_raises 0 ip_raises 0',
-      `street_tree 2 max_raises 0 bets 1 1 to ${6 * ST} oop_bets 0 ip_bets 0 raises 1 0 oop_raises 0 ip_raises 0`,
-      `street_tree 3 max_raises 0 bets 1 1 to ${8 * ST} oop_bets 0 ip_bets 0 raises 1 0 oop_raises 0 ip_raises 0`,
+      `street_tree 2 max_raises 1 bets 1 1 to ${6 * ST} oop_bets 0 ip_bets 0 raises 1 0 oop_raises 0 ip_raises 0`,
+      `street_tree 3 max_raises 1 bets 1 1 to ${8 * ST} oop_bets 0 ip_bets 0 raises 1 0 oop_raises 0 ip_raises 0`,
       'locks 0',
     ].join('\n')
 
