@@ -15,7 +15,7 @@ import { CANONICAL_85_FLOPS } from '../baseline-gto-generator.ts'
 import {
   PROFILE_SPECS_LIST,
   createInitialForcedSeats,
-  emitProfileGtoModel,
+  emitCatalogGtoModel,
   emitProfileReplayTrace,
   type ProfileSpec,
   type ReplayTraceStepSpec,
@@ -244,7 +244,7 @@ async function solveSingleScenario(
   const flopTrunk = buildFlopTrunkOverrides(spec)
 
   // Start model for multi-street public replay verification (full profile postflop trees)
-  const replayStartModelText = emitProfileGtoModel({
+  const replayStartModelText = emitCatalogGtoModel({
     profileId: spec.id,
     depthBb,
     chipsPerBb,
@@ -259,7 +259,7 @@ async function solveSingleScenario(
   const preBuckets = spec.potLimit ? 64 : 48
   const preIterations = spec.seats.length <= 3 ? 25000 : 30000
   const preEvalIterations = 6000
-  const preflopModelText = emitProfileGtoModel({
+  const preflopModelText = emitCatalogGtoModel({
     profileId: spec.id,
     depthBb,
     chipsPerBb,
@@ -618,7 +618,7 @@ async function solveSingleScenario(
       hands: idx === btnIdx ? btnRangeFlop : idx === bbIdx ? bbRangeFlop : [],
     }))
 
-    const flopModelText = emitProfileGtoModel({
+    const flopModelText = emitCatalogGtoModel({
       profileId: spec.id,
       depthBb,
       chipsPerBb,
@@ -859,7 +859,7 @@ async function solveSingleScenario(
     }))
 
     // Solve FULL Turn+River betting tree (zero trunk simplification!)
-    const turnModelText = emitProfileGtoModel({
+    const turnModelText = emitCatalogGtoModel({
       profileId: spec.id,
       depthBb,
       chipsPerBb,
@@ -1069,7 +1069,7 @@ async function solveSingleScenario(
       hands: idx === btnIdx ? btnRangeRiver : idx === bbIdx ? bbRangeRiver : [],
     }))
 
-    const riverModelText = emitProfileGtoModel({
+    const riverModelText = emitCatalogGtoModel({
       profileId: spec.id,
       depthBb,
       chipsPerBb,

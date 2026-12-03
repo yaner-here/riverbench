@@ -3,7 +3,7 @@ import type { LivePreflopAlgorithm, LivePreflopPlan, LiveRangeSource } from '../
 import type { GtoSpotPayload, GtoSpotQuery } from '../../data/public/gto-library-types.ts'
 import { analyzePreflopActions, derivePreflopRangeForSeat, type PreflopActionAnalysis } from '../../data/public/hand-progression.ts'
 import { computePreflopFallbackSpot, matchesSampledPreflopSpot } from '../../data/public/preflop-spot.ts'
-import { createInitialForcedSeats, emitProfileGtoModel, PROFILE_SPECS, type SizeSpec } from '../../data/gto/profile-specs.ts'
+import { createInitialForcedSeats, emitCatalogGtoModel, PROFILE_SPECS, type SizeSpec } from '../../data/gto/profile-specs.ts'
 import type { PreflopSizeOverride } from '../../data/gto/preflop-sizes.ts'
 
 const CHECKDOWN = { maxRaises: 0, bets: [], raises: [] }
@@ -122,7 +122,7 @@ export function prepareLivePreflop(
     sizes.push({ publicHistory: history, sizes: rootSizes })
   }
 
-  const model = emitProfileGtoModel({
+  const model = emitCatalogGtoModel({
     profileId: gametype, depthBb, chipsPerBb, threads: 1, algorithm: algorithm === 'sample' ? 'cfr_plus' : 'vanilla',
     seats, preflopSizes: sizes,
     // Keep actual preflop sizing/legality, then limit the continuation tree.

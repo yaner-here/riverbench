@@ -11,7 +11,7 @@ import {
   PROFILE_SPECS_LIST,
   buildPublicBettingTree,
   createInitialForcedSeats,
-  emitProfileGtoModel,
+  emitCatalogGtoModel,
   type ProfileSpec,
   type PublicSeatState,
   type SizeSpec,
@@ -600,7 +600,7 @@ async function solveGroup(
       streetOverrides: { 0: preTree },
     })
 
-    const modelText = emitProfileGtoModel({
+    const modelText = emitCatalogGtoModel({
       profileId: spec.id,
       depthBb,
       chipsPerBb,
@@ -684,7 +684,7 @@ async function solveGroup(
         const { metrics: fMetrics } = evaluateSpotInTree(spec, depthBb, fFoldSeats, focusedTree, sp)
         const fMappings = buildMappingsFromMetrics(spec, fMetrics, chipsPerBb)
 
-        const focusedModelText = emitProfileGtoModel({
+        const focusedModelText = emitCatalogGtoModel({
           profileId: spec.id,
           depthBb,
           chipsPerBb,

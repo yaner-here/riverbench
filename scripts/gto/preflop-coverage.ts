@@ -2,7 +2,7 @@ import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'nod
 import { join } from 'node:path'
 import basePaths from './preflop-base-paths.json' with { type: 'json' }
 import { sha256 } from './batch-validation.ts'
-import { emitProfileGtoModel, emitProfileReplayTrace, getProfileSpec, type EmitModelOptions, type ProfileSpec, type SizeSpec } from '../../app/data/gto/profile-specs.ts'
+import { emitCatalogGtoModel, emitProfileReplayTrace, getProfileSpec, type EmitModelOptions, type ProfileSpec, type SizeSpec } from '../../app/data/gto/profile-specs.ts'
 
 const representativeSizes = [2, 2.1, 2.25, 2.5, 3, 3.5, 4, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10, 10.5, 11, 13, 14, 19, 21, 22, 24, 36]
 export const coverageFeatures = ['multiway_call', 'squeeze', 'four_bet', 'all_in_response'] as const
@@ -138,7 +138,7 @@ export function prepareCoverageGroup(bin: string, dir: string, spec: ProfileSpec
   raises.push({ kind: 'allin' })
   const auditModel = join(dir, 'replay.gto')
   const tracePath = join(dir, 'replay.trace')
-  writeFileSync(auditModel, emitProfileGtoModel({
+  writeFileSync(auditModel, emitCatalogGtoModel({
     profileId: spec.id, depthBb: depth, iterations: 1, threads: 1,
     streetOverrides: { 0: { maxRaises: spec.streets[0].maxRaises, raises, oopRaises: null, ipRaises: null } },
   }))
@@ -233,7 +233,7 @@ export function prepareCoverageGroup(bin: string, dir: string, spec: ProfileSpec
     publicHistory, sizes: [...amounts].sort((a, b) => a - b).map(chips => ({ kind: 'to' as const, chips })),
   }))
   const iterations = spec.seats.length <= 3 ? 6500 : spec.seats.length <= 6 ? 7500 : 8500
-  const model = emitProfileGtoModel({ ...coverageModelOptions(spec, depth, iterations, threads), preflopSizes })
+  const model = emitCatalogGtoModel({ ...coverageModelOptions(spec, depth, iterations, threads), preflopSizes })
   const modelPath = join(dir, 'solver.gto')
   writeFileSync(modelPath, model)
   const spots = [...included].map(([line, node]) => {

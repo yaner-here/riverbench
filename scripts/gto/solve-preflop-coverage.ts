@@ -10,7 +10,7 @@ import {
   coverageFeatures, coverageModelOptions, prepareCoverageGroup, replayDecision,
   type CoverageGroup, type CoverageSpot, type PublicReplay,
 } from './preflop-coverage.ts'
-import { emitProfileGtoModel, PROFILE_SPECS_LIST } from '../../app/data/gto/profile-specs.ts'
+import { emitCatalogGtoModel, PROFILE_SPECS_LIST } from '../../app/data/gto/profile-specs.ts'
 
 const seed = 20261128
 const continuation = 'Flop IP bet or check, then checkdown through river'
@@ -123,7 +123,7 @@ async function solveSnapshot(bin: string, solverSha: string, group: CoverageGrou
       sizes: spot.actions.filter(action => action.startsWith('raise:'))
         .map(action => ({ kind: 'to' as const, chips: Number(action.slice(6)) })),
     }))
-  const model = emitProfileGtoModel({
+  const model = emitCatalogGtoModel({
     ...coverageModelOptions(group.spec, group.depth, group.iterations, 1), preflopSizes,
     firstToAct: state.actor_seat, currentBet: state.current_bet, lastFullRaise: state.last_full_raise,
     initialStreetRaises: state.initial_street_raises, externalDeadPot: state.external_dead_pot,

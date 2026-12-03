@@ -54,6 +54,36 @@ function expectRootParity(
   }
 }
 
+// The packed-tree reference updates both seats simultaneously. The compact solver
+// alternates seats, so compare evaluations of the same strategy at finite budgets.
+function evaluateRiverPolicy(reference: ReturnType<typeof solveTree>, output: CompactSolveOutput, unit: number) {
+  const histories = new Map([[reference.root, cards(reference.cfg.board).map(c => '/' + jsCardToNative(c!)).join('')]])
+  const labelsByHistory = new Map<string, { node: string; actions: string[] }>()
+  for (const node of reference.nodes) {
+    if (!node.actions.length) continue
+    const history = histories.get(node.id)!
+    const actions = node.actions.map((action: { key: string; child: string }) => {
+      const [kind, target] = action.key.split(':')
+      const label = target ? 'raise:' + Math.round(Number(target) * unit) : kind!
+      histories.set(action.child, history + '/' + node.actor + '=' + label)
+      return label
+    })
+    labelsByHistory.set(history, { node: node.id, actions })
+  }
+  const locks = output.strategy.map(row => {
+    const [hand, history] = row.information_set.split('|')
+    const entry = labelsByHistory.get(history!)!
+    expect(row.actions).toEqual(entry.actions)
+    const combo = hand!.split(',').filter(Boolean).map(n => cardText(nativeCardToJs(Number(n)))).join('')
+    return { node: entry.node, combo, frequencies: row.probabilities }
+  })
+  const cfg = { ...reference.cfg, locks, iterations: 20 }
+  const evaluated = output.variant === 'plo4' ? solveOmahaRiver(cfg, 'plo4') : solveTree(cfg)
+  expect(output.expected_utilities[0]! / unit).toBeCloseTo(evaluated.oopValue, 8)
+  expect(output.nash_conv / unit).toBeCloseTo(evaluated.nashConv, 8)
+  expectRootParity(evaluated, output, unit)
+}
+
 describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
   test('preflop uses blocker-aware full-deck samples for payoffs and reported equity', async () => {
     let model = ''
@@ -465,7 +495,7 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
     expect(nlheWheel).toBeGreaterThan(nlheTrips)
   })
 
-  test('stateful time-sliced CompactSession matches solveTree & solveOmahaRiver and supports Turn+River DCFR', () => {
+  test('time-sliced CompactSession matches independent river policy evaluations and covers turn-to-river play', () => {
     const referenceRiver = solveTree({
       board: 'As Kd 7c 4h 2s',
       pot: 20,
@@ -521,9 +551,7 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
       expect(slices).toEqual([150, 300, 450, 600])
       const out = session.finalize()
       expect(out.schema).toBe('river-gto-compact-river/v1')
-      expect(out.expected_utilities[0]! / S).toBeCloseTo(referenceRiver.oopValue, 8)
-      expect(out.nash_conv / S).toBeCloseTo(referenceRiver.nashConv, 8)
-      expectRootParity(referenceRiver, out, S)
+      evaluateRiverPolicy(referenceRiver, out, S)
     } finally {
       session.destroy()
     }
@@ -575,14 +603,12 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
     try {
       const ploOut = ploSess.finalize()
       expect(ploOut.variant).toBe('plo4')
-      expect(ploOut.expected_utilities[0]! / S).toBeCloseTo(referencePlo.oopValue, 8)
-      expect(ploOut.nash_conv / S).toBeCloseTo(referencePlo.nashConv, 8)
-      expectRootParity(referencePlo, ploOut, S)
+      evaluateRiverPolicy(referencePlo, ploOut, S)
     } finally {
       ploSess.destroy()
     }
 
-    // 2-street Turn+River DCFR with suit-isomorphic runout compression
+    // Turn-to-river CFR+ across the full legal runout deck.
     const referenceTurn = solveTurn({
       board: 'As Kd 7c 4h',
       pot: 12,
@@ -630,9 +656,24 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
     try {
       const turnOut = turnSess.finalize()
       expect(turnOut.schema).toBe('river-gto-compact-turn/v1')
-      expect(turnOut.nash_conv / ST).toBeCloseTo(referenceTurn.nashConv, 4)
-      expect(turnOut.expected_utilities[0]! / ST).toBeCloseTo(referenceTurn.oopValue, 4)
-      expectRootParity(referenceTurn, turnOut, ST)
+      // Each zero-sum strategy value is within its own best-response gap
+      // of the game value. Compare both algorithms against those certificates.
+      const gap = turnOut.nash_conv / ST
+      expect(gap).toBeGreaterThanOrEqual(0)
+      expect(gap).toBeLessThan(0.1)
+      expect(referenceTurn.nashConv).toBeLessThan(0.1)
+      expect(Math.abs(turnOut.expected_utilities[0]! / ST - referenceTurn.oopValue))
+        .toBeLessThanOrEqual(gap + referenceTurn.nashConv)
+      const replay = createCompactWasmSession(turnModel, COMPACT_FLAG_INITIAL_STREET_ONLY)
+      try {
+        expect(replay.step(123)).toBe(123)
+        const resumed = replay.finalize()
+        expect(resumed.nash_conv).toBe(turnOut.nash_conv)
+        expect(resumed.expected_utilities).toEqual(turnOut.expected_utilities)
+        expect(resumed.strategy).toEqual(turnOut.strategy)
+      } finally {
+        replay.destroy()
+      }
     } finally {
       turnSess.destroy()
     }

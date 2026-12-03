@@ -14,7 +14,7 @@ import {
   PROFILE_SPECS_LIST,
   buildPublicBettingTree,
   createInitialForcedSeats,
-  emitProfileGtoModel,
+  emitCatalogGtoModel,
   emitProfileReplayTrace,
   getProfileSpec,
 } from '../../../app/data/gto/profile-specs.ts'
@@ -33,12 +33,12 @@ function ensureNativeSolver(): string {
     return process.env.RIVER_GTO_BIN
   }
   const buildDir = join(projectRoot, 'tmp', 'build-gto')
-  const exe = join(buildDir, process.platform === 'win32' ? 'river-gto.exe' : 'river-gto')
+  const exe = join(buildDir, 'catalog', process.platform === 'win32' ? 'river-gto-catalog.exe' : 'river-gto-catalog')
   if (!existsSync(join(buildDir, 'CMakeCache.txt'))) {
     const cfg = Bun.spawnSync(['cmake', '-S', nativeDir, '-B', buildDir, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release'])
     if (cfg.exitCode !== 0) throw new Error(cfg.stderr.toString())
   }
-  const bld = Bun.spawnSync(['cmake', '--build', buildDir])
+  const bld = Bun.spawnSync(['cmake', '--build', buildDir, '--target', 'river-gto-catalog'])
   if (bld.exitCode !== 0) throw new Error(bld.stderr.toString())
   return exe
 }
@@ -180,7 +180,7 @@ describe('19-profile specs, structured tree generator, and compact batch certifi
       2: { bets: [{ kind: 'allin' as const }], raises: [], maxRaises: 0 },
       3: { bets: [{ kind: 'allin' as const }], raises: [], maxRaises: 0 },
     }
-    const startModelStr = emitProfileGtoModel({
+    const startModelStr = emitCatalogGtoModel({
       profileId: straddleSpec.id,
       depthBb: 100,
       chipsPerBb,
@@ -238,7 +238,7 @@ describe('19-profile specs, structured tree generator, and compact batch certifi
       }
     })
 
-    const finalFlopStr = emitProfileGtoModel({
+    const finalFlopStr = emitCatalogGtoModel({
       profileId: straddleSpec.id,
       depthBb: 100,
       chipsPerBb,
@@ -289,7 +289,7 @@ describe('19-profile specs, structured tree generator, and compact batch certifi
         hands: [],
       }
     })
-    const pkoRiverStr = emitProfileGtoModel({
+    const pkoRiverStr = emitCatalogGtoModel({
       profileId: pkoSpec.id,
       depthBb: 40,
       chipsPerBb,
@@ -495,7 +495,7 @@ describe('19-profile specs, structured tree generator, and compact batch certifi
       { cards: ['Kd', 'Qd'], weight: 1 },
       { cards: ['Kc', 'Qc'], weight: 1 },
     ]
-    const huPreflopModel = emitProfileGtoModel({
+    const huPreflopModel = emitCatalogGtoModel({
       profileId: huSpec.id,
       depthBb: 100,
       chipsPerBb: 100,
@@ -547,7 +547,7 @@ describe('19-profile specs, structured tree generator, and compact batch certifi
         hands: [],
       }
     })
-    const plo4RiverModel = emitProfileGtoModel({
+    const plo4RiverModel = emitCatalogGtoModel({
       profileId: plo4Spec.id,
       depthBb: 100,
       chipsPerBb: 100,
@@ -568,7 +568,7 @@ describe('19-profile specs, structured tree generator, and compact batch certifi
       2: { maxRaises: 1, bets: [{ kind: 'pot' as const, fraction: 0.75 }], raises: [{ kind: 'allin' as const }] },
       3: { maxRaises: 0, bets: [{ kind: 'allin' as const }], raises: [] },
     }
-    const huStartModel = emitProfileGtoModel({
+    const huStartModel = emitCatalogGtoModel({
       profileId: huSpec.id,
       depthBb: 100,
       chipsPerBb: 100,
@@ -591,7 +591,7 @@ describe('19-profile specs, structured tree generator, and compact batch certifi
       ],
       stop: { street: 'turn', expectedActorPos: 'BB' },
     })
-    const huTurnFinalModel = emitProfileGtoModel({
+    const huTurnFinalModel = emitCatalogGtoModel({
       profileId: huSpec.id,
       depthBb: 100,
       chipsPerBb: 100,

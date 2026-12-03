@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { inspectModel, type Job, type Profile, type Spot } from '../../../scripts/gto/batch-validation.ts'
-import { emitProfileGtoModel, emitProfileReplayTrace, type EmitModelOptions } from '../../../app/data/gto/profile-specs.ts'
+import { emitCatalogGtoModel, emitProfileReplayTrace, type EmitModelOptions } from '../../../app/data/gto/profile-specs.ts'
 import { checkReplay } from '../../../scripts/gto/replay-validation.ts'
 
 const profile = 'CashHuGeneral_HuNL100R100'
@@ -87,7 +87,7 @@ const sizingSpot: Spot = { ...spot, spotKey: `${profile}|100|R2.5|1|`, publicPot
 const sizingJob: Job = { ...job, ...sizingSpot }
 const options = { profileId: profile, depthBb: 100, chipsPerBb: 2,
   streetOverrides: { 0: { maxRaises: 3, raises: [{ kind: 'to', chips: 5 }] } } } satisfies EmitModelOptions
-const sizingStart = emitProfileGtoModel({ ...options, preflopSizes: [
+const sizingStart = emitCatalogGtoModel({ ...options, preflopSizes: [
   { publicHistory: '/0=raise:5/1=raise:12', sizes: [] },
   { publicHistory: '/0=raise:50/1=call', sizes: [{ kind: 'allin' }] },
   { publicHistory: '', sizes: [{ kind: 'to', chips: 5 }] },
@@ -118,8 +118,8 @@ const sizingReport = { ...report(), current_bet: 5, last_full_raise: 3, pot: 7, 
 }
 
 test('both replay proofs require the exact preflop sizing continuation at the snapshot', () => {
-  const snapshot = emitProfileGtoModel(sizingSnapshot)
-  const missing = emitProfileGtoModel({ ...sizingSnapshot, preflopSizes: [] })
+  const snapshot = emitCatalogGtoModel(sizingSnapshot)
+  const missing = emitCatalogGtoModel({ ...sizingSnapshot, preflopSizes: [] })
   const changed = snapshot.replace('to 12 allin', 'to 13 allin')
   const wrongPrefix = snapshot.replace('preflop_size /1=raise:12 0', 'preflop_size /0=raise:50/1=call 0')
   for (const [index, sizingTrace] of sizingTraces.entries()) {
@@ -134,7 +134,7 @@ test('both replay proofs require the exact preflop sizing continuation at the sn
 })
 
 test('batch inspection and the model emitter validate preflop-only sizing rules', () => {
-  const snapshot = emitProfileGtoModel(sizingSnapshot)
+  const snapshot = emitCatalogGtoModel(sizingSnapshot)
   expect(inspectModel(snapshot, sizingJob, nativeProfile).preflopSizes).toEqual([
     { publicHistory: '', sizes: ['allin', 'to:12'] },
     { publicHistory: '/1=raise:12', sizes: [] },
@@ -142,16 +142,16 @@ test('batch inspection and the model emitter validate preflop-only sizing rules'
   expect(() => inspectModel(snapshot.replace('/1=raise:12', '-'), sizingJob, nativeProfile)).toThrow('Duplicate')
   expect(() => inspectModel(snapshot.replace('/1=raise:12', '/2=raise:12'), sizingJob, nativeProfile)).toThrow('public history')
   expect(() => inspectModel(snapshot.replace('to 12 allin', 'pot 0 allin'), sizingJob, nativeProfile)).toThrow('size amount')
-  expect(() => emitProfileGtoModel({ ...sizingSnapshot, formatVersion: 1 })).toThrow('require a v2 preflop model')
-  expect(() => emitProfileGtoModel({ ...sizingSnapshot, board: ['As', 'Kd', '7c'] })).toThrow('require a v2 preflop model')
+  expect(() => emitCatalogGtoModel({ ...sizingSnapshot, formatVersion: 1 })).toThrow('require a v2 preflop model')
+  expect(() => emitCatalogGtoModel({ ...sizingSnapshot, board: ['As', 'Kd', '7c'] })).toThrow('require a v2 preflop model')
 
-  const postflop = emitProfileGtoModel({ ...options, board: ['As', 'Kd', '7c'] })
+  const postflop = emitCatalogGtoModel({ ...options, board: ['As', 'Kd', '7c'] })
   const corrupted = `${postflop}preflop_sizes 1\npreflop_size - 0\n`
   expect(() => inspectModel(corrupted, job, nativeProfile)).toThrow('overrides require a preflop model')
 })
 
 test('preflop sizing overrides expire when replay crosses into the flop', () => {
-  const flop = emitProfileGtoModel({
+  const flop = emitCatalogGtoModel({
     ...options, board: ['As', 'Kd', '7c'],
     seats: report().seats.map(() => ({ stack: 195, committed: 5, streetCommitted: 0, deadCommitted: 0,
       folded: false, lastActedBet: null, hands: [] })),

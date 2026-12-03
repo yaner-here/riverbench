@@ -8,7 +8,7 @@ import { gtoNodes } from '../../app/data/storage/drizzle/gto-schema.ts'
 import { atomicJSON, hashFile } from './batch.ts'
 import { assessPilotRuns, createPilotPayload, pilot, pilotActions, pilotSpotKey, readPilotRun } from './multiway-preflop-strategy.ts'
 import { rebasePreflopSizes } from '../../app/data/gto/preflop-sizes.ts'
-import { emitProfileGtoModel, emitProfileReplayTrace, getProfileSpec, type EmitModelOptions, type StreetTreeSpec } from '../../app/data/gto/profile-specs.ts'
+import { emitCatalogGtoModel, emitProfileReplayTrace, getProfileSpec, type EmitModelOptions, type StreetTreeSpec } from '../../app/data/gto/profile-specs.ts'
 
 const spot = { spotKey: pilotSpotKey, profile: pilot.gametype, depth: Number(pilot.depth), actorPos: pilot.actorPos }
 const checkStreet: StreetTreeSpec = { maxRaises: 0, bets: [], raises: [] }
@@ -145,7 +145,7 @@ async function main() {
     emitProfileReplayTrace({ profileId: spot.profile, chipsPerBb: pilot.chipsPerBb, actions,
       target: { kind: 'preflop', expectedActorPos } })
   await Promise.all([
-    Bun.write(startPath, emitProfileGtoModel(options)),
+    Bun.write(startPath, emitCatalogGtoModel(options)),
     Bun.write(tracePath, traceFor(bbReplayActions, pilot.actorPos)),
     Bun.write(utgTracePath, traceFor(utgReplayActions, 'UTG')),
     atomicJSON(catalogPath, { schema: 'river-gto-catalog/v1', spots: [{ ...spot, livePositions: pilot.livePositions,
@@ -187,7 +187,7 @@ async function main() {
     const directory = join(output, `seed-${seed}`)
     await mkdir(directory)
     const modelPath = join(directory, 'bb.gto')
-    await Bun.write(modelPath, emitProfileGtoModel({ ...options, iterations: trainingIterations, preflopSizes: bbPreflopSizes,
+    await Bun.write(modelPath, emitCatalogGtoModel({ ...options, iterations: trainingIterations, preflopSizes: bbPreflopSizes,
       firstToAct: replay.actor_seat, currentBet: replay.current_bet, lastFullRaise: replay.last_full_raise,
       initialStreetRaises: replay.initial_street_raises, seats: replay.seats.map((seat) => ({
         stack: seat.stack, committed: seat.committed - seat.dead_committed, streetCommitted: seat.street_committed, deadCommitted: seat.dead_committed,

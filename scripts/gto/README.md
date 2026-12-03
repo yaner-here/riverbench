@@ -1,25 +1,27 @@
 # Offline strategy batches
 
-Run the versioned batch runner with Bun and a built `river-gto` executable.
+Build the catalog and replay CLI with `cmake -S native/gto -B tmp/build-gto` and `cmake --build tmp/build-gto --target river-gto-catalog`. The executable is written to `tmp/build-gto/catalog/`. This target preserves the versioned publication formats and sampled preflop protocol. The interactive full-tree solver uses the separate `river-gto` engine.
+
+Run the versioned batch runner with Bun and a built `river-gto-catalog` executable.
 
 ```sh
-bun scripts/gto/batch.ts --manifest /work/batch.json --solver /work/bin/river-gto --output /work/results --jobs 2
+bun scripts/gto/batch.ts --manifest /work/batch.json --solver /work/bin/river-gto-catalog --output /work/results --jobs 2
 ```
 
-Each job invokes the native solver with its explicit `.gto` model (`river-gto-v1` or `river-gto-v2`). Set `"backend": "compact"` on a job (or pass `--backend compact` on the CLI) to execute `river-gto compact` for exact postflop 2-active-seat NLHE/PLO4/PLO5 Flop/Turn/River spots; set `"backend": "sample"` with `"sample": {"seed": 1, "abstraction": "canonical", "evalIterations": 4000}` for sampled MCCFR preflop/multiway certification (`sampled_mccfr`); omitted or `"solve"` executes `river-gto solve`. See [profile-specs.ts](../../app/data/gto/profile-specs.ts) for explicit 19-profile specifications (NL25–NL500 & PLO4/PLO5 rake schedules, Big Blind Ante & UTG live straddle amounts, cEV/ICM/PKO/chip_ev_pko tournament models, `compact_trunk` continuation trees, and v1/v2 replay trace generation), `posterior.ts` (`river-gto-posterior/v1` and multi-street `v2`) for Bayesian range projection across Preflop, Flop, Turn, and River (including `--canonical` suit expansion), and `convert-native-output.ts` for translating native output into spot payloads. Choose `--jobs` for process-level concurrency and set native thread counts in each model. `--timeout-ms` optionally limits each native process, including the profile probe. An interrupted job without an accepted receipt can be rerun by repeating the command. `--require-complete` also fails the run when the supplied catalog has uncovered spots.
+Each job invokes the native solver with its explicit `.gto` model (`river-gto-v1` or `river-gto-v2`). Set `"backend": "compact"` on a job (or pass `--backend compact` on the CLI) to execute `river-gto-catalog compact` for exact postflop 2-active-seat NLHE/PLO4/PLO5 Flop/Turn/River spots; set `"backend": "sample"` with `"sample": {"seed": 1, "abstraction": "canonical", "evalIterations": 4000}` for sampled MCCFR preflop/multiway certification (`sampled_mccfr`); omitted or `"solve"` executes `river-gto solve`. See [profile-specs.ts](../../app/data/gto/profile-specs.ts) for explicit 19-profile specifications (NL25–NL500 & PLO4/PLO5 rake schedules, Big Blind Ante & UTG live straddle amounts, cEV/ICM/PKO/chip_ev_pko tournament models, `compact_trunk` continuation trees, and v1/v2 replay trace generation), `posterior.ts` (`river-gto-posterior/v1` and multi-street `v2`) for Bayesian range projection across Preflop, Flop, Turn, and River (including `--canonical` suit expansion), and `convert-native-output.ts` for translating native output into spot payloads. Choose `--jobs` for process-level concurrency and set native thread counts in each model. `--timeout-ms` optionally limits each native process, including the profile probe. An interrupted job without an accepted receipt can be rerun by repeating the command. `--require-complete` also fails the run when the supplied catalog has uncovered spots.
 
 ## Generate the GTO library
 
-Run from the repository root with a compiled `river-gto` executable that supports held-out best-response evaluation. By default the preflop catalog runner replays the versioned opening and response paths in `preflop-base-paths.json` under the current profile rules. It expands the same catalog with multiway calls, squeezes, 4-bet responses, all-in responses and the action prefixes used to reach them. The initial plan covers all 65 profile/depth groups and writes the current rules, catalog, per-group models and coverage CSV. Pass `--dry-run` to generate the plan alone, or `--profile` and `--depth` for a targeted run.
+Run from the repository root with a compiled `river-gto-catalog` executable that supports held-out best-response evaluation. By default the preflop catalog runner replays the versioned opening and response paths in `preflop-base-paths.json` under the current profile rules. It expands the same catalog with multiway calls, squeezes, 4-bet responses, all-in responses and the action prefixes used to reach them. The initial plan covers all 65 profile/depth groups and writes the current rules, catalog, per-group models and coverage CSV. Pass `--dry-run` to generate the plan alone, or `--profile` and `--depth` for a targeted run.
 
 ```sh
-bun scripts/gto/solve-preflop-catalog.ts --bin /work/bin/river-gto --out exports/gto-results-preflop-65depths
+bun scripts/gto/solve-preflop-catalog.ts --bin /work/bin/river-gto-catalog --out exports/gto-results-preflop-65depths
 bun run db:overlay-gto --dir exports/gto-results-preflop-65depths
 ```
 
 The runner publishes the manifest and evidence sidecar after every planned decision passes replay, strategy and held-out metric validation. Rerunning the same command can reuse verified raw solves in `.work`. Unvisited decisions are solved from their replayed public state with uniform private ranges. When a trained decision has no evaluation reach, its frequencies use prior weights and its evidence marks conditional EV and equity as unavailable. The SHA-256-checked overlay described in [GTO database](../../docs/GTO-DATABASE.md) imports the preflop result into an existing library.
 
-For a supplied historical inventory, pass `--catalog /work/corrected-preflop-catalog.json` to use the explicit-catalog workflow. For mixed-street generation, use `solve-19-scenarios.ts --solver /work/bin/river-gto --output exports/gto-results`. The `db:build-gto` command builds the baseline library and imports discovered native results.
+For a supplied historical inventory, pass `--catalog /work/corrected-preflop-catalog.json` to use the explicit-catalog workflow. For mixed-street generation, use `solve-19-scenarios.ts --solver /work/bin/river-gto-catalog --output exports/gto-results`. The `db:build-gto` command builds the baseline library and imports discovered native results.
 
 Strategy frequencies use on-policy reach when the solver reports it. Expansion distributes each canonical or bucket row's reach across its represented combos without changing the row's total. The payload records `reachSource` for reported or inferred reach and `effectiveRangeCombos` for the relative combo mass. The overlay preserves these fields and the fractional action combo counts.
 
@@ -100,7 +102,7 @@ Add `--require-replay` to batch and audit to require native replay evidence for 
 }
 ```
 
-The runner seals both files and runs the archived `river-gto replay`. It checks forced posts, named actors, legacy action tokens against the exact key, the exact board, all public seat balances and commitments, state and utility rules, and the legal actions in every solved root strategy row. The catalog may specify exact `livePositions`, clockwise `seatPositions`, and ordered `startingStacksBb` before forced posts. The gate checks each supplied field. The `.gto` depth field is a catalog key. Use `startingStacksBb` when a particular release requires exact stack sizes.
+The runner seals both files and runs the archived `river-gto-catalog replay`. It checks forced posts, named actors, legacy action tokens against the exact key, the exact board, all public seat balances and commitments, state and utility rules, and the legal actions in every solved root strategy row. The catalog may specify exact `livePositions`, clockwise `seatPositions`, and ordered `startingStacksBb` before forced posts. The gate checks each supplied field. The `.gto` depth field is a catalog key. Use `startingStacksBb` when a particular release requires exact stack sizes.
 
 A verified receipt stores the native report checksum in `replayOutputSha256` and marks its evidence as `native_public_replay` with scope `public_state`. The audit revalidates the sealed inputs and archived report without executing the binary. This evidence concerns public betting legality and the supplied public model. Private ranges require their own source and verification.
 
@@ -120,7 +122,7 @@ The emitter joins the audited corrected flop families to their original exact bo
 Run the native NL50 pilot for the 100 bb BB decision after UTG raises to 2.5 bb, HJ and CO fold, and BTN and SB call. Build the [native executable](../../native/gto/README.md) first. Each invocation writes to a new output directory.
 
 ```sh
-bun scripts/gto/multiway-preflop.ts --solver /work/river-gto --output /work/bb-pilot --iterations 12000 --evaluations 65000 --threads 4 --max-work 3000000000
+bun scripts/gto/multiway-preflop.ts --solver /work/river-gto-catalog --output /work/bb-pilot --iterations 12000 --evaluations 65000 --threads 4 --max-work 3000000000
 ```
 
 The launcher replays both the exact BB decision and the UTG response to a 14 bb squeeze. It uses the NL50 profile rake of 5% capped at 2.5 bb, with no flop no drop. The four live seats make separate decisions. Folded seats still receive private cards for removal effects. The BB can raise to 14 bb or shove. A public-history override gives UTG a 29.5 bb raise or shove after the squeeze. The continuation allows one half-pot flop bet and checks through the turn and river. It preserves all 169 NLHE starting hand classes and buckets later streets. The last seed uses twice the base training budget. `--checkdown` produces a control with every postflop street checked through.

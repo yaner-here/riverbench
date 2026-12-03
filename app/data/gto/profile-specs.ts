@@ -1102,6 +1102,15 @@ function serializePreflopSizes(rules: readonly PreflopSizeOverride<SizeSpec>[], 
 }
 
 export function emitProfileGtoModel(opts: EmitModelOptions): string {
+  return serializeProfileGtoModel(opts, 'includes-ante')
+}
+
+// The catalog/replay ABI stores live contributions and dead antes separately.
+export function emitCatalogGtoModel(opts: EmitModelOptions): string {
+  return serializeProfileGtoModel(opts, 'excludes-ante')
+}
+
+function serializeProfileGtoModel(opts: EmitModelOptions, commitment: 'includes-ante' | 'excludes-ante'): string {
   const spec = getProfileSpec(opts.profileId)
   const depthBb = opts.depthBb ?? spec.defaultDepthBb
   const chipsPerBb = opts.chipsPerBb ?? spec.defaultChipsPerBb
@@ -1172,8 +1181,9 @@ export function emitProfileGtoModel(opts: EmitModelOptions): string {
   lines.push(deck.length ? `deck ${deck.length} ${deck.join(' ')}` : 'deck 0')
   lines.push(`seats ${seats.length}`)
   for (const s of seats) {
+    const committed = commitment === 'includes-ante' ? s.committed + s.deadCommitted : s.committed
     lines.push(
-      `seat ${s.stack} ${s.committed + s.deadCommitted} ${s.streetCommitted} ${s.deadCommitted} ${s.folded ? 1 : 0} ${s.lastActedBet ?? -1} ${s.hands.length}`,
+      `seat ${s.stack} ${committed} ${s.streetCommitted} ${s.deadCommitted} ${s.folded ? 1 : 0} ${s.lastActedBet ?? -1} ${s.hands.length}`,
     )
     for (const h of s.hands) {
       lines.push(`hand ${h.weight} ${h.cards.join(' ')}`)

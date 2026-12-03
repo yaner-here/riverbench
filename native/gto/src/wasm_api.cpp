@@ -1,4 +1,5 @@
 #include "gto_input.hpp"
+#include "wasm_result.hpp"
 #include "internal.hpp"
 #include "solve_session.hpp"
 #include "sampled_preflop.hpp"
@@ -444,7 +445,8 @@ void write_row(std::ostream& out, const StrategyRow& row, const std::string& roo
     out << '}';
 }
 
-std::string last_error, output;
+using riverbench::wasm_result::last_error;
+using riverbench::wasm_result::output;
 std::map<std::uint32_t, std::unique_ptr<SolveSession>> sessions;
 std::uint32_t next_session = 1;
 
@@ -581,6 +583,8 @@ int gto_compact_finalize(std::uint32_t id) {
     return checked([&] {
         output.clear();
         auto& s = session(id);
+        // Compact finalization completes the budget even when step() was never called.
+        if (!s.done()) s.step(std::numeric_limits<std::size_t>::max());
         write_compact(s.problem(), s.finalize());
         return 0;
     });
