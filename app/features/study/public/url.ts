@@ -18,6 +18,7 @@ export interface StudyTabs {
 export type GameVariant = 'nlholdem' | 'plo4' | 'plo5'
 
 export interface StudyUrlParams extends StudyTabs {
+  trainerReview?: boolean
   solutionType: 'library' | 'custom'
   gametype: string
   depth: string
@@ -204,6 +205,7 @@ export function parseStudySearchParams(search: string, subpage?: string): StudyU
   const rangeStart = rawRangeStart && /^\d+$/.test(rawRangeStart) ? Number(rawRangeStart) : undefined
   return {
     ...tabs,
+    ...(q.get('trainer_review') === '1' && { trainerReview: true }),
     ...(rangeStart !== undefined && rangeStart < pfAnalysis.tokens.length ? { rangeStart } : {}),
     solutionType: tab === 'custom' || q.get('solution_type') === 'custom' ? 'custom' : 'library',
     gametype,

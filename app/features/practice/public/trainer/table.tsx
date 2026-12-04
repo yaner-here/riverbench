@@ -1,3 +1,4 @@
+import { isCompleteFrequencyMix } from '../../../../data/public/practice-records.ts'
 import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
 import { GradeBadgeIcon, parseCardCode } from '../../../../ui/public/icons.tsx'
@@ -15,13 +16,12 @@ type TrainerStageHeaderProps = {
   activeTbl: TrainerTableState
   settings: TrainerSettings
   sessionTotal: number
-  timeRemainingSec: number | null
   onOpenSettings: () => void
   trainerLive: boolean
   simulationStyle: OpponentStyle | null
   onOpenTableSettings: () => void
   onOpenStopDialog: () => void
-  currentStudyHref: string
+  currentStudyHref?: string
   onSettingsClick: () => void
 }
 
@@ -33,7 +33,6 @@ export function TrainerStageHeader(handle: Handle<TrainerStageHeaderProps>) {
       activeTbl,
       settings,
       sessionTotal,
-      timeRemainingSec,
       onOpenSettings,
       trainerLive,
       simulationStyle,
@@ -43,7 +42,7 @@ export function TrainerStageHeader(handle: Handle<TrainerStageHeaderProps>) {
       onSettingsClick,
     } = handle.props
     const simulated = activeTbl.simulation
-    const seatCount = simulated?.seats.length ?? (trainerLive ? 2 : settings.seatCount)
+    const seatCount = simulated?.seats.length ?? (activeTbl.holdings ? Object.keys(activeTbl.holdings).length : settings.seatCount)
 
     return (
       <div class="flex items-center justify-between flex-wrap gap-2">
@@ -54,7 +53,7 @@ export function TrainerStageHeader(handle: Handle<TrainerStageHeaderProps>) {
               <strong class="text-[13px] font-semibold">{text('模拟对手 ·', 'Simulated opponent ·')} {copy.opponent(simulationStyle)}</strong>
               {simulated ? <span class="text-[12px] text-text-secondary">{text('你在', 'You are in')} {simulated.seats[0].pos} · {simulated.seats[0].start / BIG_BLIND} BB</span> : null}
             </>
-          ) : (
+          ) : activeTbl.spot ? (
             <>
               <span class="rw-badge-new">{copy.format(activeTbl.format)} · {activeTbl.depth}bb</span>
               <strong class="text-[13px] font-semibold">
@@ -64,7 +63,7 @@ export function TrainerStageHeader(handle: Handle<TrainerStageHeaderProps>) {
                 {activeTbl.sourceMode === 'precomputed' ? text('预计算 GTO 库', 'Offline GTO library') : text('浏览器 WebWorker CFR', 'Browser Web Worker CFR')}
               </span>
             </>
-          )}
+          ) : <strong>{text('训练牌桌', 'Practice table')}</strong>}
           {settings.sessionHandsLimit > 0 ? (
             <span class="text-[11px] text-primary-main tabular-nums">
               {text('进度', 'Progress')} {sessionTotal} / {settings.sessionHandsLimit} {text('手', 'hands')}
@@ -97,17 +96,6 @@ export function TrainerStageHeader(handle: Handle<TrainerStageHeaderProps>) {
             </button>
           ) : null}
 
-          {timeRemainingSec !== null ? (
-            <span
-              class="rounded px-2 py-1 text-[12px] font-bold tabular-nums"
-              style={{
-                background: timeRemainingSec <= 5 ? 'rgba(238,91,91,0.2)' : 'rgba(130,222,209,0.12)',
-                color: timeRemainingSec <= 5 ? '#ee5b5b' : '#82ded1',
-              }}
-            >
-              ⏱ {timeRemainingSec}s
-            </span>
-          ) : null}
 
           <button
             type="button"
@@ -129,7 +117,7 @@ export function TrainerStageHeader(handle: Handle<TrainerStageHeaderProps>) {
             </button>
           ) : null}
 
-          {!simulationStyle ? <a
+          {currentStudyHref && !simulationStyle ? <a
             href={currentStudyHref}
             data-tst="btn-study-this-spot"
             title={text('快捷键 Shift+S', 'Shortcut Shift+S')}
@@ -143,15 +131,13 @@ export function TrainerStageHeader(handle: Handle<TrainerStageHeaderProps>) {
   }
 }
 
-const PREVIEW_BOARD = ['Ts', '7h', '3s']
-
 type TrainerTablesProps = {
   gridColsClass: 'grid-cols-1' | 'grid-cols-1 xl:grid-cols-2'
   tables: TrainerTableState[]
   activeTableIdx: number
   trainerLive: boolean
   settings: TrainerSettings
-  startTrainingSession: () => Promise<void>
+  startTrainingSession: (mode: 'gto' | 'simulation') => Promise<void>
   submitFrequencyAction: (tIdx: number) => Promise<void>
   actionToneColor: (actions: readonly GtoSpotAction[], idx: number) => string
   submitTableAction: (tIdx: number, actionCode: string) => Promise<void>
@@ -192,6 +178,14 @@ export function TrainerTables(handle: Handle<TrainerTablesProps>) {
           const potBb = hand
             ? (hand.result?.pots.reduce((total, pot) => total + pot.amount, 0) ?? sparringPot(hand)) / BIG_BLIND
             : tbl.potBb
+          const hasDeal = Boolean(hand || tbl.spot)
+          const callBb = Math.min(tbl.facingBetBb ?? 0, tbl.heroStackBb)
+          const heroCap = (tbl.streetCommitted[tbl.heroPos] ?? 0) + callBb
+          const excess = Object.values(tbl.streetCommitted).reduce((sum, paid) => sum + Math.max(0, paid - heroCap), 0)
+          const odds = callBb > 0 ? (100 * callBb / (potBb - excess + callBb)).toFixed(1) : ''
+          const actionLabel = (action: GtoSpotAction) => action.kind === 'call' && callBb > 0
+            ? `${copy.action('Call')} ${callBb} BB` : copy.action(action.label)
+          const total = Object.values(tbl.freqInputs).reduce((sum, p) => sum + p, 0)
           const decision = tbl.lastDecision
           const actions = tbl.spot?.actions ?? []
           return (
@@ -214,7 +208,7 @@ export function TrainerTables(handle: Handle<TrainerTablesProps>) {
                 </div>
               ) : null}
 
-              <PokerTable
+              {hasDeal ? <PokerTable
                 testId={`trainer-poker-table-${tIdx}`}
                 label={text(`训练牌桌 ${tIdx + 1}`, `Training table ${tIdx + 1}`)}
                 height={tables.length > 1 ? 300 : 380}
@@ -224,7 +218,7 @@ export function TrainerTables(handle: Handle<TrainerTablesProps>) {
                 activeSeatPos={hand
                   ? actor != null && isFocused ? hand.seats[actor].pos : undefined
                   : trainerLive && isFocused && tbl.phase === 'awaiting_action' ? tbl.heroPos : undefined}
-                boardCards={(hand?.board ?? (trainerLive ? tbl.boardCards : PREVIEW_BOARD)).map((code) => ({ code, ...parseCardCode(code) }))}
+                boardCards={(hand?.board ?? tbl.boardCards).map((code) => ({ code, ...parseCardCode(code) }))}
                 emptyBoard={hand ? copy.street('preflop') : text('翻前行动节点', 'Preflop decision')}
                 seats={hand ? simulationSeats(hand, copy.locale) : trainerLive && tbl.holdings ? Object.entries(tbl.holdings).map(([pos, hole]) => ({
                   pos, remainingBb: tbl.stacks?.[pos] ?? Number(tbl.depth), committedBb: tbl.streetCommitted[pos],
@@ -251,94 +245,98 @@ export function TrainerTables(handle: Handle<TrainerTablesProps>) {
                       : [null, null],
                   },
                 ]}
-              />
+              /> : null}
 
               {/* Table Action Strip / Idle Setup Strip */}
               {hand ? (
                 <TrainerSimulationActions hand={hand} tableIndex={tIdx} onAction={submitSimulationAction} onNext={dealNewHandForTable} />
               ) : !trainerLive ? (
-                <div class="rw-surface-2 p-3 flex items-center justify-between flex-wrap gap-2 mt-2">
-                  <div class="flex items-center gap-2 flex-wrap text-[12px] text-text-secondary">
-                    <span class="rounded bg-paper-elevation4 border border-white/10 px-2 py-1 text-text-primary font-medium">
-                      {copy.pot(settings.preflopAction)}
-                    </span>
-                    <span class="rounded bg-paper-elevation4 border border-white/10 px-2 py-1 text-text-primary font-medium">
-                      {settings.startSpot === 'preflop'
-                        ? text('翻前开始', 'Start preflop')
-                        : settings.startSpot === 'flop'
-                          ? text('翻牌开始', 'Start on the flop')
-                          : text('自定义场景', 'Custom spot')}
-                    </span>
-                    <span class="text-[11px]">{text('可在「所有设置」或练习预设中切换场景。', 'Choose a different spot in All settings or Drills.')}</span>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div class="rw-surface-2 p-4 flex flex-col gap-2">
+                    <h2 class="font-semibold">{text('GTO 决策训练', 'GTO decision training')}</h2>
+                    <span class="text-[12px] text-text-secondary">{copy.pot(settings.preflopAction)} · {copy.street(settings.startSpot === 'preflop' ? 'preflop' : settings.street)}</span>
+                    <button type="button" data-tst="btn-start-training" class="rw-btn rw-btn-md rw-btn-primary self-start"
+                      mix={on('click', () => { void startTrainingSession('gto') })}>
+                      {text('开始作答', 'Practice decisions')}
+                    </button>
                   </div>
-
-                  <button
-                    type="button"
-                    data-tst="btn-start-training"
-                    class="rw-btn rw-btn-lg rw-btn-primary"
-                    mix={on('click', () => {
-                      void startTrainingSession()
-                    })}
-                  >
-                    {text('开始训练', 'Start training')}
-                  </button>
+                  {!/^PLO/i.test(settings.gametype) ? <div class="rw-surface-2 p-4 flex flex-col gap-2">
+                    <h2 class="font-semibold">{text('人机整手对战', 'Play against bots')}</h2>
+                    <span class="text-[12px] text-text-secondary">{text('从翻前开始，按每手盈亏结算。', 'Play from preflop and track your result in BB.')}</span>
+                    <button type="button" data-tst="btn-start-simulation" class="rw-btn rw-btn-md rw-btn-outline self-start"
+                      mix={on('click', () => { void startTrainingSession('simulation') })}>
+                      {text('开始对战', 'Play a hand')}
+                    </button>
+                  </div> : null}
                 </div>
               ) : tbl.phase === 'loading' ? (
                 <div class="py-4 text-center text-[13px] text-text-secondary">
                   {text('正在加载 GTO 节点或运行浏览器 CFR…', 'Loading the GTO node or running CFR in your browser…')}
                 </div>
               ) : tbl.phase === 'awaiting_action' ? (
-                settings.inputMode === 'frequency' ? (
-                  <div class="flex flex-col gap-2 pt-2">
-                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                      {actions.map((act) => (
-                        <label key={act.code} class="rw-surface-2 p-2 flex flex-col gap-1 text-[11px]">
-                          <div class="flex justify-between">
-                            <span class="font-semibold">{copy.action(act.label)}</span>
-                            <span class="text-primary-main tabular-nums">{tbl.freqInputs[act.code] ?? 0}%</span>
-                          </div>
-                          <input
-                            type="range"
-                            min="0"
-                            max="100"
-                            step="5"
-                            value={String(tbl.freqInputs[act.code] ?? 0)}
-                            mix={on('input', (e) => onFreqInputsInput(tIdx, act.code, Number(e.currentTarget.value)))}
-                          />
-                        </label>
-                      ))}
-                    </div>
-                    <button
-                      type="button"
-                      class="rw-btn rw-btn-md rw-btn-primary self-end"
-                      mix={on('click', () => {
-                        void submitFrequencyAction(tIdx)
-                      })}
-                    >
-                      {text('提交频率', 'Submit frequencies')}
-                    </button>
-                  </div>
-                ) : (
-                  <div class="flex flex-wrap justify-center gap-2 pt-2" role="group" aria-label={text(`牌桌 ${tIdx + 1} 行动按钮`, `Table ${tIdx + 1} actions`)}>
-                    {actions.map((act, aIdx) => (
+                <>
+                  {callBb > 0 ? <div class="text-center text-[13px] tabular-nums" data-tst="trainer-call-price">
+                    {tbl.heroPos} · {text('底池', 'Pot')} {potBb} BB · {text('跟注', 'Call')} {callBb} BB
+                    {settings.showHints ? ` · ${text('跟注所需权益', 'Equity needed to call')} ${odds}%` : ''}
+                  </div> : null}
+                  {settings.inputMode === 'frequency' ? (
+                    <div class="flex flex-col gap-2 pt-2">
+                      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        {actions.map((act) => (
+                          <label key={act.code} class="rw-surface-2 p-2 flex flex-col gap-1 text-[11px]">
+                            <div class="flex justify-between">
+                              <span class="font-semibold">{actionLabel(act)}</span>
+                              <span class="text-primary-main tabular-nums">{tbl.freqInputs[act.code] ?? 0}%</span>
+                            </div>
+                            <input
+                              type="range"
+                              min="0"
+                              max="100"
+                              step="5"
+                              value={String(tbl.freqInputs[act.code] ?? 0)}
+                              mix={on('input', (e) => onFreqInputsInput(tIdx, act.code, Number(e.currentTarget.value)))}
+                            />
+                          </label>
+                        ))}
+                      </div>
+                      <span aria-live="polite" class="text-[12px] text-text-secondary">
+                        {total === 100 ? text('合计 100%', 'Total 100%') : total < 100
+                          ? text(`还差 ${100 - total}%`, `${100 - total}% remaining`)
+                          : text(`超出 ${total - 100}%`, `${total - 100}% over`)}
+                      </span>
                       <button
-                        key={act.code}
                         type="button"
-                        data-tst={`trainer-action-${act.code}`}
-                        class="rw-btn rw-btn-lg min-w-[116px] flex items-center justify-center gap-2 text-white shadow"
-                        style={{ background: actionToneColor(actions, aIdx) }}
+                        disabled={!isCompleteFrequencyMix(tbl.freqInputs, actions.map(a => a.code))}
+                        class="rw-btn rw-btn-md rw-btn-primary self-end"
                         mix={on('click', () => {
-                          void submitTableAction(tIdx, act.code)
+                          void submitFrequencyAction(tIdx)
                         })}
                       >
-                        <span>{copy.action(act.label)}</span>
-                        {isFocused && aIdx < 4 ? (
-                          <kbd class="rounded bg-black/30 px-1.5 py-0.5 text-[10px] font-mono">{aIdx + 1}</kbd>
-                        ) : null}
+                        {text('提交频率', 'Submit frequencies')}
                       </button>
-                    ))}
-                  </div>
-                )
+                    </div>
+                  ) : (
+                    <div class="flex flex-wrap justify-center gap-2 pt-2" role="group" aria-label={text(`牌桌 ${tIdx + 1} 行动按钮`, `Table ${tIdx + 1} actions`)}>
+                      {actions.map((act, aIdx) => (
+                        <button
+                          key={act.code}
+                          type="button"
+                          data-tst={`trainer-action-${act.code}`}
+                          class="rw-btn rw-btn-lg min-w-[116px] flex items-center justify-center gap-2 text-white shadow"
+                          style={{ background: actionToneColor(actions, aIdx) }}
+                          mix={on('click', () => {
+                            void submitTableAction(tIdx, act.code)
+                          })}
+                        >
+                          <span>{actionLabel(act)}</span>
+                          {isFocused && aIdx < 4 ? (
+                            <kbd class="rounded bg-black/30 px-1.5 py-0.5 text-[10px] font-mono">{aIdx + 1}</kbd>
+                          ) : null}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </>
               ) : (
                 <div class="flex flex-col gap-2 pt-2">
                   {decision && settings.showQuickResults && (settings.showResultAfter !== 'off') ? (

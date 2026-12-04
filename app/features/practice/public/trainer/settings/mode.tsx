@@ -131,13 +131,6 @@ export function TrainerModeSettings(handle: Handle<TrainerModeSettingsProps>) {
             onChange={(learningMode) => onUpdate({ learningMode })} />
         </div>
 
-        <div class="flex flex-col gap-1.5">
-          <span class="text-text-secondary font-medium">{text('时间银行', 'Time bank')}</span>
-          <SegmentedControl label={text('时间银行', 'Time bank')} class="w-fit"
-            options={['off', '7s', '15s', '25s']} value={settings.timeBank}
-            renderLabel={(val) => val === 'off' ? text('关闭', 'Off') : val}
-            onChange={(val) => onUpdate({ timeBank: val })} />
-        </div>
 
         <div class="flex flex-col gap-1.5 sm:col-span-2">
           <span class="text-text-secondary font-medium">{text('每组练习手数', 'Hands per session')}</span>

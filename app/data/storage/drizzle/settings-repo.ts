@@ -25,7 +25,6 @@ const DEFAULT_TRAINER_PREFS = {
   autoplay: 'off',
   rng: 'off',
   learningMode: false,
-  timebank: 'off',
   sessionLength: 'off',
   showTips: true,
   quickResult: true,

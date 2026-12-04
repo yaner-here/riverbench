@@ -9,7 +9,7 @@ import { getTrainerInputRanges } from './engine/deal.ts'
 import { simulateHandProgression } from '../../../../data/public/hand-progression.ts'
 import { gtoSolver, preparePostflopModel, prepareTableSolve, type CachePolicy, type SolverCursor } from '../../../../data/public/gto-solver.ts'
 
-export { type SpotBlueprint, inferRelPos, rollRngDice, pickSpotBlueprint } from './engine/scenarios.ts'
+export { type SpotBlueprint, rollRngDice, pickSpotBlueprint } from './engine/scenarios.ts'
 export { applyTrainerWager, replayTrainerPreflopAction, replayTrainerPostflopAction } from './engine/betting.ts'
 export {
   classifyFlopBoard,
@@ -20,8 +20,9 @@ export {
   getTrainerInputRanges,
   dealVillainHand,
   sampleSpotActionForHand,
-  dealRandomCardExcluding,
+  drawTrainerBoardTo,
   evaluateShowdownWinner,
+  trainerRunoutEquity,
 } from './engine/deal.ts'
 export {
   getTrainerActionMix,
@@ -55,7 +56,7 @@ export async function fetchMatchingFlopReports(
       suitClass: settings.suitClass,
       pairClass: settings.pairClass,
       connClass: settings.connClass,
-      subset: settings.subset === '184' ? 'all' : settings.subset,
+      subset: settings.subset,
       highCard: settings.highCard,
       limit: 85,
     })
@@ -94,7 +95,9 @@ export async function resolveTrainerSpotSolution(params: {
   postflopCachePolicy?: CachePolicy
   continuation?: SolverCursor
   requireConditionalStats?: boolean
+  signal?: AbortSignal
 }): Promise<{ spot: SpotSolutionPayload; sourceMode: 'precomputed' | 'browser-cfr' }> {
+  params.signal?.throwIfAborted()
   const boardNorm = (params.board ?? '').replace(/\s+/g, '')
   const heroOverride = params.heroRange?.trim() ?? ''
   const villainOverride = params.villainRange?.trim() ?? ''
@@ -143,7 +146,7 @@ export async function resolveTrainerSpotSolution(params: {
     if (heroOverride) seatRanges[state.actorPos] = heroOverride
     if (villainOverride) seatRanges[state.villainPos] = villainOverride
     const request = prepareTableSolve(location, { policy, budget: params.budget, seatRanges, requireActionEvs: requireConditionalStats }, state)
-    const result = await gtoSolver.solve(request)
+    const result = await gtoSolver.solve(request, { signal: params.signal })
     if (requireConditionalStats && (result.fullTreeEvidence?.evUnit === '奖金池百分点' ||
       ![...result.combos, ...Object.values(result.ploBuckets ?? result.matrix)].some(row =>
         result.actions.length && result.actions.every(action => Number.isFinite(row.actionEvs?.[action.code]))))) {
@@ -163,8 +166,8 @@ export async function resolveTrainerSpotSolution(params: {
     betSizes: params.difficulty === 'simple' ? [50] : [33, 75, 125], iterations: 180,
   }, params.continuation?.ranges ?? { ...params.seatRanges, [params.actorPos]: heroOverride || params.seatRanges?.[params.actorPos] || '', [params.villainPos]: villainOverride || params.seatRanges?.[params.villainPos] || '' })
   const result = await gtoSolver.solve({ location, model, policy,
-    acceptPublishedProfile: !hasExplicitRanges && !Object.keys(params.seatRanges ?? {}).length && params.difficulty !== 'simple',
-    requireActionEvs: requireConditionalStats, continuation: params.continuation, potType: params.potType })
+    acceptPublishedProfile: Boolean(params.preflopActions) && !hasExplicitRanges && !Object.keys(params.seatRanges ?? {}).length && params.difficulty !== 'simple',
+    requireActionEvs: requireConditionalStats, continuation: params.continuation, potType: params.potType }, { signal: params.signal })
   const moved = !model.bettingNode && result.solvedInBrowser ? params.committedBb ?? 0 : 0
   const spot: SpotSolutionPayload = { ...result, heroInputRange: oop ? model.oopRange : model.ipRange,
     actions: moved ? result.actions.map(action => {

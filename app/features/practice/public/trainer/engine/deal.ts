@@ -1,3 +1,4 @@
+import { CANONICAL_85_FLOPS } from '../../../../../data/public/canonical-flops.ts'
 import { ranks, deck, parseRange, cards, handClass, cardText, score } from '../../../../../data/public/poker.js'
 import type { TrainerSettings } from '../settings/model.ts'
 import type { SpotSolutionPayload } from '../../types.ts'
@@ -59,82 +60,54 @@ export function dealPracticeBoard(
   reportRows: GtoFlopReportRow[],
   rand = Math.random,
 ): string[] {
-  if (settings.startSpot === 'preflop') return []
   const targetLen = settings.street === 'river' ? 5 : settings.street === 'turn' ? 4 : 3
 
-  // Respect any user-specified specific board slots first
-  const board = Array<string>(targetLen).fill('')
-  const used = new Set<string>()
-  for (let i = 0; i < targetLen; i++) {
-    const slot = settings.specificBoard[i]?.trim()
-    if (slot && deck.includes(slot) && !used.has(slot)) {
-      board[i] = slot
-      used.add(slot)
-    }
+  const pins = settings.specificBoard.map(card => card.trim())
+  const board = pins.slice(0, targetLen)
+  const pinned = pins.filter(Boolean)
+  if (pinned.some(card => !deck.includes(card)) || new Set(pinned).size !== pinned.length) {
+    throw new Error('指定的公共牌包含无效或重复的牌。')
   }
-
-  // If flop isn't fully pinned and report rows match filters, sample a canonical report flop
-  let openFlopSlots = [0, 1, 2].filter((index) => !board[index])
-  if (openFlopSlots.length === 3 && reportRows.length > 0) {
-    const matching = reportRows.filter((row) => {
-      const b3 = [row.flop.slice(0, 2), row.flop.slice(2, 4), row.flop.slice(4, 6)]
-      return b3.every((card) => !used.has(card)) && boardMatchesFilters(b3, settings)
-    })
-    if (matching.length > 0) {
-      const picked = matching[Math.min(matching.length - 1, Math.floor(rand() * matching.length))]
-      if (picked) {
-        for (const index of openFlopSlots) {
-          board[index] = picked.flop.slice(index * 2, index * 2 + 2)
-          used.add(board[index]!)
-        }
-        openFlopSlots = []
-      }
-    }
+  if (settings.startSpot === 'preflop') return []
+  const open = [0, 1, 2].filter(i => !board[i])
+  const available = deck.filter(card => !pinned.includes(card))
+  const pick = (n: number) => Math.min(n - 1, Math.floor(rand() * n))
+  const matches = () => boardMatchesFilters(board.slice(0, 3), settings)
+  let found = !open.length && matches()
+  if (settings.subset !== 'all' || open.length === 3) {
+    const limited = settings.subset !== 'all'
+    const source = limited ? CANONICAL_85_FLOPS.slice(0, Number(settings.subset)) : reportRows.map(row => row.flop)
+    const fixedFlop = board.slice(0, 3).filter(Boolean)
+    const flops = source.map<string[]>(flop => flop.match(/../g) ?? []).filter(cards =>
+      cards.length === 3 && new Set(cards).size === 3 && cards.every(card => deck.includes(card) && !pins.slice(3).includes(card)) &&
+      fixedFlop.every(card => cards.includes(card)) && boardMatchesFilters(cards, settings))
+    if (flops.length) {
+      const extras = flops[pick(flops.length)]!.filter(card => !fixedFlop.includes(card))
+      open.forEach((slot, i) => { board[slot] = extras[i]! })
+      found = true
+    } else if (limited) throw new Error('所选翻牌子集中没有同时满足指定公共牌和纹理的牌面。')
   }
-
-  // Otherwise try sampling random 3-card flop matching texture filters (bounded attempts)
-  if (openFlopSlots.length > 0) {
-    const hasRankPin = settings.highCard !== 'all' || settings.midCard !== 'all' || settings.lowCard !== 'all'
-    const rankTargets = [settings.highCard, settings.midCard, settings.lowCard]
-    const maxAttempts = hasRankPin ? 600 : 250
-    for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      const temp = board.slice(0, 3)
-      const open = [...openFlopSlots]
-      const tempSet = new Set(used)
-      if (hasRankPin && openFlopSlots.length === 3) {
-        for (const reqR of rankTargets) {
-          if (reqR !== 'all') {
-            const matchingDeck = deck.filter((c) => c[0] === reqR && !tempSet.has(c))
-            if (matchingDeck.length > 0) {
-              const c = matchingDeck[Math.floor(rand() * matchingDeck.length)]!
-              temp[open.shift()!] = c
-              tempSet.add(c)
-            }
-          }
-        }
-      }
-      const avail = deck.filter((c) => !tempSet.has(c))
-      for (const slot of open) {
-        const idx = Math.floor(rand() * avail.length)
-        const c = avail.splice(idx, 1)[0]!
-        temp[slot] = c
-      }
-      if (boardMatchesFilters(temp, settings) || attempt === maxAttempts - 1) {
-        board.splice(0, 3, ...temp)
-        for (const c of temp) used.add(c)
-        break
-      }
+  // Shuffle once, then visit combinations without replacement. Even a rare legal flop will be found.
+  if (!found && open.length) {
+    for (let i = available.length - 1; i > 0; i--) {
+      const j = pick(i + 1)
+      ;[available[i], available[j]] = [available[j]!, available[i]!]
     }
+    const fill = (slot: number, start: number): boolean => {
+      if (slot === open.length) return matches()
+      for (let j = start; j <= available.length - (open.length - slot); j++) {
+        board[open[slot]!] = available[j]!
+        if (fill(slot + 1, j + 1)) return true
+      }
+      return false
+    }
+    found = fill(0, 0)
   }
-
-  // Fill turn / river if street requires 4 or 5 cards
-  const avail = deck.filter((c) => !used.has(c))
+  if (!found) throw new Error('指定的公共牌与翻牌筛选条件无法同时满足，请调整花色、牌面或点数。')
+  const remaining = available.filter(card => !board.includes(card))
   for (let i = 3; i < targetLen; i++) {
-    if (board[i]) continue
-    const idx = Math.floor(rand() * avail.length)
-    board[i] = avail.splice(idx, 1)[0]!
+    if (!board[i]) board[i] = remaining.splice(pick(remaining.length), 1)[0]!
   }
-
   return board
 }
 
@@ -158,10 +131,12 @@ export function dealHeroHand(
   spot: SpotSolutionPayload,
   boardCards: string[],
   rand = Math.random,
+  opponentRange?: string,
 ): string[] {
   const omaha = /^PLO[45]/i.test(spot.gametype)
   const holeCount = omaha ? Number(spot.gametype[3]) : 2
   const blocked = new Set(boardCards)
+  const opponent = opponentRange && !omaha ? parseRange(opponentRange, cards(boardCards.join(''))) : undefined
   const manualSet = settings.handsMode === 'manual' && settings.manualHands.length > 0 ? new Set(settings.manualHands) : null
 
   const minFreq = Math.min(settings.freqMin, settings.freqMax) / 100
@@ -189,8 +164,9 @@ export function dealHeroHand(
   }
 
   for (const item of allCombos) {
-    const hole = item.combo.match(/../g) ?? []
+    const hole: string[] = item.combo.match(/../g) ?? []
     if (hole.length !== holeCount || new Set(hole).size !== holeCount || hole.some(card => blocked.has(card))) continue
+    if (opponent && !opponent.some(({ a, b }) => !hole.includes(deck[a]!) && !hole.includes(deck[b]!))) continue
     if (manualSet && !manualSet.has(item.hand)) continue
     if (settings.handsMode === 'hand_type' && !matchesHandType(item.hand, settings.handType)) continue
 
@@ -292,20 +268,17 @@ export function dealVillainHand(
   const rand = typeof randOrRange === 'function' ? randOrRange : randArg
   const blockedCards = new Set([...boardCards, ...heroHole])
   if (rangeStr.trim()) {
-    try {
-      const blockedIndices = cards([...blockedCards].join(' ')) as number[]
-      const parsed = parseRange(rangeStr, blockedIndices)
-      if (parsed.length > 0) {
-        const totalW = parsed.reduce((s, c) => s + c.w, 0)
-        let r = rand() * totalW
-        for (const c of parsed) {
-          r -= c.w
-          if (r <= 0) return [deck[c.a]!, deck[c.b]!]
-        }
-        const last = parsed[parsed.length - 1]!
-        return [deck[last.a]!, deck[last.b]!]
-      }
-    } catch {}
+    const blockedIndices = cards([...blockedCards].join(' ')) as number[]
+    const parsed = parseRange(rangeStr, blockedIndices)
+    if (!parsed.length) throw new Error('对手范围中的组合全部被阻挡，请调整范围或底牌。')
+    const totalW = parsed.reduce((s, c) => s + c.w, 0)
+    let r = rand() * totalW
+    for (const c of parsed) {
+      r -= c.w
+      if (r <= 0) return [deck[c.a]!, deck[c.b]!]
+    }
+    const last = parsed[parsed.length - 1]!
+    return [deck[last.a]!, deck[last.b]!]
   }
   const live = deck.filter((c) => !blockedCards.has(c))
   const i1 = Math.floor(rand() * live.length)
@@ -353,50 +326,53 @@ export function dealRandomCardExcluding(used: Set<string>, rand = Math.random): 
   return pool[Math.floor(rand() * pool.length)]!
 }
 
+export function drawTrainerBoardTo(board: string[], target: number, holes: readonly string[], pins: readonly string[] = []) {
+  const used = new Set([...holes, ...board, ...pins.filter(Boolean)])
+  while (board.length < target) {
+    const card = pins[board.length] || dealRandomCardExcluding(used)
+    if (holes.includes(card) || board.includes(card)) throw new Error('指定公共牌与已发的牌冲突。')
+    used.add(card)
+    board.push(card)
+  }
+}
+
+export function trainerRunoutEquity(
+  boardCards: readonly string[], heroHole: readonly string[], villainHole: readonly string[],
+): number {
+  const dealt = [...boardCards, ...heroHole, ...villainHole]
+  if (boardCards.length < 3 || boardCards.length > 5 || heroHole.length !== 2 || villainHole.length !== 2 ||
+    dealt.some(card => !deck.includes(card)) || new Set(dealt).size !== dealt.length) {
+    throw new Error('权益计算需要三至五张公共牌和两手互不重复的德州底牌。')
+  }
+  const board = cards(boardCards.join('')) as number[]
+  const hero = cards(heroHole.join('')) as number[]
+  const villain = cards(villainHole.join('')) as number[]
+  const used = new Set([...board, ...hero, ...villain])
+  const remaining = Array.from({ length: 52 }, (_, i) => i).filter(c => !used.has(c))
+  let potShares = 0
+  let runouts = 0
+  const visit = (start: number) => {
+    if (board.length === 5) {
+      const h = score([...board, ...hero])
+      const v = score([...board, ...villain])
+      potShares += h > v ? 1 : h === v ? .5 : 0
+      runouts++
+      return
+    }
+    for (let i = start; i < remaining.length; i++) {
+      board.push(remaining[i]!)
+      visit(i + 1)
+      board.pop()
+    }
+  }
+  visit(0)
+  return potShares / runouts
+}
+
 export function evaluateShowdownWinner(
-  boardCards: string[],
-  heroHole: readonly string[],
-  villainHole: readonly string[],
+  boardCards: string[], heroHole: readonly string[], villainHole: readonly string[],
 ): 'hero' | 'villain' | 'tie' {
-  const b = cards(boardCards.join('')) as number[]
-  const h = cards(heroHole.join('')) as number[]
-  const v = cards(villainHole.join('')) as number[]
-  if (h.length < 2 || v.length < 2) return 'tie'
-  if (b.length >= 5) {
-    const hs = score([...b.slice(0, 5), h[0]!, h[1]!])
-    const vs = score([...b.slice(0, 5), v[0]!, v[1]!])
-    return hs > vs ? 'hero' : hs < vs ? 'villain' : 'tie'
-  }
-  if (b.length < 3) return 'tie'
-  const used = new Set([...b, ...h, ...v])
-  const remaining = Array.from({ length: 52 }, (_, i) => i).filter((c) => !used.has(c))
-  let heroWins = 0
-  let villainWins = 0
-  if (b.length === 4) {
-    for (const r of remaining) {
-      const hs = score([...b, r, h[0]!, h[1]!])
-      const vs = score([...b, r, v[0]!, v[1]!])
-      if (hs > vs) heroWins++
-      else if (vs > hs) villainWins++
-    }
-  } else {
-    // 3-card flop: exact enumeration of all C(45, 2) = 990 two-card runouts
-    const evalHero = [b[0]!, b[1]!, b[2]!, 0, 0, h[0]!, h[1]!]
-    const evalVil = [b[0]!, b[1]!, b[2]!, 0, 0, v[0]!, v[1]!]
-    for (let i = 0; i < remaining.length; i++) {
-      const t = remaining[i]!
-      evalHero[3] = t
-      evalVil[3] = t
-      for (let j = i + 1; j < remaining.length; j++) {
-        const r = remaining[j]!
-        evalHero[4] = r
-        evalVil[4] = r
-        const hs = score(evalHero)
-        const vs = score(evalVil)
-        if (hs > vs) heroWins++
-        else if (vs > hs) villainWins++
-      }
-    }
-  }
-  return heroWins > villainWins ? 'hero' : villainWins > heroWins ? 'villain' : 'tie'
+  if (boardCards.length !== 5) throw new Error('摊牌需要五张公共牌。')
+  const share = trainerRunoutEquity(boardCards, heroHole, villainHole)
+  return share === 1 ? 'hero' : share === 0 ? 'villain' : 'tie'
 }

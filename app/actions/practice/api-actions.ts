@@ -1,3 +1,4 @@
+import { isCompleteFrequencyMix } from '../../data/public/practice-records.ts'
 import type {
   PracticeAction, PracticeDecisionInput, PracticeGrade, PracticeHandResult, PracticeHandStatus, PracticeHandWrite,
 } from '../../data/public/practice-records.ts'
@@ -103,6 +104,10 @@ function parsePracticeAnswer(value: unknown): NonNullable<PracticeDecisionInput[
     const [min, max] = key === 'actionEvs' ? [-Infinity, Infinity] : [0, 100]
     answer[key] = Object.fromEntries(Object.entries(object(raw[key], key))
       .map(([code, amount]) => [code, boundedNumber(amount, key, min, max)]))
+  }
+  if (answer.frequencies && !isCompleteFrequencyMix(answer.frequencies,
+    answer.actionFrequencies ? Object.keys(answer.actionFrequencies) : undefined)) {
+    throw new Error('各合法动作的频率之和必须为 100%。')
   }
   if (raw.rngRoll !== undefined) answer.rngRoll = raw.rngRoll === null ? null : boundedNumber(raw.rngRoll, 'rngRoll', 0, 100)
   if (raw.rngTargetCode !== undefined) {

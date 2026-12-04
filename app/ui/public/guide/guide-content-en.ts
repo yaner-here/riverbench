@@ -48,7 +48,7 @@ export const englishGuides: Record<GuideGroup, Guide> = {
         steps: [
           'Open the drills dock to browse all, personal, or built-in drills. Filter by format, favorites, name, and one or more tags.',
           'Create a drill with a solver library, stack depth, starting street, pot type, and player positions. You can also clone built-in drills, edit your drills, or import and export them as JSON.',
-          'Start from a drill or use “Start Training” below the table. Open settings to change the number of tables, board textures, hand filters, RNG, frequency input, time bank, or learning mode.',
+          'Choose “Practice decisions” or a drill for GTO grading. Choose “Play a hand” to play bots from preflop. Settings cover one to four tables, board textures, hand filters, RNG, frequency input and learning mode.',
         ],
         links: [['Open the practice hub', routes.practice.section.href({ section: 'play' })]],
       },

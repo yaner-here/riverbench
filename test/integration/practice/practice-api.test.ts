@@ -429,6 +429,10 @@ test('Practice keeps one hand, its star and its latest action history across lat
     }))
     const session = await (await request(sessions, 'POST', { name: 'Turn decisions' })).json()
     const first = practiceHandWrite({ sessionId: session.id, heroPos: 'BB', board: 'AsKd7c', holeCards: '7h7d' })
+    for (const frequencies of [{ X: 0, B33: 0 }, { X: 45, B33: 0 }, { X: 100, B33: 5 }, { Unknown: 100 }]) {
+      const invalid = { ...first, decision: { ...first.decision, answer: { frequencies, actionFrequencies: { X: 50, B33: 50 } } } }
+      expect((await request(hands, 'POST', invalid)).status).toBe(400)
+    }
     const actions = [
       { street: 'flop', actor: 'BB', label: 'Bet 3', code: 'B33', potBb: 9.1, addedBb: 3, potAfterBb: 12.1, isHero: true },
       { street: 'flop', actor: 'BTN', label: 'Call', code: 'C', potBb: 12.1, addedBb: 3, potAfterBb: 15.1, isHero: false },

@@ -71,7 +71,7 @@ export interface TrainerSettings extends TrainerTableSetup {
   suitClass: 'all' | 'rainbow' | 'flush_draw' | 'monotone'
   pairClass: 'all' | 'unpaired' | 'paired' | 'trips'
   connClass: 'all' | 'disconnected' | 'oesd' | 'connected'
-  subset: 'all' | '25' | '49' | '85' | '184'
+  subset: 'all' | '25' | '49' | '85'
   highCard: string
   midCard: string
   lowCard: string
@@ -94,7 +94,6 @@ export interface TrainerSettings extends TrainerTableSetup {
   autoNextHand: 'off' | '3s' | 'instant'
   rngMode: 'off' | 'low' | 'large'
   learningMode: boolean
-  timeBank: 'off' | '7s' | '15s' | '25s'
   sessionHandsLimit: 0 | 20 | 50 | 100 | 200 | 420
 
   // Tab 5: 显示 (all 13 toggles)
@@ -160,7 +159,6 @@ export const DEFAULT_TRAINER_SETTINGS: TrainerSettings = {
   autoNextHand: 'off',
   rngMode: 'off',
   learningMode: false,
-  timeBank: 'off',
   sessionHandsLimit: 0,
 
   showHints: true,

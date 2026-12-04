@@ -297,7 +297,7 @@ export function TrainerInspector(handle: Handle<TrainerInspectorProps>) {
                       </div>
                       <div class="flex justify-between text-[11px] tabular-nums">
                         <span class="text-primary-main">{text('玩家', 'Hero')} {(activeSpot.avgEq * 100).toFixed(1)}%</span>
-                        <span class="text-[#ff8f00]">{text('对手', 'Opponent')} {((1 - activeSpot.avgEq) * 100).toFixed(1)}%</span>
+                        <span class="text-[#ff8f00]">{activeTbl?.holdings && Object.keys(activeTbl.holdings).filter(pos => !activeTbl.folded?.includes(pos)).length > 2 ? text('其余玩家合计', 'Other players combined') : text('对手', 'Opponent')} {((1 - activeSpot.avgEq) * 100).toFixed(1)}%</span>
                       </div>
                     </>
                   ) : (
@@ -431,22 +431,6 @@ export function TrainerInspector(handle: Handle<TrainerInspectorProps>) {
           ) : null}
         </div>
 
-        {/* Pot Odds Box */}
-        <div class="rw-surface-2 p-3 flex flex-col gap-1 text-[12px] border border-white/10 mt-auto">
-          <div class="flex items-center justify-between">
-            <span class="text-text-secondary">{text('底池赔率', 'Pot odds')}</span>
-            <strong class="tabular-nums text-text-primary">
-              {(() => {
-                const facing = Number(activeTbl?.facingBetBb ?? 0)
-                const pot = Number(activeTbl?.potBb ?? 0)
-                if (facing > 0 && pot > 0) {
-                  return `${((facing / (pot + facing)) * 100).toFixed(1)}%`
-                }
-                return text('—（先手）', '— (first to act)')
-              })()}
-            </strong>
-          </div>
-        </div>
       </aside>
     )
   }

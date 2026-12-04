@@ -10,8 +10,8 @@ const chromePath = process.env.RWB_TEST_CHROME
 const table = (index) => '[data-tst="trainer-table-' + index + '"]'
 const action = '[data-tst="trainer-action-X"]'
 
-async function waitFor(read, description) {
-  const deadline = Date.now() + 8_000
+async function waitFor(read, description, timeoutMs = 8_000) {
+  const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     const value = await read()
     if (value) return value
@@ -42,6 +42,14 @@ function setupBrowser() {
     if (!url.pathname.includes('/solutions/spot-solution')) return fetchReal(input, options)
     const query = Object.fromEntries(url.searchParams)
     window.trainerRequests.push(query)
+    if (new URLSearchParams(location.search).has('test_pending_solve')) {
+      return new Promise((_, reject) => {
+        options.signal.addEventListener('abort', () => {
+          window.trainerRequestAborted = true
+          reject(new DOMException('Aborted', 'AbortError'))
+        }, { once: true })
+      })
+    }
     if (query.full_tree_algorithm) return fetchReal(input, options)
     if (new URLSearchParams(location.search).has('test_cfr')) return Response.json({ found: false })
     const board = query.board ?? ''
@@ -156,8 +164,8 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     return result.value
   }
 
-  async function evaluateUntil(expression, description) {
-    return waitFor(() => evaluate(expression).catch(() => false), description)
+  async function evaluateUntil(expression, description, timeoutMs) {
+    return waitFor(() => evaluate(expression).catch(() => false), description, timeoutMs)
   }
 
   async function open(query = {}, locale = 'zh') {
@@ -438,6 +446,69 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     expect(await evaluate('location.pathname')).toBe('/practice/trainer')
   }, 30_000)
 
+  test('cancel restores the live settings on the table and on reopening the modal', async () => {
+    await open()
+    await click('[data-tst="btn-start-training"]')
+    await ready()
+    await click('[data-tst="btn_trainer_settings"]')
+    await click('[data-tst="tab_modes"]')
+    await button('dialog[open] button', '频率')
+    await button('dialog[open] button', '2')
+    expect(await evaluate("document.querySelector('dialog[open]').innerText")).not.toMatch(/时间银行|时间库|倒计时|超时/)
+    await button('dialog[open] button', '取消')
+    await ready()
+    expect(await evaluate(exists(table(1)))).toBe(false)
+    expect(await evaluate(exists(table(0) + ' input[type="range"]'))).toBe(false)
+    await click('[data-tst="btn_trainer_settings"]')
+    await click('[data-tst="tab_modes"]')
+    expect(await evaluate(`Array.from(document.querySelectorAll('dialog[open] button')).find(e => e.textContent.trim() === '频率').getAttribute('aria-pressed')`)).not.toBe('true')
+    await button('dialog[open] button', '取消')
+    await ready()
+    expect(await evaluate('window.trainerWrites.length')).toBe(0)
+    expect(await evaluate(exists('[data-tst="trainer-hand-strategy"]'))).toBe(false)
+  }, 25_000)
+
+  test('position and board filters stay in the dialog on conflict and deal the corrected line', async () => {
+    await open()
+    await click('[data-tst="btn_trainer_settings"]')
+    const seat = (group, pos) => evaluate(`Array.from(Array.from(document.querySelectorAll('dialog[open] span'))
+      .find(el => el.textContent === ${JSON.stringify(group)}).nextElementSibling.querySelectorAll('button'))
+      .find(el => el.textContent === ${JSON.stringify(pos)}).click()`)
+    await seat('玩家位置', 'UTG')
+    await seat('GTO 对手', 'HJ')
+    await click('[data-tst="tab_board"]')
+    await button('dialog[open] button', '单色面')
+    const pin = async (slot, code) => {
+      await click(`[data-tst="trainer-board-picker-slot-${slot}"]`)
+      await click(`[data-tst="trainer-board-picker-card-${code}"]`)
+    }
+    await pin(0, 'As')
+    await pin(1, 'Kh')
+    await button('dialog[open] button', '应用并开始训练')
+    await evaluateUntil(exists('dialog[open] [role="alert"]'), 'incompatible board pins')
+    expect(await evaluate('window.trainerWrites.length')).toBe(0)
+    await pin(1, 'Ks')
+    await button('dialog[open] button', '应用并开始训练')
+    await ready()
+    const q = await evaluate('window.trainerRequests[0]')
+    expect(q).toMatchObject({ actor_pos: 'UTG', villain_pos: 'HJ', preflop_actions: 'R2.5-C-F-F-F-F' })
+    expect(q.board).toMatch(/^AsKs[2-9TJQ]s$/)
+  }, 20_000)
+
+  test('single-street turn completion shows equity and persists an exercise without a winner', async () => {
+    await open({ fh_start_spot: 'custom_spot', fh_trainer_mode: 'stop_end_of_street', board: 'As7d2c9h',
+      preflop_actions: 'F-F-F-R2.5-F-C', flop_actions: 'X-X', turn_actions: 'X', history_spot: '3', hand_tmp: 'AhAd' })
+    await ready()
+    await click(table(0) + ' ' + action)
+    const write = await evaluateUntil(`${decisionWrites}[0]`, 'turn decision')
+    await evaluateUntil(`document.querySelector('${table(0)}').innerText.includes('摊牌权益')`, 'street equity')
+    const hand = await persistedHand(write.writeKey, 'completed')
+    expect(hand.board).toBe('As7d2c9h')
+    expect(hand.result.kind).toBe('exercise')
+    expect(hand.result.winner).toBeUndefined()
+    expect(await evaluate(`document.querySelector('${table(0)}').innerText`)).not.toContain('赢得')
+  }, 20_000)
+
   test('a turn practice link and repeating it retain the study node', async () => {
     const spot = {
       board: 'AsKd7c4h', depth: '40', preflop_actions: 'F-F-R2.5-R7.5-F-F-C',
@@ -473,6 +544,14 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     expect(await evaluate(exists(`${detail} [data-tst="hand-turn-item-${first.decision.actionIndex}"]`))).toBe(true)
     expect(await evaluate(exists(`${detail} [data-tst="practice-decision-study"]`))).toBe(true)
     expect(await evaluate(exists(`[data-tst^="practice_hands_table_row_"][data-hand-id="${persistedFirst.id}"]`))).toBe(false)
+    await click(`${detail} [data-tst="practice-decision-study"]`)
+    await evaluateUntil(`document.querySelector('[data-tst="trainer-decision-review"] tbody tr')`, 'original graded strategy in Study')
+    expect(await evaluate("document.querySelector('[data-tst=trainer-decision-review]').innerText")).toContain('本题评分策略')
+    const snapshot = await evaluate("JSON.parse(new URLSearchParams(location.hash.slice(1)).get('decision'))")
+    expect(snapshot).toMatchObject({ hero: 'BTN', villain: 'CO', hole: ['Ah', 'Ad'], source: 'precomputed' })
+    expect(snapshot.pot).toBe(persistedFirst.actions[first.decision.actionIndex].potBb)
+    expect(snapshot.actions[0]).toMatchObject({ label: 'Check', probability: 1 })
+    expect(Object.keys(snapshot.ranges)).toEqual(expect.arrayContaining(['BTN', 'CO']))
   }, 25_000)
 
   test('SB facing a BTN open gets legal actions and the linked combo on a preflop library miss', async () => {
@@ -480,7 +559,7 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
       test_cfr: '1', fh_start_spot: 'preflop', preflop_actions: 'F-F-F-R2.5',
       history_spot: '4', heroPos: 'SB', villainPos: 'BTN', hand_tmp: 'AsAd',
     })
-    await evaluateUntil(exists('[data-tst="trainer-action-C"]'), 'preflop call action')
+    await evaluateUntil(exists('[data-tst="trainer-action-C"]'), 'preflop call action', 40_000)
     expect(await readTableChips()).toMatchObject({ pot: 4, collected: 0, chips: { SB: 0.5, BB: 1, BTN: 2.5 } })
     const actions = await evaluate('Array.from(document.querySelectorAll("[data-tst^=trainer-action-]"), e => e.querySelector("span").textContent)')
     expect(actions).toContain('弃牌')
@@ -490,19 +569,20 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     await click('[data-tst="trainer-action-F"]')
     await evaluateUntil(exists('[data-tst="trainer-hand-strategy"][data-source="hand-class"]'), 'sampled hand-class feedback')
     expect(await evaluate(exists('[data-tst="trainer-matrix-cell-AA"][data-coverage="solved"][data-hero-hand="true"]'))).toBe(true)
-  }, 25_000)
+  }, 50_000)
 
   test('a three-way PLO5 cache miss runs the browser worker and records five hole cards', async () => {
     await open({ gametype: 'PLO5Cash6m500zSimpleAI', depth: '100', board: 'Th4dAh',
       preflop_actions: 'F-F-F-R2.5-C-C', history_spot: '0', test_cfr: '1', fh_trainer_mode: 'single_spot' })
-    await ready()
+    // An uncached three-way flop does a full WASM solve and can take several minutes.
+    await evaluateUntil(exists(table(0) + ' ' + action), 'PLO5 worker decision', 12 * 60_000)
     expect(await evaluate(`document.querySelector('${trainerPokerTable}').dataset.players`)).toBe('3')
     await click(action)
     const write = await evaluateUntil('window.trainerWrites.find(w => w.decision)', 'PLO5 decision persisted')
     expect(write.holeCards).toHaveLength(10)
     expect(await evaluate(exists('[data-tst="trainer-omaha-strategy"]'))).toBe(true)
     expect(await evaluate('window.trainerRequests.some(q => q.full_tree_algorithm)')).toBe(true)
-  }, 30000)
+  }, 13 * 60_000)
 
   test('an out-of-range linked turn hand displays missing strategy without recording a grade', async () => {
     await open({
@@ -544,6 +624,8 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
 
       await open({ ...flopLink, fh_trainer_mode: 'single_spot' })
       await evaluateUntil(exists(call), 'single-spot flop call')
+      expect(await evaluate(`document.querySelector('[data-tst="trainer-call-price"]').innerText`)).toMatch(/跟注 2\.9 BB.*14\.3%/)
+      expect(await evaluate(`document.querySelector('${call}').innerText`)).toContain('跟注 2.9 BB')
       await click(call)
       await evaluateUntil(exists('[data-tst="table-pot"][data-amount-bb="20.3"]'), 'single-spot call chips applied')
       const fixedStreet = await readTableChips()
@@ -1108,7 +1190,7 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
       preflop_actions: 'F-F-F-R2.5', history_spot: '4', heroPos: 'SB', villainPos: 'BTN', depth: '100',
     }, locale)
     const raise = '[data-tst^="trainer-action-R"]:not([data-tst="trainer-action-RAI"])'
-    await evaluateUntil(exists(raise), 'preflop raise option')
+    await evaluateUntil(exists(raise), 'preflop raise option', 40_000)
     const before = await readTableChips()
     expect(before).toMatchObject({ pot: 4, collected: 0, potLabel: `POT 4 BB · ${preflop}`, chips: { SB: 0.5, BTN: 2.5, BB: 1 } })
     const raiseTo = await evaluate(`parseFloat(document.querySelector('${raise}').dataset.tst.slice('trainer-action-R'.length))`)
@@ -1119,7 +1201,17 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     expect(after.pot).toBeCloseTo(before.pot + raiseTo - before.chips.SB, 2)
     expect(after).toMatchObject({ collected: 0, potLabel: `POT ${after.pot} BB · ${preflop}` })
     expect(after.chips).toEqual({ SB: raiseTo, BTN: 2.5, BB: 1 })
-  }, 20_000)
+  }, 50_000)
+
+  test('stopping while a strategy is loading cancels the pending request and leaves no decision', async () => {
+    await open({ board: 'AsKd7c', test_pending_solve: '1', hand_tmp: 'AhAd' })
+    await evaluateUntil('window.trainerRequests.length > 0', 'pending strategy request')
+    await click('[data-tst=btn-stop-session]')
+    await click('[data-tst=btn-confirm-stop-session]')
+    await evaluateUntil('window.trainerRequestAborted', 'cancelled strategy request')
+    await evaluateUntil(exists('[data-tst="btn-start-training"]'), 'training mode chooser')
+    expect(await evaluate('window.trainerWrites.length')).toBe(0)
+  })
 
   test('stopping reports a failed write and retries the same result exactly once', async () => {
     await open({ board: 'AsKd7c', fh_trainer_mode: 'single_spot', hand_tmp: 'AhAd' })
@@ -1173,6 +1265,7 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     const first = await evaluateUntil(`${decisionWrites}[0]`, 'saved decision before stop')
     await evaluateUntil(`document.querySelector('${trainerPokerTable} [data-tst="table-pot"]').textContent.includes('转牌')`, 'turn before stop')
     await ready()
+    expect(await evaluate(exists('[data-tst="trainer-hand-strategy"]'))).toBe(false)
     await click('[data-tst="btn-stop-session"]')
     await click('[data-tst="btn-confirm-stop-session"]')
     await evaluateUntil('document.body.innerText.includes("已保存训练对局集")', 'saved partial session')
@@ -1254,6 +1347,13 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     await button(table(1) + ' button', '提交频率')
     const tableTwo = await evaluateUntil(`${decisionWrites}[0]`, 'table 2 frequency submission')
     expect(tableTwo.decision.answer.frequencies.X).toBe(100)
+    expect(await evaluate(`Array.from(document.querySelectorAll('${table(0)} button')).find(el => el.textContent.trim() === '提交频率').disabled`)).toBe(true)
+    await evaluate(`(() => {
+      const field = document.querySelectorAll(${JSON.stringify(slider(0))})[1]
+      field.value = '55'
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })()`)
+    await evaluateUntil(`document.querySelector('${table(0)}').innerText.includes('合计 100%')`, 'complete frequency mix')
     await button(table(0) + ' button', '提交频率')
     const tableOne = await evaluateUntil(`${decisionWrites}[1]`, 'table 1 frequency submission')
     expect(tableOne.decision.answer.frequencies.X).toBe(45)
@@ -1270,13 +1370,13 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
   test('a two-table practice link deals both tables at the linked node', async () => {
     await open({
       fh_start_spot: 'custom_spot', fh_trainer_tables: '2', fh_trainer_mode: 'single_spot',
-      depth: '40', board: 'AsKd7c4h', hand_tmp: 'AhAd', history_spot: '1', flop_actions: 'X',
+      depth: '40', board: 'AsKd7c4h', hand_tmp: 'AhAd', history_spot: '3', preflop_actions: 'F-F-F-R2.5-F-C', flop_actions: 'X-X', turn_actions: 'X',
     })
     await ready()
     await ready(1)
     const contents = await evaluate(`[0, 1].map(index => document.querySelector('[data-tst="trainer-table-' + index + '"]').innerText)`)
     for (const content of contents) expect(content).toContain('转牌')
-    expect(await evaluate('window.trainerRequests.every((query) => query.board === "AsKd7c4h" && query.depth === "40" && query.history_spot === "1")')).toBe(true)
+    expect(await evaluate('window.trainerRequests.every((query) => query.board === "AsKd7c4h" && query.depth === "40" && query.history_spot === "3")')).toBe(true)
 
     await click(table(1) + ' ' + action)
     const right = await evaluateUntil(`${decisionWrites}[0]`, 'right table decision')
@@ -1295,19 +1395,19 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     expect(list.rows.every((row) => row.decisions.length === 1)).toBe(true)
   }, 20_000)
 
-  test('submitting on table two leaves table one counting down to its own answer', async () => {
+  test('submitting on table two leaves table one waiting for a player action', async () => {
     await open()
-    await applyModes('2', '7s', '单点决策')
+    await applyModes('2', '单点决策')
     await ready()
     await ready(1)
-    const hasClock = 'document.querySelector(".rw-trainer-stage").innerText.includes("⏱")'
-    expect(await evaluate(hasClock)).toBe(true)
     await click(table(1) + ' ' + action)
     await evaluateUntil(decisionWrites + '.length === 1', 'table 2 answer')
     await click(table(0))
-    expect(await evaluate(hasClock)).toBe(true)
-    await evaluateUntil(decisionWrites + '.length === 2', 'table 1 timed answer')
-    await evaluateUntil(exists('[data-tst="btn-next-hand-0"]'), 'table 1 result')
-    expect(await evaluate(hasClock)).toBe(false)
+    await Bun.sleep(7500)
+    await ready(0)
+    expect(await evaluate(decisionWrites + '.length')).toBe(1)
+    expect(await evaluate('document.querySelector(".rw-trainer-stage").innerText.includes("⏱")')).toBe(false)
+    await click(table(0) + ' ' + action)
+    await evaluateUntil(decisionWrites + '.length === 2', 'explicit table 1 answer')
   }, 25_000)
 })

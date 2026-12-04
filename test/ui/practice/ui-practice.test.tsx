@@ -49,9 +49,9 @@ describe('Practice workspace rendering and session views', () => {
 
     // 2. GTO Trainer (/practice/trainer) + full Drills sidebar + 5-tab settings modal + 13 display toggles
     const trainerHtml = await renderHtml(<PracticePage active subpage="trainer" />)
-    expect(trainerHtml).toContain('data-tst="trainer-poker-table-0"')
-    expect(trainerHtml).toContain('class="rw-felt-box rw-poker-table"')
-    expect(trainerHtml).toContain('data-hero="true"')
+    expect(trainerHtml).toContain('data-tst="trainer-table-0"')
+    expect(trainerHtml).not.toContain('data-tst="trainer-poker-table-0"')
+    expect(trainerHtml).not.toContain('data-hero="true"')
     expect(trainerHtml).toContain('data-tst="trainer-drills-sidebar"')
     expect(trainerHtml).toContain('>练习预设</h2>')
     expect(trainerHtml).toContain('data-tst="drills_table_new_drill"')
@@ -73,7 +73,8 @@ describe('Practice workspace rendering and session views', () => {
     expect(trainerHtml).toContain('data-tst="btn_trainer_settings"')
     expect(trainerHtml).toContain('data-tst="trainer-rng-dice"')
     expect(trainerHtml).toContain('data-tst="btn-start-training"')
-    expect(trainerHtml).toContain('data-tst="btn-study-this-spot"')
+    expect(trainerHtml).not.toContain('data-tst="btn-study-this-spot"')
+    expect(trainerHtml).toContain('data-tst="btn-start-simulation"')
     for (const tab of ['游戏', '牌面', '手牌', '模式', '显示']) {
       expect(trainerHtml).toContain(tab)
     }

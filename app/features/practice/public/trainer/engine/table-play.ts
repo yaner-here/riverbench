@@ -5,19 +5,12 @@ import type { PracticeHandWrite } from '../../../../../data/public/practice-reco
 import type { TrainerSettings } from '../settings/model.ts'
 import type { TrainerTableState } from '../table-state.ts'
 import { resolveTrainerSpotSolution } from '../engine.ts'
-import { dealRandomCardExcluding, sampleSpotActionForHand } from './deal.ts'
+import { drawTrainerBoardTo, sampleSpotActionForHand } from './deal.ts'
 
 export async function advanceTablePlay(table: TrainerTableState, heroCode: string, settings: TrainerSettings,
-  current: () => boolean): Promise<PracticeHandWrite['result']> {
+  current: () => boolean, signal?: AbortSignal): Promise<PracticeHandWrite['result']> {
   const holes = table.holdings!
-  const dead = new Set([...Object.values(holes).flat(), ...table.boardCards])
-  const drawTo = (size: number) => {
-    while (table.boardCards.length < size) {
-      const card = dealRandomCardExcluding(dead)
-      dead.add(card)
-      table.boardCards.push(card)
-    }
-  }
+  const drawTo = (size: number) => drawTrainerBoardTo(table.boardCards, size, Object.values(holes).flat(), table.boardPins)
   const append = (code: string) => {
     const field = `${table.street}Actions` as const
     table[field] = [table[field], code].filter(Boolean).join('-')
@@ -68,7 +61,7 @@ export async function advanceTablePlay(table: TrainerTableState, heroCode: strin
     const hero = actor === table.heroPos
     const relative = holdemActorRole(actor, villain)
     const seatRanges = Object.fromEntries(Object.entries(table.rangeOverrides ?? {}).filter(([pos]) => live.includes(pos)))
-    const resolved = await resolveTrainerSpotSolution({ ...table, board: table.boardCards.join(''),
+    const resolved = await resolveTrainerSpotSolution({ ...table, signal, board: table.boardCards.join(''),
       actorPos: actor, villainPos: villain, heroRelPos: relative, potType: state.potType,
       isFacingBet: state.facingBetBb > 0, facingBetBb: state.facingBetBb, committedBb: state.currentStreetCommittedBySeat[actor],
       stackBb: state.currentEffectiveStackBb, seatRanges, difficulty: settings.difficulty, cachePolicy: settings.cachePolicy,

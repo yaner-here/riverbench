@@ -1,3 +1,5 @@
+import { CHIP_EPSILON_BB } from '../../../../data/public/hand-progression/raise-rules.ts'
+import { isCompleteFrequencyMix } from '../../../../data/public/practice-records.ts'
 import { advanceTablePlay } from './engine/table-play.ts'
 import { dealTableHoldings } from './engine/table-deal.ts'
 import { advanceGtoSolution } from '../../../../data/public/gto-solver.ts'
@@ -42,9 +44,10 @@ import {
   createIdleTable,
   dealHeroHand,
   dealPracticeBoard,
-  dealRandomCardExcluding,
+  drawTrainerBoardTo,
   dealVillainHand,
   evaluateShowdownWinner,
+  trainerRunoutEquity,
   fetchMatchingFlopReports,
   getTrainerInputRanges,
   gradeFrequencyInput,
@@ -63,7 +66,7 @@ import { TrainerStageHeader, TrainerTables } from './table.tsx'
 import { TrainerInspector } from './inspector.tsx'
 import { TrainerStopDialog } from './stop-dialog.tsx'
 import type { GtoSpotAction } from '../../../../data/public/gto-library-types.ts'
-import { BIG_BLIND, dealSparringHand, playSparringAction, sparringOptions, type SparringAction, type SparringHand } from './sparring-hand.ts'
+import { BIG_BLIND, dealSparringHand, playSparringAction, type SparringAction, type SparringHand } from './sparring-hand.ts'
 import { chooseSparringAction, type OpponentStyle } from './sparring-opponent.ts'
 import { TrainerSimulationHistory } from './simulation-controls.tsx'
 import { practiceCopy } from '../copy.ts'
@@ -197,6 +200,8 @@ export function PracticeTrainerView(handle: Handle<{
 }>) {
   const text = (zh: string, en: string) => practiceCopy(handle).text(zh, en)
   let settings: TrainerSettings = { ...DEFAULT_TRAINER_SETTINGS, specificBoard: ['', '', '', '', ''], manualHands: [] }
+  let draftSettings = settings
+  let settingsError = ''
   let settingsTab: TrainerSettingsTab = 'game'
   let settingsDialog: HTMLDialogElement | undefined
   let stopDialog: HTMLDialogElement | undefined
@@ -223,15 +228,22 @@ export function PracticeTrainerView(handle: Handle<{
   let totalHandsDealt = 0
   const actionTimers = new Map<number, ReturnType<typeof setTimeout>>()
   const autoNextTimers = new Map<number, ReturnType<typeof setTimeout>>()
-  const timeBankDeadlines = new Map<number, number>()
   const tableDealSeq = new Map<number, number>()
+  const tableSolves = new Map<number, AbortController>()
   const tableStarts = new Map<number, TrainerDeal>()
-  let timeBankInterval: ReturnType<typeof setInterval> | undefined
   let statusBanner = ''
   let savingSession = false
   let saveError = ''
   let lastQueryApplied = ''
   let initializedBrowser = false
+
+  const openSettings = (tab = settingsTab) => {
+    draftSettings = settings
+    settingsError = ''
+    settingsTab = tab
+    void handle.update()
+    settingsDialog?.showModal()
+  }
 
   const refreshOverallTotals = async () => {
     try {
@@ -332,7 +344,6 @@ export function PracticeTrainerView(handle: Handle<{
   }
 
   const clearTableTimers = (tIdx: number) => {
-    timeBankDeadlines.delete(tIdx)
     const aTimer = actionTimers.get(tIdx)
     if (aTimer !== undefined) {
       clearTimeout(aTimer)
@@ -350,12 +361,11 @@ export function PracticeTrainerView(handle: Handle<{
     for (const t of autoNextTimers.values()) clearTimeout(t)
     actionTimers.clear()
     autoNextTimers.clear()
-    timeBankDeadlines.clear()
-    clearInterval(timeBankInterval)
-    timeBankInterval = undefined
   }
 
   const nextTableDeal = (index: number) => {
+    tableSolves.get(index)?.abort()
+    tableSolves.delete(index)
     clearTableTimers(index)
     const dealSeq = (tableDealSeq.get(index) ?? 0) + 1
     tableDealSeq.set(index, dealSeq)
@@ -376,58 +386,10 @@ export function PracticeTrainerView(handle: Handle<{
     }
   }
 
-  const timeRemainingForActive = () => {
-    const deadline = timeBankDeadlines.get(activeTableIdx)
-    return deadline === undefined || settings.timeBank === 'off'
-      ? null
-      : Math.max(0, Math.ceil((deadline - performance.now()) / 1000))
-  }
-
-  const startTimeBankForTable = (tIdx: number) => {
-    if (!trainerLive || settings.timeBank === 'off') return
-    const now = performance.now()
-    timeBankDeadlines.set(tIdx, now + Number.parseInt(settings.timeBank, 10) * 1000)
-    if (timeBankInterval !== undefined) return
-    let lastTick = now
-    let displayedTime = timeRemainingForActive()
-    timeBankInterval = setInterval(() => {
-      const now = performance.now()
-      const elapsed = now - lastTick
-      lastTick = now
-      if (settings.timeBank === 'off') timeBankDeadlines.clear()
-      const paused = settingsDialog?.open || stopDialog?.open || savingSession
-      for (const [index, deadline] of timeBankDeadlines) {
-        if (paused) {
-          timeBankDeadlines.set(index, deadline + elapsed)
-          continue
-        }
-        if (deadline > now) continue
-        timeBankDeadlines.delete(index)
-        const table = tables[index]
-        const hand = table?.simulation
-        if (hand?.actor === 0) {
-          const options = sparringOptions(hand)
-          if (options) submitSimulationAction(index, hand, hand.history.length, { kind: options.call ? 'fold' : 'check' })
-          continue
-        }
-        const firstAction = table?.spot?.actions[0]
-        if (table?.phase !== 'awaiting_action' || !firstAction) continue
-        if (settings.inputMode === 'frequency') void submitFrequencyAction(index)
-        else void submitTableAction(index, firstAction.code)
-      }
-      if (timeBankDeadlines.size === 0) {
-        clearInterval(timeBankInterval)
-        timeBankInterval = undefined
-      }
-      const remaining = timeRemainingForActive()
-      if (remaining !== displayedTime) {
-        displayedTime = remaining
-        void handle.update()
-      }
-    }, 100)
-  }
-
   const beginTableDecision = (table: TrainerTableState) => {
+    table.lastDecision = null
+    table.studyHref = undefined
+    table.rngRoll = rollRngDice()
     const actions = table.spot?.actions ?? []
     const hand = table.spot && lookupHandStrategy(table.spot, table.heroHole)
     if (hand && (hand.source === 'unavailable' || !actions.every(a => Number.isFinite(hand.actionEvs[a.code])))) {
@@ -435,8 +397,19 @@ export function PracticeTrainerView(handle: Handle<{
       table.error = text('当前底牌缺少可用的策略数据，无法评分。', 'There is no strategy data for these hole cards, so this decision cannot be scored.')
       return
     }
+    if (table.spot && hand && hand.source !== 'unavailable') {
+      const spot = table.spot
+      table.studyHref = buildSolutionsUrl({ ...table, board: table.boardCards.join(''), review: {
+        hole: table.heroHole, hero: table.heroPos, villain: table.villainPos, pot: table.potBb,
+        heroStack: table.heroStackBb, villainStack: table.villainStackBb, toCall: table.facingBetBb ?? 0,
+        source: table.sourceMode, granularity: hand.source, potType: table.potType,
+        solutionId: spot.solverProvenance?.solutionId ?? spot.spotKey,
+        algorithm: spot.fullTreeEvidence?.algorithm ?? spot.solverCursor?.root.compactAlgorithm,
+        ranges: spot.seatRanges ?? spot.solverCursor?.ranges ?? table.rangeOverrides ?? {},
+        actions: actions.map(a => ({ label: a.label, probability: hand.probs[a.code]!, ev: hand.actionEvs[a.code]! })),
+      } })
+    }
     table.freqInputs = Object.fromEntries(actions.map((action, i) => [action.code, i === 0 ? 100 : 0]))
-    if (actions.length > 0) startTimeBankForTable(table.tableIndex)
   }
 
   const invalidateTable = (index: number) => {
@@ -482,9 +455,7 @@ export function PracticeTrainerView(handle: Handle<{
         }, settings.autoNextHand === 'instant' ? 250 : 3000)
         autoNextTimers.set(index, timer)
       }
-    } else if (hand.actor === 0) {
-      startTimeBankForTable(index)
-    } else {
+    } else if (hand.actor !== 0) {
       const delay = settings.gameSpeed === 'instant' ? 60 : settings.gameSpeed === 'fast' ? 150 : 300
       const scheduleOpponent = () => {
         actionTimers.set(index, setTimeout(() => {
@@ -544,31 +515,37 @@ export function PracticeTrainerView(handle: Handle<{
     if (!tbl || savingSession || handLimitReached()) return
     archiveInterruptedHand(tbl)
     const dealSeq = nextTableDeal(tIdx)
+    const controller = new AbortController()
+    tableSolves.set(tIdx, controller)
     tbl.phase = 'loading'
     tbl.error = ''
     tbl.lastDecision = null
     tbl.spot = null
+    tbl.studyHref = undefined
     tbl.settlementNote = ''
     tbl.villainRevealed = false
     void handle.update()
 
     try {
       const bp = fixed.blueprint ?? pickSpotBlueprint(settings, gameModes)
-      const reports = !fixed.board && settings.startSpot !== 'preflop' ? await fetchMatchingFlopReports(bp, settings) : []
+      const reports = !fixed.board && settings.startSpot !== 'preflop' && settings.subset === 'all' ? await fetchMatchingFlopReports(bp, settings) : []
       if (handle.signal.aborted || tableDealSeq.get(tIdx) !== dealSeq) return
       const boardCards = fixed.board?.slice() ?? dealPracticeBoard(settings, reports)
       const boardStr = boardCards.join('')
+      const reserved = [...boardCards, ...settings.specificBoard.slice(boardCards.length).filter(Boolean)]
       const street: TrainerTableState['street'] =
         boardCards.length >= 5 ? 'river' : boardCards.length === 4 ? 'turn' : boardCards.length === 3 ? 'flop' : 'preflop'
       const stackBb = Number(bp.depth) || settings.customStackBb || 100
-      const manualHeadsUp = settings.startSpot === 'custom' && settings.customHistorySpot === null && !/^PLO/i.test(bp.gametype) && settings.seatCount === 2
-      const replay = manualHeadsUp ? undefined : simulateHandProgression({
+      const replay = bp.customPotWithoutHistory ? undefined : simulateHandProgression({
         ...bp, board: boardStr, fallbackPotBb: bp.potBb, fallbackStackBb: stackBb,
       })
       const progression = replay && replay.street === street &&
         !replay.preflop.disallowedOpeningLimp &&
         ![replay.preflop, replay.flop, replay.turn, replay.river].some(({ invalidAction }) => invalidAction) &&
         (street === 'preflop' || replay.preflop.readyForFlop) ? replay : undefined
+      if (replay && (!progression || progression[street].closed || bp.actorPos !== progression.actorPos || bp.villainPos !== progression.villainPos)) {
+        throw new Error(text('行动线和待决策座位不一致，请检查场景设置。', 'The action history does not lead to the requested seats.'))
+      }
       const stacks = progression?.[street].remainingBySeat
       const potBb = progression?.currentPotBb ?? bp.potBb
       const facingBetBb = progression?.actorPos === bp.actorPos ? progression.facingBetBb : bp.facingBetBb
@@ -578,6 +555,7 @@ export function PracticeTrainerView(handle: Handle<{
 
       const overrides = customRangeOverrides()
       const resolved = await resolveTrainerSpotSolution({
+        signal: controller.signal,
         tableModel: settings.seatCount > 2,
         gametype: bp.gametype,
         depth: bp.depth,
@@ -601,16 +579,19 @@ export function PracticeTrainerView(handle: Handle<{
       })
       if (handle.signal.aborted || tableDealSeq.get(tIdx) !== dealSeq) return
 
-      const heroHole = fixed.hero ?? dealHeroHand(settings, resolved.spot, boardCards)
       const heroPos = resolved.spot.actorPos || bp.actorPos
       const villainPos = resolved.spot.villainPos || bp.villainPos
       const seatRanges = resolved.spot.seatRanges
+      const opponentRange = !seatRanges ? resolved.spot.solverCursor?.ranges[villainPos] ??
+        getTrainerInputRanges({ ...bp, ...overrides, board: boardStr, actorPos: heroPos, villainPos }).villainRange : undefined
+      const heroHole = fixed.hero ?? dealHeroHand(settings, resolved.spot, reserved, Math.random, opponentRange)
       const count = /^PLO5/i.test(bp.gametype) ? 5 : /^PLO4/i.test(bp.gametype) ? 4 : 2
-      const holdings = seatRanges ? dealTableHoldings(boardCards, seatRanges, count,
+      if (heroHole.length !== count || new Set([...reserved, ...heroHole]).size !== reserved.length + count) {
+        throw new Error(text('固定底牌与公共牌冲突或张数错误。', 'The fixed hole cards conflict with the board or have the wrong length.'))
+      }
+      const holdings = seatRanges ? dealTableHoldings(reserved, seatRanges, count,
         { ...fixed.holdings, [heroPos]: heroHole, ...(fixed.villain ? { [villainPos]: fixed.villain } : {}) }) : undefined
-      const villainHole = holdings?.[villainPos] ?? fixed.villain ?? dealVillainHand(boardCards, heroHole,
-        resolved.spot.solverCursor?.ranges[villainPos] ?? getTrainerInputRanges({ ...bp, ...overrides, board: boardStr,
-          actorPos: heroPos, villainPos }).villainRange)
+      const villainHole = holdings?.[villainPos] ?? fixed.villain ?? dealVillainHand(reserved, heroHole, opponentRange)
       const callAction = resolved.spot.actions.find((a) => a.kind === 'call')
       const resolvedFacingBetBb = callAction
         ? progression?.actorPos === heroPos ? progression.facingBetBb : Number(callAction.sizeBb ?? facingBetBb)
@@ -631,7 +612,7 @@ export function PracticeTrainerView(handle: Handle<{
         depth: bp.depth,
         potType: bp.potType,
         street,
-        boardCards,
+        boardCards, boardPins: [...settings.specificBoard],
         heroPos,
         villainPos,
         heroRelPos: holdings ? holdemActorRole(heroPos, villainPos) : bp.heroRelPos,
@@ -651,8 +632,7 @@ export function PracticeTrainerView(handle: Handle<{
         riverActions: bp.riverActions,
         historySpot: bp.historySpot,
         spot: resolved.spot,
-        rngRoll: rollRngDice(),
-        trail: progression ? startingTrail(progression, bp, heroPos) : bp.initialTrail.map((step) => ({ ...step })),
+        trail: progression ? startingTrail(progression, bp, heroPos) : [],
         lastDecision: null,
         settlementNote: '',
         sourceMode: resolved.sourceMode,
@@ -713,16 +693,7 @@ export function PracticeTrainerView(handle: Handle<{
     tbl: TrainerTableState, res: NonNullable<TrainerTableState['lastDecision']>,
     result?: PracticeHandResult, frequencies?: Record<string, number>,
   ) => {
-    const spotUrl = buildSolutionsUrl({
-      gametype: tbl.gametype,
-      depth: tbl.depth,
-      board: tbl.boardCards.join(''),
-      preflopActions: tbl.preflopActions,
-      flopActions: tbl.flopActions,
-      turnActions: tbl.turnActions,
-      riverActions: tbl.riverActions,
-      historySpot: tbl.historySpot,
-    })
+    const spotUrl = tbl.studyHref!
 
     const item: SessionTelemetryHand = {
       id: crypto.randomUUID(),
@@ -778,6 +749,12 @@ export function PracticeTrainerView(handle: Handle<{
   ): Promise<PracticeHandResult | undefined> => {
     if (handle.signal.aborted || !trainerLive || tableDealSeq.get(tbl.tableIndex) !== dealSeq) return
 
+    if (settings.gameMode === 'spot') {
+      tbl.phase = 'hand_complete'
+      tbl.settlementNote = text('单点训练完成', 'Decision complete') + (tbl.lastDecision ? ` · ${practiceCopy(handle).grade(tbl.lastDecision.grade)}` : '')
+      return { kind: 'exercise', potBb: tbl.potBb }
+    }
+
     // Folding leaves any chips already wagered this street on the table.
     if (chosenAction.kind === 'fold') {
       tbl.phase = 'hand_complete'
@@ -786,16 +763,12 @@ export function PracticeTrainerView(handle: Handle<{
     }
     const isCall = chosenAction.kind === 'call'
     const overrides = customRangeOverrides()
-    if (settings.gameMode === 'spot') {
-      tbl.phase = 'hand_complete'
-      tbl.settlementNote = text('单点训练完成', 'Decision complete') + (tbl.lastDecision ? ` · ${practiceCopy(handle).grade(tbl.lastDecision.grade)}` : '')
-      return { kind: 'exercise', potBb: tbl.potBb }
-    }
-
+    const signal = tableSolves.get(tbl.tableIndex)?.signal
     if (tbl.holdings) {
       const outcome = await advanceTablePlay(tbl, heroPostflop?.code ?? chosenAction.code, settings,
-        () => !handle.signal.aborted && trainerLive && tableDealSeq.get(tbl.tableIndex) === dealSeq)
+        () => !handle.signal.aborted && trainerLive && tableDealSeq.get(tbl.tableIndex) === dealSeq, signal)
       if (tbl.phase === 'awaiting_action') beginTableDecision(tbl)
+      if (outcome?.kind === 'exercise') tbl.settlementNote = text('本街练习完成', 'Street exercise complete')
       return outcome
     }
 
@@ -830,12 +803,13 @@ export function PracticeTrainerView(handle: Handle<{
     const streetClosed = heroPreflop?.closed ?? (isCall || (chosenAction.kind === 'check' && tbl.heroRelPos === 'IP'))
 
     // Otherwise Villain genuinely acts on the current street using GTO solver frequencies!
-    if (!streetClosed && tbl.villainStackBb > 0.05) {
+    if (!streetClosed && tbl.villainStackBb > CHIP_EPSILON_BB) {
       if (heroPutIn > 0) void handle.update()
       const villainPaid = tbl.streetCommitted[tbl.villainPos] ?? 0
       const vilFacingBb = Math.max(0, Number((Math.max(0, ...Object.values(tbl.streetCommitted)) - villainPaid).toFixed(2)))
       const vilRelPos: 'IP' | 'OOP' = tbl.heroRelPos === 'OOP' ? 'IP' : 'OOP'
       const vilResolved = await resolveTrainerSpotSolution({
+        signal,
         continuation,
         gametype: tbl.gametype,
         depth: tbl.depth,
@@ -890,11 +864,11 @@ export function PracticeTrainerView(handle: Handle<{
           const heroToCall = Math.max(0, Number(((tbl.streetCommitted[tbl.villainPos] ?? 0) - (tbl.streetCommitted[tbl.heroPos] ?? 0)).toFixed(2)))
           applyStreetAddition(villainPostflop?.code ?? vAct.code)
 
-          if (heroToCall > 0 && tbl.heroStackBb > 0.05) {
+          if (heroToCall > 0 && tbl.heroStackBb > CHIP_EPSILON_BB) {
             tbl.facingBetBb = heroToCall
-            tbl.rngRoll = rollRngDice()
             void handle.update()
             const heroResp = await resolveTrainerSpotSolution({
+              signal,
               continuation,
               gametype: tbl.gametype,
               depth: tbl.depth,
@@ -937,30 +911,27 @@ export function PracticeTrainerView(handle: Handle<{
       river: null,
     }
     const targetStreet = nextStreet[tbl.street]
-    const allInRunout = tbl.heroStackBb <= 0.05 || tbl.villainStackBb <= 0.05
-    if (!targetStreet || allInRunout || (settings.gameMode === 'street' && tbl.street !== 'preflop')) {
+    const allInRunout = tbl.heroStackBb <= CHIP_EPSILON_BB || tbl.villainStackBb <= CHIP_EPSILON_BB
+    if (!targetStreet || allInRunout || settings.gameMode === 'street') {
       if (allInRunout || settings.gameMode === 'full_hand') tbl.streetCommitted = {}
       if (allInRunout && tbl.boardCards.length < 5) {
-        const usedAllIn = new Set([...tbl.boardCards, ...tbl.heroHole, ...tbl.villainHole])
-        while (tbl.boardCards.length < 5) {
-          const c = dealRandomCardExcluding(usedAllIn)
-          usedAllIn.add(c)
-          tbl.boardCards = [...tbl.boardCards, c]
-        }
+        drawTrainerBoardTo(tbl.boardCards, 5, [...tbl.heroHole, ...tbl.villainHole], tbl.boardPins)
       }
       tbl.villainRevealed = true
-      const winner = evaluateShowdownWinner(tbl.boardCards, tbl.heroHole, tbl.villainHole)
       tbl.phase = 'hand_complete'
-      const prefix = tbl.boardCards.length >= 5 ? text('摊牌', 'Showdown') : text('本街结束（按后续发牌权益评估）', 'End of street (runout equity)')
-      tbl.settlementNote =
-        winner === 'hero'
-          ? text(`${prefix}：你（${tbl.heroHole.join('')}）赢得 ${tbl.potBb} BB`, `${prefix}: You (${tbl.heroHole.join('')}) won ${tbl.potBb} BB`)
-          : winner === 'villain'
-            ? text(`${prefix}：对手（${tbl.villainHole.join('')}）赢得 ${tbl.potBb} BB`, `${prefix}: Opponent (${tbl.villainHole.join('')}) won ${tbl.potBb} BB`)
-            : text(`${prefix}：平分底池 ${tbl.potBb} BB`, `${prefix}: Split pot of ${tbl.potBb} BB`)
-      return tbl.boardCards.length === 5
-        ? { kind: 'showdown', winner: winner === 'tie' ? 'split' : winner, potBb: tbl.potBb }
-        : { kind: 'exercise', potBb: tbl.potBb }
+      if (tbl.boardCards.length < 5) {
+        tbl.settlementNote = text('本街练习完成', 'Street exercise complete')
+        if (tbl.boardCards.length >= 3) {
+          const equity = (100 * trainerRunoutEquity(tbl.boardCards, tbl.heroHole, tbl.villainHole)).toFixed(1)
+          tbl.settlementNote += text(` · 对阵这手底牌的摊牌权益 ${equity}%`, ` · Showdown equity against this hand: ${equity}%`)
+        }
+        return { kind: 'exercise', potBb: tbl.potBb }
+      }
+      const winner = evaluateShowdownWinner(tbl.boardCards, tbl.heroHole, tbl.villainHole)
+      tbl.settlementNote = winner === 'hero' ? text(`摊牌，你赢得 ${tbl.potBb} BB`, `Showdown · You won ${tbl.potBb} BB`)
+        : winner === 'villain' ? text(`摊牌，对手赢得 ${tbl.potBb} BB`, `Showdown · Opponent won ${tbl.potBb} BB`)
+        : text(`摊牌，平分底池 ${tbl.potBb} BB`, `Showdown · Split pot of ${tbl.potBb} BB`)
+      return { kind: 'showdown', winner: winner === 'tie' ? 'split' : winner, potBb: tbl.potBb }
     }
 
     // Prepare transition to next street
@@ -981,17 +952,11 @@ export function PracticeTrainerView(handle: Handle<{
     }
 
     // Deal new board cards for next street
-    const used = new Set([...tbl.boardCards, ...tbl.heroHole, ...tbl.villainHole])
-    const cardsToAdd = targetStreet === 'flop' ? 3 : 1
-    for (let i = 0; i < cardsToAdd; i++) {
-      const c = dealRandomCardExcluding(used)
-      used.add(c)
-      tbl.boardCards = [...tbl.boardCards, c]
-    }
+    drawTrainerBoardTo(tbl.boardCards, targetStreet === 'flop' ? 3 : targetStreet === 'turn' ? 4 : 5,
+      [...tbl.heroHole, ...tbl.villainHole], tbl.boardPins)
     tbl.street = targetStreet
     tbl.streetCommitted = {}
     tbl.facingBetBb = 0
-    tbl.rngRoll = rollRngDice()
 
     const effNextStack = Math.max(1, Math.min(tbl.heroStackBb, tbl.villainStackBb) || 40)
 
@@ -999,6 +964,7 @@ export function PracticeTrainerView(handle: Handle<{
     let nextFacingBetBb = 0
     if (tbl.heroRelPos === 'IP') {
       const vilOopRoot = await resolveTrainerSpotSolution({
+        signal,
         continuation,
         gametype: tbl.gametype,
         depth: tbl.depth,
@@ -1038,6 +1004,7 @@ export function PracticeTrainerView(handle: Handle<{
 
     tbl.facingBetBb = nextFacingBetBb
     const resolved = await resolveTrainerSpotSolution({
+      signal,
       continuation,
       gametype: tbl.gametype,
       depth: tbl.depth,
@@ -1068,7 +1035,7 @@ export function PracticeTrainerView(handle: Handle<{
   const beginActionSubmission = (tIdx: number, mode: TrainerSettings['inputMode']) => {
     if (settings.inputMode !== mode) return
     const tbl = tables[tIdx]
-    if (savingSession || stopDialog?.open || !tbl || !tbl.spot || tbl.phase !== 'awaiting_action') return
+    if (savingSession || settingsDialog?.open || stopDialog?.open || !tbl || !tbl.spot || tbl.phase !== 'awaiting_action') return
     if (handLimitReached() && !playedHandKeys.has(tbl.handWriteKey)) return
     clearTableTimers(tIdx)
     const dealSeq = tableDealSeq.get(tIdx) ?? 0
@@ -1140,6 +1107,7 @@ export function PracticeTrainerView(handle: Handle<{
     const submission = beginActionSubmission(tIdx, 'frequency')
     if (!submission) return
     const { tbl, spot, dealSeq } = submission
+    if (!isCompleteFrequencyMix(tbl.freqInputs, spot.actions.map(a => a.code))) return
     const res = gradeFrequencyInput({
       spot,
       heroHole: tbl.heroHole,
@@ -1255,7 +1223,8 @@ export function PracticeTrainerView(handle: Handle<{
       ...(cfg.potType ? { preflopAction: cfg.potType as TrainerSettings['preflopAction'] } : {}),
       ...(cfg.heroPos ? { heroPos: cfg.heroPos as TrainerSettings['heroPos'] } : {}),
       ...(cfg.villainPos ? { villainPos: cfg.villainPos as TrainerSettings['villainPos'] } : {}),
-      ...(cfg.preflopActions ? { customPreflopActions: String(cfg.preflopActions) } : {}),
+      customPreflopActions: String(cfg.preflopActions ?? ''),
+      customFlopActions: '', customTurnActions: '', customRiverActions: '', customHistorySpot: null,
     }
     if (autoStart) await startTrainingSession()
     if (activeDrill?.id === drill.id) {
@@ -1296,18 +1265,9 @@ export function PracticeTrainerView(handle: Handle<{
       const tbl = tables[activeTableIdx]
       if (!tbl) return
 
-      if (!tbl.simulation && e.shiftKey && (e.key === 'S' || e.key === 's')) {
+      if (tbl.studyHref && !tbl.simulation && e.shiftKey && (e.key === 'S' || e.key === 's')) {
         e.preventDefault()
-        window.location.href = buildSolutionsUrl({
-          gametype: tbl.gametype,
-          depth: tbl.depth,
-          board: tbl.boardCards.join(''),
-          preflopActions: tbl.preflopActions,
-          flopActions: tbl.flopActions,
-          turnActions: tbl.turnActions,
-          riverActions: tbl.riverActions,
-          historySpot: tbl.historySpot,
-        })
+        window.location.href = tbl.studyHref
         return
       }
 
@@ -1355,7 +1315,7 @@ export function PracticeTrainerView(handle: Handle<{
 
     if (urlInit.openSettingsModal) {
       await handle.update()
-      settingsDialog?.showModal()
+      openSettings()
     } else {
       void handle.update()
     }
@@ -1395,18 +1355,7 @@ export function PracticeTrainerView(handle: Handle<{
     const sessionGrades = { best: 0, correct: 0, inaccuracy: 0, mistake: 0, blunder: 0 }
     for (const h of sessionHands) sessionGrades[h.grade]++
 
-    const currentStudyHref = activeTbl
-      ? buildSolutionsUrl({
-          gametype: activeTbl.gametype,
-          depth: activeTbl.depth,
-          board: activeTbl.boardCards.join(''),
-          preflopActions: activeTbl.preflopActions,
-          flopActions: activeTbl.flopActions,
-          turnActions: activeTbl.turnActions,
-          riverActions: activeTbl.riverActions,
-          historySpot: activeTbl.historySpot,
-        })
-      : routes.study.strategy.href()
+    const currentStudyHref = trainerLive ? activeTbl?.studyHref : undefined
 
     const gridColsClass =
       tables.length === 1 ? 'grid-cols-1' : 'grid-cols-1 xl:grid-cols-2'
@@ -1492,15 +1441,10 @@ export function PracticeTrainerView(handle: Handle<{
             activeTbl={activeTbl}
             settings={settings}
             sessionTotal={simulationSession?.completed ?? sessionTotal}
-            timeRemainingSec={timeRemainingForActive()}
-            onOpenSettings={() => settingsDialog?.showModal()}
+            onOpenSettings={() => openSettings()}
             trainerLive={trainerLive}
             simulationStyle={simulationSession?.style ?? (!trainerLive ? trainerSimulationStyle(settings) : null)}
-            onOpenTableSettings={() => {
-              settingsTab = 'modes'
-              void handle.update()
-              settingsDialog?.showModal()
-            }}
+            onOpenTableSettings={() => openSettings('modes')}
             onOpenStopDialog={() => stopDialog?.showModal()}
             currentStudyHref={currentStudyHref}
             onSettingsClick={onSettingsClick}
@@ -1519,7 +1463,11 @@ export function PracticeTrainerView(handle: Handle<{
             activeTableIdx={activeTableIdx}
             trainerLive={trainerLive}
             settings={settings}
-            startTrainingSession={startTrainingSession}
+            startTrainingSession={(mode) => {
+              settings = { ...settings, opponentStyle: mode === 'gto' ? 'gto' :
+                settings.opponentStyle === 'gto' ? 'balanced' : settings.opponentStyle }
+              return startTrainingSession()
+            }}
             submitFrequencyAction={submitFrequencyAction}
             actionToneColor={actionToneColor}
             submitTableAction={submitTableAction}
@@ -1559,7 +1507,8 @@ export function PracticeTrainerView(handle: Handle<{
 
         {/* All Settings 5-Tab Modal */}
         <TrainerSettingsModal
-          settings={settings}
+          settings={draftSettings}
+          error={settingsError}
           gameModes={gameModes}
           activeTab={settingsTab}
           dialogRef={(el) => {
@@ -1570,16 +1519,31 @@ export function PracticeTrainerView(handle: Handle<{
             void handle.update()
           }}
           onUpdate={(patch) => {
-            settings = { ...settings, ...patch }
-            if (!trainerLive) syncTablesCount()
+            const nodeFilters = ['gametype', 'startSpot', 'street', 'preflopAction', 'heroPos', 'villainPos', 'relPos', 'swapPositions', 'seatCount'] as const
+            if (nodeFilters.some(key => patch[key] !== undefined && patch[key] !== draftSettings[key])) {
+              draftSettings = { ...draftSettings, customPreflopActions: '', customFlopActions: '', customTurnActions: '', customRiverActions: '', customHistorySpot: null }
+            }
+            draftSettings = { ...draftSettings, ...patch }
+            settingsError = ''
             void handle.update()
           }}
           onReset={() => {
-            settings = { ...DEFAULT_TRAINER_SETTINGS, specificBoard: ['', '', '', '', ''], manualHands: [] }
-            if (!trainerLive) syncTablesCount()
+            draftSettings = { ...DEFAULT_TRAINER_SETTINGS, specificBoard: ['', '', '', '', ''], manualHands: [] }
+            settingsError = ''
             void handle.update()
           }}
           onApplyAndStart={() => {
+            if (!trainerSimulationStyle(draftSettings)) {
+              try {
+                pickSpotBlueprint(draftSettings, gameModes)
+                dealPracticeBoard(draftSettings, [])
+              } catch (error) {
+                settingsError = error instanceof Error ? error.message : String(error)
+                void handle.update()
+                return
+              }
+            }
+            settings = draftSettings
             closeTopLayerDialog(settingsDialog)
             void startTrainingSession()
           }}

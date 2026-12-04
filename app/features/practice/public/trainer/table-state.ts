@@ -56,6 +56,7 @@ export interface TrainerTableState {
   potType: string
   street: 'preflop' | 'flop' | 'turn' | 'river'
   boardCards: string[]
+  boardPins?: string[]
   heroPos: string
   villainPos: string
   heroRelPos: 'IP' | 'OOP'
@@ -73,6 +74,7 @@ export interface TrainerTableState {
   riverActions: string
   historySpot: number
   spot: SpotSolutionPayload | null
+  studyHref?: string
   freqInputs: Record<string, number>
   rngRoll: number
   trail: TrainerActionTrailStep[]

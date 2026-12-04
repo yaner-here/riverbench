@@ -8,6 +8,8 @@ import {
   dealHeroHand,
   dealPracticeBoard,
   evaluateShowdownWinner,
+  trainerRunoutEquity,
+  drawTrainerBoardTo,
   fetchMatchingFlopReports,
   getTrainerInputRanges,
   gradeFrequencyInput,
@@ -362,6 +364,11 @@ test('RNG dice (0-100) maps cumulative GTO frequencies so best move depends on d
   expect(freqGrade.grade).toBe('best')
   expect(freqGrade.gtoScore).toBe(100)
 
+  const invalidMixes: Record<string, number>[] = [{ X: 0, B33: 0, B75: 0 }, { X: 25, B33: 25 }, { X: 100, B75: 5 }, { bad: 100 }]
+  for (const userFreqs of invalidMixes) {
+    expect(() => gradeFrequencyInput({ spot, heroHole: ['As', 'Ks'], userFreqs })).toThrow('100%')
+  }
+
   const equalEvSpot: SpotSolutionPayload = {
     ...spot,
     matrix: {
@@ -385,9 +392,73 @@ test('RNG dice (0-100) maps cumulative GTO frequencies so best move depends on d
   expect(equalEvFreqGrade.evLossBb).toBe(0)
 })
 
-test('showdown identifies the winner on a flop or turn', () => {
-  expect(evaluateShowdownWinner(['Ts', '7h', '3s'], ['As', 'Ad'], ['Ks', 'Kd'])).toBe('hero')
-  expect(evaluateShowdownWinner(['Ts', '7h', '3s', '2c'], ['Ks', 'Kd'], ['As', 'Ad'])).toBe('villain')
+test('street equity counts split pots and only a complete board settles showdown', () => {
+  const turn = ['As', '7d', '2c', '9h']
+  const hero = ['Ah', 'Ad']
+  const villain = ['7h', '7s']
+  expect(trainerRunoutEquity(turn, hero, villain)).toBeCloseTo(43 / 44, 12)
+  expect(() => evaluateShowdownWinner(turn, hero, villain)).toThrow('五张')
+  expect(evaluateShowdownWinner([...turn, '7c'], hero, villain)).toBe('villain')
+  expect(evaluateShowdownWinner([...turn, '9d'], hero, villain)).toBe('hero')
+  expect(trainerRunoutEquity(['As', 'Ks', 'Qs', 'Js', 'Ts'], ['2d', '3d'], ['4d', '5d'])).toBe(.5)
+})
+
+test('seat and pot filters select playable lines with an open decision on the requested street', () => {
+  for (const street of ['flop', 'turn', 'river'] as const) {
+    const settings = { ...DEFAULT_TRAINER_SETTINGS, heroPos: 'UTG', villainPos: 'HJ', street } as const
+    const bp = pickSpotBlueprint(settings, [], () => 0)
+    expect(bp).toMatchObject({ actorPos: 'UTG', villainPos: 'HJ', preflopActions: 'R2.5-C-F-F-F-F', heroRelPos: 'OOP' })
+    expect(bp.flopActions).toBe(street === 'flop' ? '' : 'X-X')
+    expect(pickSpotBlueprint({ ...settings, swapPositions: true }, [], () => 0)).toMatchObject({ actorPos: 'HJ', villainPos: 'UTG' })
+  }
+  const settings = { ...DEFAULT_TRAINER_SETTINGS }
+  expect(pickSpotBlueprint({ ...settings, preflopAction: 'iso' }, []).preflopActions).toBe('F-F-F-F-C-R3.5-C')
+  expect(pickSpotBlueprint({ ...settings, preflopAction: 'squeeze' }, []).preflopActions).toBe('F-F-R2.5-C-F-R11-C-F')
+  expect(() => pickSpotBlueprint({ ...settings, heroPos: 'UTG', villainPos: 'UTG' }, [])).toThrow('没有符合')
+})
+
+test('incompatible pins or textures never fall through to unfiltered random cards', () => {
+  const mono = { ...DEFAULT_TRAINER_SETTINGS, suitClass: 'monotone' } as const
+  expect(() => dealPracticeBoard({ ...mono, specificBoard: ['As', 'Kh', '', '', ''] }, [], () => 0)).toThrow('筛选')
+  expect(() => dealPracticeBoard({ ...mono, specificBoard: ['As', 'Kh', '2d', '', ''] }, [])).toThrow('筛选')
+  expect(() => dealPracticeBoard({ ...mono, specificBoard: ['As', 'As', '', '', ''] }, [])).toThrow('重复')
+  const board = dealPracticeBoard({ ...mono, highCard: 'A', midCard: 'K', lowCard: '2', specificBoard: ['As', '', '', '', ''] }, [], () => 0)
+  expect(new Set(board)).toEqual(new Set(['As', 'Ks', '2s']))
+})
+
+test('a board subset honors exact card pins, including their order and future blockers', () => {
+  const s = { ...DEFAULT_TRAINER_SETTINGS, subset: '25', street: 'turn' } as const
+  expect(dealPracticeBoard({ ...s, specificBoard: ['7c', 'As', 'Kd', 'Qh', ''] }, [])).toEqual(['7c', 'As', 'Kd', 'Qh'])
+  expect(() => dealPracticeBoard({ ...s, specificBoard: ['As', 'Ks', '2s', '', ''] }, [])).toThrow('子集')
+  expect(() => dealPracticeBoard({ ...s, specificBoard: ['7c', 'Kd', '', 'As', ''] }, [])).toThrow('子集')
+})
+
+test('a future pinned card stays reserved and is revealed only on its street', () => {
+  const pins: [string, string, string, string, string] = ['As', '7d', '2c', '', '7c']
+  const board = dealPracticeBoard({ ...DEFAULT_TRAINER_SETTINGS, specificBoard: pins }, [])
+  expect(board).toEqual(['As', '7d', '2c'])
+  const holes = ['Ah', 'Ad', '7h', '7s']
+  drawTrainerBoardTo(board, 4, holes, pins)
+  expect(board).toHaveLength(4)
+  expect(board).not.toContain('7c')
+  drawTrainerBoardTo(board, 5, holes, pins)
+  expect(board[4]).toBe('7c')
+  expect(new Set([...holes, ...board]).size).toBe(9)
+})
+
+test('named non-six-handed drills use their own open size and reach the advertised hero seat', () => {
+  const bp = pickSpotBlueprint({ ...DEFAULT_TRAINER_SETTINGS, gametype: 'Spins3mGeneral_NoLimp', depth: '20',
+    customPreflopActions: 'R2-F-C', heroPos: 'BTN', villainPos: 'BB' }, [])
+  expect(bp).toMatchObject({ preflopActions: 'R2-F-C', flopActions: 'X', actorPos: 'BTN', villainPos: 'BB', potBb: 4.5 })
+})
+
+test('custom pots replay supplied histories and use the entered pot only for standalone decisions', () => {
+  const settings = { ...DEFAULT_TRAINER_SETTINGS, startSpot: 'custom', customPotBb: 25, customStackBb: 50 } as const
+  const manual = pickSpotBlueprint(settings, [])
+  expect(manual).toMatchObject({ customPotWithoutHistory: true, potBb: 25, depth: '50', preflopActions: '' })
+  const fromHistory = pickSpotBlueprint({ ...settings, customPreflopActions: 'F-F-F-R2.5-F-C' }, [])
+  expect(fromHistory.customPotWithoutHistory).toBeUndefined()
+  expect(fromHistory).toMatchObject({ preflopActions: 'F-F-F-R2.5-F-C', potBb: 5.5 })
 })
 
 test('flop dealing honors all three rank filters', () => {

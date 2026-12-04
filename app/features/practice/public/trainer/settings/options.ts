@@ -43,7 +43,6 @@ export const BOARD_SUBSET_OPTIONS = [
   { value: '25', label: '25', labelEn: '25' },
   { value: '49', label: '49', labelEn: '49' },
   { value: '85', label: '85', labelEn: '85' },
-  { value: '184', label: '184', labelEn: '184' },
 ] as const
 
 export const BOARD_RANK_OPTIONS = ['all', 'A', 'K', 'Q', 'J', 'T', '9', '8', '7', '6', '5', '4', '3', '2'] as const

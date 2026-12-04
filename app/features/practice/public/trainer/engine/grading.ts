@@ -1,3 +1,4 @@
+import { isCompleteFrequencyMix } from '../../../../../data/public/practice-records.ts'
 import { parseOmahaStudyRange } from '../../../../../data/public/omaha-range.ts'
 import { classifyOmahaBucket } from '../../../../../data/public/browser-cfr/ranges.ts'
 import type { GtoSpotAction } from '../../../../../data/public/gto-library-types.ts'
@@ -213,6 +214,9 @@ export function gradeFrequencyInput(params: {
   userFreqs: Record<string, number> // 0..100 percentages
 }): TrainerDecisionResult {
   const { spot, heroHole, userFreqs } = params
+  if (!isCompleteFrequencyMix(userFreqs, spot.actions.map(a => a.code))) {
+    throw new Error('各合法动作的频率之和必须为 100%。')
+  }
   const { handCls, source, probs, actionEvs } = lookupHandStrategy(spot, heroHole)
   if (source === 'unavailable') throw new Error('当前底牌缺少策略数据，无法评分。')
   if (spot.actions.some(a => !Number.isFinite(actionEvs[a.code]))) throw new Error('当前底牌缺少逐行动 EV，无法评分。')

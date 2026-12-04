@@ -158,3 +158,9 @@ export interface RangeBuilderAttemptRecord {
   userGridJson: string
   createdAt: number
 }
+
+export function isCompleteFrequencyMix(weights: Record<string, number>, legalCodes = Object.keys(weights)): boolean {
+  const entries = Object.entries(weights)
+  return entries.every(([code, p]) => legalCodes.includes(code) && Number.isFinite(p) && p >= 0 && p <= 100) &&
+    Math.abs(entries.reduce((total, [, p]) => total + p, 0) - 100) < 1e-8
+}

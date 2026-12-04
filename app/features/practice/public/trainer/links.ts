@@ -1,3 +1,4 @@
+import type { TrainerDecisionReview } from '../../../../data/public/trainer-review.ts'
 import type { TrainerSettings } from './settings/model.ts'
 import { SEAT_POSITIONS } from './settings/options.ts'
 import type { SeatPos } from '../types.ts'
@@ -121,11 +122,13 @@ export function buildSolutionsUrl(params: {
   turnActions?: string
   riverActions?: string
   historySpot?: number
+  review?: TrainerDecisionReview
 }): string {
   const sp = new URLSearchParams()
   sp.set('gametype', params.gametype || 'Cash6mGeneral_6mNL50R50')
   sp.set('depth', params.depth || '100')
-  sp.set('solution_type', 'library')
+  if (params.review) sp.set('trainer_review', '1')
+  else sp.set('solution_type', 'library')
   if (params.board) sp.set('board', params.board.replace(/\s+/g, ''))
   if (params.preflopActions !== undefined) sp.set('preflop_actions', params.preflopActions)
   if (params.flopActions) sp.set('flop_actions', params.flopActions)
@@ -133,7 +136,8 @@ export function buildSolutionsUrl(params: {
   if (params.riverActions) sp.set('river_actions', params.riverActions)
   sp.set('history_spot', String(params.historySpot ?? 0))
   sp.set('strategy_view', 'strategy')
-  return `${routes.study.strategy.href()}?${sp.toString()}`
+  const fragment = params.review ? '#' + new URLSearchParams({ decision: JSON.stringify(params.review) }) : ''
+  return `${routes.study.strategy.href()}?${sp}${fragment}`
 }
 
 export function recordedStudyHref(value?: string): string | undefined {

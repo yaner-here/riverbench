@@ -1,3 +1,4 @@
+import { TrainerReview } from './trainer-review.tsx'
 /**
  * Remix 3 client entry for RiverBench Study Solution Browser, Custom AI CFR,
  * Aggregated Flop Reports, and PLO.
@@ -141,6 +142,7 @@ export const StudyPage = clientEntry(
     const initialLocation = handle.props.initialLocation ?? parseStudySearchParams(
       typeof window === 'undefined' ? '' : window.location.search, handle.props.subpage,
     )
+    if (initialLocation.trainerReview) return () => <TrainerReview location={initialLocation} locale={locale()} />
     let { tab: activeTab, matrixView: customMatrixView, dataTab: activeDataTab, variant,
       gametype, depth, board, preflopActions, flopActions, turnActions, riverActions, historySpot } = initialLocation
 

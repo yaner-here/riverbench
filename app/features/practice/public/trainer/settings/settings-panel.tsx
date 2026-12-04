@@ -15,6 +15,7 @@ export type TrainerSettingsTab = 'game' | 'board' | 'hands' | 'modes' | 'display
 
 export function TrainerSettingsModal(handle: Handle<{
   settings: TrainerSettings
+  error: string
   gameModes: GtoGameModeItem[]
   activeTab: TrainerSettingsTab
   dialogRef: (el: HTMLDialogElement) => void
@@ -181,6 +182,7 @@ export function TrainerSettingsModal(handle: Handle<{
             </div>
           </div>
 
+          {handle.props.error && <p role="alert" class="px-5 text-[13px] text-error-main">{handle.props.error}</p>}
           {/* Modal Footer */}
           <div class="flex items-center justify-between px-5 py-3 border-t border-white/10 bg-paper-elevation1 shrink-0">
             <button
