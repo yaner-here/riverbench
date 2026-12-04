@@ -159,43 +159,34 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
           data-tst={`study-${statusKind}-evidence`} data-algorithm={evidence?.algorithm ?? spot.solverBackend}
           mix={ref((node) => { card = node })}>
           <dl>
-            <dt>{copy.solverEngine}</dt><dd>C++17 WASM</dd>
             {evidence?.sampledStudy && spot.street !== 'preflop' && spot.solverProvenance && <>
               <dt>{copy.rangeSource}</dt>
               <dd>{spot.solverProvenance.parentId ? copy.inheritedRanges : copy.independentRanges}</dd>
             </>}
             <dt>{copy.roundsLimit}</dt>
             <dd>{spot.iterations?.toLocaleString(locale) ?? '—'} / {iterationBudget?.toLocaleString(locale) ?? '—'} {copy.rounds}</dd>
-            <dt>{copy.solveTime}</dt><dd>{elapsedSeconds} s</dd>
             {stopReason ? <>
               <dt>{copy.stopReason}</dt><dd data-tst={`study-${statusKind}-stop-reason`}>{stopReason === 'target_reached' && evidence?.maxSeatGainTarget !== undefined ? copy.boundStop : sampled && stopReason === 'iteration_limit' ? copy.sampleBudget : copy.stops[stopReason]}</dd>
             </> : null}
-            <dt>{copy.solverAlgorithm}</dt>
-            <dd>{algorithm}{sampled ? copy.updateRule(STUDY_UPDATE_RULE_LABELS[sampled.updateRule]) : null}</dd>
-            <dt>{modelMetric?.upper95 !== undefined ? copy.populationBoundAndLimit : copy.nashConvAndLimit}</dt>
-            <dd>
-              {modelMetric?.upper95 !== undefined
-                ? <span data-tst="study-model-nash-upper">≤ {formatResponseUpperBound(modelMetric.upper95, nashConvUnit, locale)}</span>
-                : exact ?? copy.notCalculated} / {formatNashConv(nashConvTarget, nashConvUnit) ?? copy.inactive}
-              {sampled && !modelMetric ? ` · ${spot.street === 'preflop' ? copy.nashConvSampledEarlyStopUnavailable : copy.validationUnavailable}` : null}
-            </dd>
-            {modelMetric ? <>
+            {sampled && <><dt>{copy.regretUpdate}</dt><dd>{STUDY_UPDATE_RULE_LABELS[sampled.updateRule]}</dd></>}
+            {modelMetric?.upper95 !== undefined
+              ? <><dt>{copy.nashUpper}</dt><dd data-tst="study-model-nash-upper">≤ {formatResponseUpperBound(modelMetric.upper95, nashConvUnit, locale)}</dd></>
+              : exact !== undefined && <><dt>{copy.modelNashConv}</dt><dd>{exact}</dd></>}
+            {nashConvTarget !== undefined && <><dt>{copy.nashTarget}</dt><dd>{formatNashConv(nashConvTarget, nashConvUnit)}</dd></>}
+            {modelMetric && <>
               <dt>{modelMetric.exhaustive ? copy.allValidationDeals : copy.validationGame}</dt>
               <dd data-tst="study-model-nash-conv">
-                {!modelMetric.exhaustive ? formatNashConv(modelMetric.value, nashConvUnit) : null}
-                <span class="block text-text-secondary">{modelMetric.exhaustive ? '' : copy.sampledValidationDeals + ' · '}
-                  {modelMetric.deals.toLocaleString(locale)} {copy.validationDeals}</span>
-                {!modelMetric.exhaustive && modelMetric.upper95 === undefined ? copy.validationOnly : null}
+                {!modelMetric.exhaustive && `${formatNashConv(modelMetric.value, nashConvUnit)} · `}
+                {modelMetric.deals.toLocaleString(locale)} {copy.validationDeals}
               </dd>
-
-            </> : null}
+            </>}
             {evidence?.maxSeatGainTarget !== undefined ? <>
               <dt>{copy.seatGainTarget}</dt><dd>{formatNashConv(evidence.maxSeatGainTarget, nashConvUnit)}
                 {!responseUpperBound?.deployedPolicy ? ' · ' + copy.validationUnavailable : ''}</dd>
             </> : null}
             {responseUpperBound ? <>
               <dt>{copy.responseUpperBound}</dt>
-              <dd data-tst="study-response-upper-bound" aria-describedby={responseUpperBound.deployedPolicy ? undefined : `${cardId}-response-upper-bound-help`}>
+              <dd data-tst="study-response-upper-bound">
                 {formatResponseUpperBound(responseUpperBound.maxGain, nashConvUnit, locale)}
                 <span class="block text-text-secondary">{responseUpperBound.deployedPolicy
                   ? `95% · ${copy.jointValidation} · ${responseUpperBound.validationDealsPerSeed.toLocaleString(locale)}`
@@ -207,7 +198,7 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
             </> : null}
             {responseGain === undefined ? null : <>
               <dt>{copy.sampledResponseGain}</dt>
-              <dd data-tst="study-response-gain" aria-describedby={`${cardId}-response-gain-help`}>
+              <dd data-tst="study-response-gain">
                 {responseGain}
                 {standardError === undefined ? null : <span class="block text-text-secondary">{copy.nashConvStandardError} {standardError}</span>}
               </dd>
@@ -215,12 +206,12 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
             {evidence?.sampledStudy && spot.street !== 'preflop' && !spot.ploBuckets ? <>
               <dt>{copy.sampledUnstableHands}</dt><dd>{evidence.sampledStudy.unstableClasses.toLocaleString(locale)}</dd>
             </> : null}
-            {continuation ? <>
+            {continuation && continuation.evaluated > 0 && <>
               <dt>{copy.continuationCoverage}</dt>
-              <dd>{continuation.trainedAverage.toLocaleString(locale)} / {continuation.evaluated.toLocaleString(locale)}
-                <span class="block text-text-secondary">{copy.continuationCoverageDetails}</span>
-              </dd>
-            </> : null}
+              <dd>{(continuation.trainedAverage / continuation.evaluated).toLocaleString(locale, {
+                style: 'percent', maximumFractionDigits: 2,
+              })}</dd>
+            </>}
             {evidence?.sampledStudy && spot.street !== 'preflop' && spot.street !== 'river' && !spot.ploBuckets && !continuation ? <>
               <dt>{copy.sampledFuturePolicy}</dt><dd>{copy.sampledFuturePolicyDetails}</dd>
             </> : null}
@@ -244,8 +235,6 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
               </>}
             </> : <StudyBrowserSolveEvidence spot={spot} />}
           </dl>
-          {responseUpperBound && !responseUpperBound.deployedPolicy ? <p id={`${cardId}-response-upper-bound-help`} class="mt-2 text-text-secondary">{copy.responseUpperBoundHelp}</p> : null}
-          {responseGain === undefined ? null : <p id={`${cardId}-response-gain-help`} class="mt-2 text-text-secondary">{copy.sampledResponseGainHelp}</p>}
         </div>
       </div>
     )

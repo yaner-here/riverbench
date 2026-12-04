@@ -605,7 +605,7 @@
 
 .rw-study-solve-card dl {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-columns: fit-content(48%) minmax(0, 1fr);
   gap: 4px 12px;
 }
 

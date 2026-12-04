@@ -48,11 +48,11 @@ test('Study highlights a missed live convergence target while the details are cl
   expect(missed).toContain('aria-expanded="false"')
   expect(missed).toContain('aria-describedby="study-full-tree-details-target-missed"')
   expect(missed).toContain('未达到模型 NashConv 目标')
-  expect(detailsText(missed)).toContain('模型内 NashConv / 早停阈值0.2 BB / 0.05 BB')
+  expect(detailsText(missed)).toContain('模型 NashConv0.2 BBNashConv 目标0.05 BB')
   expect(await render({ ...evidence, nashConv: 0.05 })).not.toContain('未达到模型 NashConv 目标')
   const noTarget = await render({ ...evidence, nashConv: 0, nashConvTarget: undefined, evUnit: '奖金池百分点' })
   expect(noTarget).not.toContain('未达到模型 NashConv 目标')
-  expect(detailsText(noTarget)).toContain('模型内 NashConv / 早停阈值0 奖金池百分点 / 未启用')
+  expect(detailsText(noTarget)).toContain('模型 NashConv0 奖金池百分点')
 })
 
 test('Study solve details show compact sampled training metadata and no unsupported convergence value', async () => {
@@ -76,24 +76,24 @@ test('Study solve details show compact sampled training metadata and no unsuppor
   const status = html.split('data-tst="study-solve-status">')[1]!.split('</span>')[0]!
   expect(status.replace(/<[^>]*>/g, '').trim()).toBe('RiverBench GTO (WASM) · 采样 MCCFR · 5.990s')
   const details = detailsText(html)
-  expect(details).toContain('训练轮数/训练轮数上限48 / 48 轮')
-  expect(details).toContain('求解耗时5.990 s')
-  expect(details).toContain('求解算法采样 MCCFR（Vanilla CFR）')
-  expect(details).toContain('模型内 NashConv / 早停阈值未计算 / 未启用 · 当前节点超出验证模型的计算范围')
+  expect(details).toContain('训练轮数48 / 48 轮')
+  expect(details).not.toMatch(/求解耗时|求解引擎/)
+  expect(details).toContain('更新规则Vanilla CFR')
+  expect(details).not.toMatch(/NashConv|未启用/)
   expect(details).toContain('各座输入底牌')
   expect(details).toContain('手型覆盖169/169')
-  expect(details).toContain('两次训练频率差至少 20 个百分点的手牌1,025')
-  expect(details).toContain('后续街策略分组按起手牌类别和成牌类别共享策略。')
+  expect(details).toContain('频率差 ≥20pp 的手牌1,025')
+  expect(details).toContain('后续街策略分组起手牌 × 成牌类别')
   expect(html).not.toContain('<dt>训练样本</dt>')
   expect(details).not.toMatch(/遗憾更新|范围更新|独立评估样本|两次整体频率差|混频差|下注模型|精度说明|\bms\b/)
 
   const pooled = { ...preview, fullTreeEvidence: { ...fullTreeEvidence, sampledStudy: {
     ...fullTreeEvidence.sampledStudy!, lastStrategyStreet: 2,
-    continuationCoverage: { trainedAverage: 960, evaluated: 1000 },
+    continuationCoverage: { trainedAverage: 3_971_070, evaluated: 3_980_831 },
   } } }
   const pooledDetails = detailsText(await renderToString(<StudySolveStatus spot={pooled} />))
-  expect(pooledDetails).toContain('后续决策训练覆盖960 / 1,000')
-  expect(pooledDetails).toContain('按估计摊牌权益共享策略')
+  expect(pooledDetails).toContain('后续决策覆盖率99.75%')
+  expect(pooledDetails).not.toContain('摊牌权益')
   expect(pooledDetails).not.toContain('后续街策略分组')
 
   const estimated = { ...preview, solvedInBrowser: true, solverEngine: 'cpp17' as const, fullTreeEvidence: {
@@ -106,7 +106,7 @@ test('Study solve details show compact sampled training metadata and no unsuppor
   const estimatedHtml = await renderToString(<StudySolveStatus spot={estimated} />)
   const estimatedDetails = detailsText(estimatedHtml)
   expect(estimatedDetails).toContain('采样应对收益-0.12 奖金池百分点')
-  expect(estimatedHtml).toContain('数值可为负，不能据此判断是否收敛')
+  expect(estimatedHtml).not.toContain('数值可为负')
   expect(estimatedDetails).toContain('标准误 0.03 奖金池百分点')
   const zeroEstimate = { ...estimated, fullTreeEvidence: { ...estimated.fullTreeEvidence,
     sampledStudy: { ...estimated.fullTreeEvidence.sampledStudy,
@@ -137,7 +137,7 @@ test('Study compares the single-street result before rounding NashConv for displ
   }} />)
   const missed = await render(0.00001)
   expect(missed).toContain('未达到模型 NashConv 目标')
-  expect(detailsText(missed)).toContain('训练轮数/训练轮数上限20 / 31 轮')
-  expect(detailsText(missed)).toContain('模型内 NashConv / 早停阈值0.00001 BB / 0.000001 BB')
+  expect(detailsText(missed)).toContain('训练轮数20 / 31 轮')
+  expect(detailsText(missed)).toContain('模型 NashConv0.00001 BBNashConv 目标0.000001 BB')
   expect(await render(0.0000001)).not.toContain('未达到模型 NashConv 目标')
 })

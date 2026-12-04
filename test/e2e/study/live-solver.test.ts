@@ -366,27 +366,27 @@ describe('Study live solver and settings', () => {
       expect(await browser.eval(`document.querySelector('${evidence}').hidden`)).toBe(false)
       const details = await browser.eval<string>(`document.querySelector('${evidence}').textContent`)
       expect(details).toContain('组合覆盖')
-      expect(details).toMatch(/训练轮数\/训练轮数上限\s*1 \/ 1 轮/)
-      expect(details).toMatch(/求解耗时\s*\d+\.\d{3} s/)
-      expect(details).toMatch(/模型内 NashConv \/ 早停阈值\s*[\d.e+-]+ BB \/ 0\.05 BB/)
+      expect(details).toMatch(/训练轮数\s*1 \/ 1 轮/)
+      expect(details).not.toContain('求解耗时')
+      expect(details).toMatch(/模型 NashConv\s*[\d.e+-]+ BBNashConv 目标0\.05 BB/)
       expect(await browser.eval(spotRequests)).toBe(count)
       await configureStudySolver(browser, { 'flop-wasm-iterations': '5' })
       await waitForStatus('RiverBench GTO (WASM) · 单街 CFR+')
-      expect(await browser.eval<string>(`document.querySelector('${evidence}').textContent`)).toMatch(/训练轮数\/训练轮数上限\s*5 \/ 5 轮/)
+      expect(await browser.eval<string>(`document.querySelector('${evidence}').textContent`)).toMatch(/训练轮数\s*5 \/ 5 轮/)
       expect(await browser.eval(spotRequests)).toBe(count)
       await browser.navigate(`${base}&board=AsKd7c4h&flop_actions=X-X`)
       await waitForStatus('离线缓存未命中')
       expect(await browser.eval(`!!document.querySelector('[data-tst="study-stop-solve"], [data-tst^="matrix-action-frequency-"]')`)).toBe(false)
       await browser.navigate(`${base}&board=AsKd7c4h2s&flop_actions=X-X&turn_actions=X-X`)
       await waitForStatus('RiverBench GTO (WASM) · Compact CFR+')
-      expect(await browser.eval<string>(`document.querySelector('${evidence}').textContent`)).toMatch(/训练轮数\/训练轮数上限\s*3 \/ 3 轮/)
+      expect(await browser.eval<string>(`document.querySelector('${evidence}').textContent`)).toMatch(/训练轮数\s*3 \/ 3 轮/)
       await configureStudySolver(browser, { 'river-wasm-nash-conv-target': '100' })
       await waitForStatus('RiverBench GTO (WASM) · Compact CFR+')
-      expect(await browser.eval<string>(`document.querySelector('${evidence}').textContent`)).toMatch(/模型内 NashConv \/ 早停阈值\s*[\d.e+-]+ BB \/ 100 BB/)
+      expect(await browser.eval<string>(`document.querySelector('${evidence}').textContent`)).toMatch(/模型 NashConv\s*[\d.e+-]+ BBNashConv 目标100 BB/)
       await configureStudySolver(browser, { 'river-wasm-iterations': '31' })
       await waitForStatus('RiverBench GTO (WASM) · Compact CFR+')
       expect(await browser.eval(`document.querySelector('[data-tst="study-browser-solve-stop-reason"]')?.textContent`)).toBe('达到 NashConv 目标')
-      expect(await browser.eval<string>(`document.querySelector('${evidence}').textContent`)).toMatch(/训练轮数\/训练轮数上限\s*20 \/ 31 轮/)
+      expect(await browser.eval<string>(`document.querySelector('${evidence}').textContent`)).toMatch(/训练轮数\s*20 \/ 31 轮/)
       expect(await browser.eval(spotRequests)).toBe(0)
       await browser.navigate(`${ctx.baseUrl}/solutions/plo?variant=plo4`)
       await browser.clickSelector('[data-tst="study-solver-settings-open"]')
@@ -557,9 +557,9 @@ describe('Study live solver and settings', () => {
       await browser.hoverSelector(fullTreeSource)
       expect(await browser.eval(`document.querySelector('${evidence}').hidden`)).toBe(false)
       const details = await browser.eval<string>(`document.querySelector('${evidence}').textContent`)
-      expect(details).toContain('C++17 WASM')
-      expect(details).toContain('求解算法采样 MCCFR（Vanilla CFR）')
-      expect(details).toContain('模型内 NashConv / 早停阈值未计算 / 未启用')
+      expect(details).not.toContain('求解引擎')
+      expect(details).toContain('更新规则Vanilla CFR')
+      expect(details).not.toContain('NashConv 目标')
       expect(details).not.toContain('独立评估样本')
       await browser.hoverSelector(evidence)
       expect(await browser.eval(`document.querySelector('${evidence}').hidden`)).toBe(false)
@@ -587,7 +587,7 @@ describe('Study live solver and settings', () => {
       await assertAlgorithm()
       await browser.navigate(`${postflop}&board=AsKd7c4h2s&flop_actions=X-X&turn_actions=X-X`)
       await assertAlgorithm()
-      expect(await browser.eval<string>(`document.querySelector('${evidence}').textContent`)).toMatch(/训练轮数\/训练轮数上限\s*3 \/ 3 轮/)
+      expect(await browser.eval<string>(`document.querySelector('${evidence}').textContent`)).toMatch(/训练轮数\s*3 \/ 3 轮/)
       const stopReason = '[data-tst="study-full-tree-stop-reason"]'
       expect(await browser.eval(`document.querySelector('${stopReason}')?.textContent`)).toBe('达到训练样本预算')
       await configureStudySolver(browser, { 'river-wasm-iterations': '31' })
@@ -595,9 +595,9 @@ describe('Study live solver and settings', () => {
       await browser.hoverSelector(fullTreeSource)
       expect(await browser.eval(`document.querySelector('${stopReason}')?.textContent`)).toBe('达到训练样本预算')
       const sampledDetails = await browser.eval<string>(`document.querySelector('${evidence}').textContent`)
-      expect(sampledDetails).toMatch(/训练轮数\/训练轮数上限\s*31 \/ 31 轮/)
-      expect(sampledDetails).toMatch(/模型内 NashConv 的 95% 上界 \/ 早停阈值≤ [\d,.]+ BB \/ 未启用/)
-      expect(sampledDetails).toContain('验证发牌模型 NashConv')
+      expect(sampledDetails).toMatch(/训练轮数\s*31 \/ 31 轮/)
+      expect(sampledDetails).toMatch(/NashConv 95% 上界≤ [\d,.]+ BB/)
+      expect(sampledDetails).toContain('样本 NashConv')
       const openSettings = '[data-tst="study-solver-settings-open"]'
       const target = 'document.querySelector("#study-river-wasm-nash-conv-target")'
       const off = '#study-river-wasm-nash-conv-off'
@@ -643,11 +643,11 @@ describe('Study live solver and settings', () => {
           await sleep(100)
         }
         expect(details).toContain(`${rounds} / ${rounds}`)
-        expect(details).toContain('C++17 WASM')
-        expect(details).toContain('采样 MCCFR（Vanilla CFR）')
+        expect(details).not.toContain('求解引擎')
+        expect(details).toContain('更新规则Vanilla CFR')
         // The sampler expands only visited branches. A better continuation
         // policy can complete the same round budget with fewer public nodes.
-        expect(details).toContain('后续决策训练覆盖')
+        expect(details).toMatch(/后续决策覆盖率[\d.]+%/)
         expect(details).toMatch(/模型节点[1-9][\d,]*/)
         const frequencies = await browser.eval<number[]>(`['X', 'B33', 'B75', 'B125'].map(code =>
           parseFloat(document.querySelector('[data-tst="matrix-action-frequency-' + code + '"]')?.textContent))`)
@@ -674,7 +674,7 @@ describe('Study live solver and settings', () => {
         const deadline = Date.now() + 20_000
         while (Date.now() < deadline) {
           const details = await browser.eval<string>(`document.querySelector('${selector}')?.textContent ?? ''`)
-          if (details.includes('采样 MCCFR（Vanilla CFR）')) return details
+          if (details.includes('更新规则Vanilla CFR')) return details
           await sleep(50)
         }
         throw new Error('Timed out waiting for the sampled Vanilla CFR result')
@@ -938,7 +938,7 @@ describe('Study live solver and settings', () => {
         '&board=AsKd7c4h2s&flop_actions=X-X&turn_actions=X-X'
       await browser.navigate(`${ctx.baseUrl}/study/strategy?${q}`)
       await configureStudySolver(browser, { 'river-algorithm': 'full-vanilla', 'river-cache': 'bypass', 'river-wasm-iterations': '1' })
-      await wait(`/训练轮数\\/训练轮数上限\\s*1 \\/ 1 轮/.test(document.querySelector('${evidence}')?.textContent ?? '')`)
+      await wait(`/训练轮数\\s*1 \\/ 1 轮/.test(document.querySelector('${evidence}')?.textContent ?? '')`)
       await browser.clickSelector('.rw-matrix-13x13 button[data-hand="QQ"]')
       expect(await browser.eval(`parseFloat(document.querySelector('${frequency}')?.textContent)`)).toBeLessThan(100)
       await browser.eval(`for (const input of document.querySelectorAll('${lock} input[type="range"]')) {
@@ -950,7 +950,7 @@ describe('Study live solver and settings', () => {
         !!document.querySelector('${lock}')?.textContent.includes('已锁定')`
       await wait(locked)
       await configureStudySolver(browser, { 'river-wasm-iterations': '2' })
-      await wait(`/训练轮数\\/训练轮数上限\\s*2 \\/ 2 轮/.test(document.querySelector('${evidence}')?.textContent ?? '') && (${locked})`)
+      await wait(`/训练轮数\\s*2 \\/ 2 轮/.test(document.querySelector('${evidence}')?.textContent ?? '') && (${locked})`)
       await browser.clickSelector('[data-tst="study-remove-nodelock"]')
       await wait(`parseFloat(document.querySelector('${frequency}')?.textContent) < 100`)
       await configureStudySolver(browser, { 'river-algorithm': 'dcfr' })
@@ -968,7 +968,7 @@ describe('Study live solver and settings', () => {
       await configureStudySolver(browser, { 'preflop-cache': 'bypass', 'preflop-wasm-iterations': '1' })
       const table = '[data-tst="plo-study-result"][data-solver-backend="wasm_full_tree"] table'
       const loaded = `document.querySelector('${table}')?.querySelectorAll('tbody tr').length > 1 &&
-        /训练轮数\\/训练轮数上限\\s*1 \\/ 1 轮/.test(document.querySelector('[data-tst="study-full-tree-evidence"]')?.textContent ?? '')`
+        /训练轮数\\s*1 \\/ 1 轮/.test(document.querySelector('[data-tst="study-full-tree-evidence"]')?.textContent ?? '')`
       const deadline = Date.now() + 15_000
       while (!(await browser.eval(loaded)) && Date.now() < deadline) await sleep(75)
       expect(await browser.eval(loaded)).toBe(true)
