@@ -193,7 +193,9 @@ export async function gtoModelId({ location, model, fullTree }: Pick<GtoSolverRe
     lockedHands: locked && model.variant !== 'nlhe'
       ? fullTree.locks!.map(lock => fullTree.preview.combos.find(c => c.hand === lock.hand)?.combo) : undefined,
   }
-  const json = JSON.stringify([fullTree ? 'table-v4' : 'postflop-v3', publicLine, model, table], (_, value) =>
+  const multiwayHoldem = Boolean(location.board) && (model.variant ?? 'nlhe') === 'nlhe' && (model.numOpponents ?? 1) >= 2
+  const version = fullTree ? (multiwayHoldem ? 'table-v5' : 'table-v4') : 'postflop-v3'
+  const json = JSON.stringify([version, publicLine, model, table], (_, value) =>
     value && typeof value === 'object' && !Array.isArray(value)
       ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value)
   const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(json))

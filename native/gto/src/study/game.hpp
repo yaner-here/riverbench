@@ -67,6 +67,7 @@ public:
     std::deque<Node> nodes;
     unsigned final_street = 0;
 
+    std::optional<ContinuationCoverage> continuation_coverage;
     const TrainingState* peer = nullptr;
 
     void swap_training(TrainingState& other) {
@@ -119,6 +120,13 @@ private:
     std::unordered_map<std::uint64_t, Info> infos;
     std::deque<Weights> pending_regrets;
     std::unordered_map<int, Policy> locked;
+
+    ContinuationKeys continuation_keys;
+
+    int policy_hand(const Node& node, int hand) const {
+        if (node.depth == 0 || continuation_keys.empty()) return hand;
+        return continuation_keys[node.actor][hand];
+    }
 
     const Policy* root_lock(std::size_t id, int hand) const {
         if (id != 0) return nullptr;

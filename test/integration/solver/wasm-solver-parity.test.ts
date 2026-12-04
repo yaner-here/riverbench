@@ -118,6 +118,40 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
     }
   })
 
+  test('five-way paired flop learns a playable check with 86o while keeping value bets', () => {
+    const spot = { gametype: 'Cash6mGeneral_6mNL25R25', depth: '30', historySpot: 0,
+      preflopActions: 'C-C-R2.5-C-F-C-C-C', board: 'KsKhQh' }
+    // BB's weighted range in the original export, including all twelve 86o combinations.
+    const BB = '22+ A2s+ A2o+ K2s+ K2o+ Q2s+ Q2o+ J2s+ J2o+ T2s+ T6o+ T5o:0.2 ' +
+      '95s+ 94s:0.95 93s:0.55 96o+ 85s+ 84s:0.25 87o 86o:0.4 76s 75s:0.95 65s 54s:0.35'
+    const plan = prepareFullTreePlan(spot, 'cfr_plus', 128, null, { BB })
+    expect(plan.combinationsBySeat.BB).toBe(808)
+    const result = solveFullTree(plan, getGtoWasmSync())
+    expect(result.pot / result.chipsPerBb).toBe(13)
+    const coverage = result.sampledStudy!.continuationCoverage!
+    expect(coverage.trainedAverage / coverage.evaluated).toBeGreaterThan(0.90)
+    expect(coverage.trainedAverage).toBeLessThanOrEqual(coverage.evaluated)
+    const combos = (hand: string) => result.rows.filter(row => {
+      const [a, b] = row.information_set.split(',').map(Number)
+      return handClass(nativeCardToJs(a!), nativeCardToJs(b!)) === hand
+    })
+    const weak = combos('86o')
+    expect(weak).toHaveLength(12)
+    const reach = weak.reduce((sum, row) => sum + row.reach, 0)
+    expect(weak.reduce((sum, row) => sum + row.reach * row.probabilities[0]!, 0) / reach).toBeGreaterThan(.70)
+    // Checking and folding to any bet loses at most the 2.5 BB already committed.
+    // Allow 1 BB for finite training, aggregation and holdout noise.
+    const checkEv = weak.reduce((sum, row) => sum + row.reach * row.action_evs[0]!, 0) / reach
+    expect(checkEv / result.chipsPerBb).toBeGreaterThan(-3.5)
+    for (const row of weak) {
+      expect(row.actions[0]).toBe('check')
+      expect(row.action_evs[0]).toBe(Math.max(...row.action_evs.map(Number)))
+    }
+    const strong = combos('KQs')
+    expect(strong).toHaveLength(2)
+    expect(strong.some(row => row.probabilities[0]! < .5)).toBe(true)
+  }, 120_000)
+
   test('the sampled NL25 opener returns exact class masses and no bounded-model NashConv', () => {
     const plan = prepareFullTreePlan({
       gametype: 'Cash6mGeneral_6mNL25R25', depth: '30', preflopActions: '', historySpot: 0,

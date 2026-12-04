@@ -104,6 +104,7 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
     const stopReason = evidence ? evidence.stopReason : spot.browserConvergence?.stopReason
     const coverage = evidence?.actorClassCoverage
     const { nashConv, nashConvTarget, nashConvUnit, estimate, responseUpperBound } = studyNashConv(spot, copy.prizePoolPoints)
+    const continuation = evidence?.sampledStudy?.continuationCoverage
     const modelMetric = sampled?.modelNashConv
     const exact = formatNashConv(nashConv, nashConvUnit)
     const responseGain = formatNashConv(estimate?.gain, nashConvUnit)
@@ -214,7 +215,13 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
             {evidence?.sampledStudy && spot.street !== 'preflop' && !spot.ploBuckets ? <>
               <dt>{copy.sampledUnstableHands}</dt><dd>{evidence.sampledStudy.unstableClasses.toLocaleString(locale)}</dd>
             </> : null}
-            {evidence?.sampledStudy && spot.street !== 'preflop' && spot.street !== 'river' && !spot.ploBuckets ? <>
+            {continuation ? <>
+              <dt>{copy.continuationCoverage}</dt>
+              <dd>{continuation.trainedAverage.toLocaleString(locale)} / {continuation.evaluated.toLocaleString(locale)}
+                <span class="block text-text-secondary">{copy.continuationCoverageDetails}</span>
+              </dd>
+            </> : null}
+            {evidence?.sampledStudy && spot.street !== 'preflop' && spot.street !== 'river' && !spot.ploBuckets && !continuation ? <>
               <dt>{copy.sampledFuturePolicy}</dt><dd>{copy.sampledFuturePolicyDetails}</dd>
             </> : null}
             {evidence ? <>

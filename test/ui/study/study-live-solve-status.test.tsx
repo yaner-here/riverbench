@@ -87,6 +87,15 @@ test('Study solve details show compact sampled training metadata and no unsuppor
   expect(html).not.toContain('<dt>训练样本</dt>')
   expect(details).not.toMatch(/遗憾更新|范围更新|独立评估样本|两次整体频率差|混频差|下注模型|精度说明|\bms\b/)
 
+  const pooled = { ...preview, fullTreeEvidence: { ...fullTreeEvidence, sampledStudy: {
+    ...fullTreeEvidence.sampledStudy!, lastStrategyStreet: 2,
+    continuationCoverage: { trainedAverage: 960, evaluated: 1000 },
+  } } }
+  const pooledDetails = detailsText(await renderToString(<StudySolveStatus spot={pooled} />))
+  expect(pooledDetails).toContain('后续决策训练覆盖960 / 1,000')
+  expect(pooledDetails).toContain('按估计摊牌权益共享策略')
+  expect(pooledDetails).not.toContain('后续街策略分组')
+
   const estimated = { ...preview, solvedInBrowser: true, solverEngine: 'cpp17' as const, fullTreeEvidence: {
     ...fullTreeEvidence, evUnit: '奖金池百分点' as const, sampledStudy: {
       ...fullTreeEvidence.sampledStudy!, nashConvEstimate: { gain: -0.12, standardError: 0.03, validationDealsPerSeed: 2048 },

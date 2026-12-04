@@ -12,10 +12,6 @@ Game::Game(const Problem& problem, const SolveOptions& options, bool batch_prefl
         final_street = i;
     }
     final_street = std::max(final_street, start);
-    batch_postflop_cfr_plus = start > 0 && problem.variant == Variant::nlhe &&
-        options.algorithm == Algorithm::cfr_plus &&
-        std::count_if(problem.seats.begin(), problem.seats.end(),
-            [](const auto& seat) { return !seat.folded && seat.behind > 0; }) == 2;
     add_node(table(problem), {}, 0);
     const auto& root = nodes.front();
     for (const auto& lock : problem.locks) {
@@ -37,6 +33,20 @@ Game::Game(const Problem& problem, const SolveOptions& options, bool batch_prefl
         require(total > 0 && std::isfinite(total), "sampled Study lock has no positive policy");
         for (auto& value : values) value /= total;
         require(locked.emplace(key, values).second, "duplicate sampled Study lock");
+    }
+
+    const auto actors = std::count_if(problem.seats.begin(), problem.seats.end(),
+        [](const auto& seat) { return !seat.folded && seat.behind > 0; });
+    if (start > 0 && problem.variant == Variant::nlhe) {
+        if (actors >= 3 && start == final_street && std::holds_alternative<ChipEv>(problem.utility)) {
+            const auto pilot_deals = std::min<std::uint64_t>(65'536, options.budget.iterations * 4096);
+            continuation_keys = dealer.estimate_continuation_keys(problem, start, pilot_deals, options.budget.max_work);
+            if (!continuation_keys.empty()) {
+                work += pilot_deals;
+                continuation_coverage.emplace();
+            }
+        }
+        batch_postflop_cfr_plus = options.algorithm == Algorithm::cfr_plus && (actors == 2 || !continuation_keys.empty());
     }
 }
 
@@ -156,6 +166,9 @@ Policy Game::seed_policy(const std::unordered_map<std::uint64_t, Info>& state, s
     double sum = 0;
     for (unsigned a = 0; a < count; ++a)
         sum += result[a] = std::max(0., average ? found->second.average[a] : found->second.regret[a]);
+    // The independent averaging walk can miss a trained continuation.
+    if (sum == 0 && average && id != 0 && !continuation_keys.empty() && found->second.updates)
+        for (unsigned a = 0; a < count; ++a) sum += result[a] = std::max(0.f, found->second.regret[a]);
     for (unsigned a = 0; a < count; ++a) result[a] = sum > 0 ? result[a] / sum : 1. / count;
     return result;
 }
@@ -176,7 +189,7 @@ void Game::accumulate_average(const Deal& deal, Random& random, double weight) {
             id = child(id, 0);
             continue;
         }
-        const auto hand = dealer.policy_key(deal, node.actor, node.street, start);
+        const auto hand = policy_hand(node, dealer.policy_key(deal, node.actor, node.street, start));
         const auto current = policy(id, hand, false);
         const double contribution = path.weight(node.actor);
         if (contribution > 0 && !root_lock(id, hand)) {
@@ -206,7 +219,7 @@ void Game::update_regrets(Info& info, const Node& node, const Policy& values, do
     auto& pending = pending_regrets[info.pending_index - 1];
     for (unsigned a = 0; a < count; ++a) pending[a] += float(values[a] - expected);
 
-    const unsigned batch_size = batch_postflop_cfr_plus ? 32 : 64;
+    const unsigned batch_size = node.street > 0 ? 32 : 64;
     const bool early_batch = visits < batch_size && (visits & (visits - 1)) == 0;
     if (early_batch || visits % batch_size == 0) {
         for (unsigned a = 0; a < count; ++a) {
@@ -222,7 +235,7 @@ double Game::train(std::size_t id, unsigned seat, const Deal& deal, Random& rand
     const auto& node = nodes[id];
     if (node.actor == max_seats) return payoff(node, deal, seat);
     if (node.children.size() == 1) return train(child(id, 0), seat, deal, random);
-    const auto hand = dealer.policy_key(deal, node.actor, node.street, start);
+    const auto hand = policy_hand(node, dealer.policy_key(deal, node.actor, node.street, start));
     if (const auto* lock = root_lock(id, hand))
         return train(child(id, choose(node, *lock, random.next())), seat, deal, random);
     const auto current = policy(id, hand, false);

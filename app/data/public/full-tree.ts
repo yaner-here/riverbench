@@ -19,6 +19,7 @@ interface SampledOpeningEvidence {
   evaluationDealsPerSeed: number
   maxFrequencyDrift: number
   unstableClasses: number
+  continuationCoverage?: { evaluated: number; trainedAverage: number }
   lastStrategyStreet: number
   modelNashConv?: { value: number; deals: number; exhaustive: boolean; upper95?: number }
   nashConvEstimate?: { gain: number; standardError?: number; validationDealsPerSeed: number }

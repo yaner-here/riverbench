@@ -22,6 +22,10 @@ struct ModelNashConv {
     std::optional<double> upper;
 };
 
+struct ContinuationCoverage {
+    std::uint64_t evaluated = 0, trained_average = 0;
+};
+
 struct SampledSolveResult {
     std::vector<StrategyRow> rows;
     std::size_t nodes;
@@ -34,5 +38,6 @@ struct SampledSolveResult {
     std::optional<ModelNashConv> model_nash_conv;
     std::size_t completed_rounds = 0;
     bool target_reached = false;
+    std::optional<ContinuationCoverage> continuation_coverage;
 };
 }

@@ -47,6 +47,9 @@ struct Deal {
     unsigned extra_count = 0;
     std::array<unsigned, 4> board_history{};
 };
+constexpr int exact_hand_keys = 52 * 52;
+using ContinuationKeys = std::vector<std::array<int, exact_hand_keys>>;
+
 struct WeightedDeal {
     Deal deal;
     double weight;
@@ -71,6 +74,11 @@ public:
         // sets use the hand class and observed made-hand category.
         return current == start ? a * 52 + b : hand_class + 169 * rank_category;
     }
+
+    ContinuationKeys estimate_continuation_keys(const Problem& problem, unsigned street,
+        std::uint64_t samples, std::optional<std::uint64_t> max_work) const;
+
+    std::array<double, max_seats> showdown_shares(const Deal& deal) const;
 
     Cards card_names(const Holding& hand) const {
         Cards result;

@@ -134,6 +134,10 @@ std::string solve(std::string_view model_text, std::string_view trace, FullTreeP
             << ",\"maxFrequencyDrift\":" << sampled.max_frequency_drift
             << ",\"unstableClasses\":" << sampled.unstable_classes
             << ",\"lastStrategyStreet\":" << sampled.last_strategy_street;
+        if (const auto& coverage = sampled.continuation_coverage) {
+            out << ",\"continuationCoverage\":{\"evaluated\":" << coverage->evaluated
+                << ",\"trainedAverage\":" << coverage->trained_average << '}';
+        }
         if (metric) {
             out << ",\"modelNashConv\":{\"value\":" << metric->value << ",\"deals\":" << metric->deals
                 << ",\"exhaustive\":" << (metric->exhaustive ? "true" : "false");

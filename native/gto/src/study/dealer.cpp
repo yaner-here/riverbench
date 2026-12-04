@@ -131,6 +131,59 @@ Deal Dealer::draw(Random& random, unsigned final_strategy_street, bool average_c
     return dealt;
 }
 
+std::array<double, max_seats> Dealer::showdown_shares(const Deal& deal) const {
+    const auto& ranks = deal.ranks[3];
+    int best = -1;
+    unsigned tied = 0;
+    for (auto seat : alive) {
+        if (ranks[seat] > best) { best = ranks[seat]; tied = 0; }
+        if (ranks[seat] == best) ++tied;
+    }
+    std::array<double, max_seats> shares{};
+    for (auto seat : alive) if (ranks[seat] == best) shares[seat] = 1. / tied;
+    return shares;
+}
+
+// Estimate equity only from independent pilot deals. Neither the current
+// opponents' cards nor the current runout may select a continuation policy.
+ContinuationKeys Dealer::estimate_continuation_keys(const Problem& problem, unsigned street,
+        std::uint64_t samples, std::optional<std::uint64_t> max_work) const {
+    constexpr int bucket_count = 20;
+    std::vector<unsigned> broad;
+    for (auto seat : alive) {
+        if (problem.seats[seat].behind > 0 && (ranges[seat].empty() || ranges[seat].size() > 32))
+            broad.push_back(seat);
+    }
+    if (broad.empty()) return {};
+    if (max_work && samples > *max_work)
+        fail(ErrorCode::budget_exceeded, "sampled Study training exceeds the work budget");
+
+    struct Tally { unsigned draws = 0; double wins = 0; };
+    std::vector<std::array<Tally, exact_hand_keys>> tallies(n);
+    Random pilot(8831);
+    for (std::uint64_t i = 0; i < samples; ++i) {
+        const auto deal = draw(pilot, street);
+        const auto shares = showdown_shares(deal);
+        for (auto seat : broad) {
+            auto& tally = tallies[seat][policy_key(deal, seat, street, street)];
+            ++tally.draws;
+            tally.wins += shares[seat];
+        }
+    }
+
+    ContinuationKeys keys(n);
+    for (auto& hands : keys) std::iota(hands.begin(), hands.end(), 0);
+    for (auto seat : broad) {
+        for (int hand = 0; hand < exact_hand_keys; ++hand) {
+            const auto& tally = tallies[seat][hand];
+            if (tally.draws < 8) continue;
+            const int bucket = std::min(bucket_count - 1, int(bucket_count * tally.wins / tally.draws));
+            keys[seat][hand] = exact_hand_keys + bucket;
+        }
+    }
+    return keys;
+}
+
 std::vector<WeightedDeal> Dealer::enumerate(std::size_t limit, unsigned final_street) const {
     if (!uniform.empty()) return {};
     std::size_t count = 1;

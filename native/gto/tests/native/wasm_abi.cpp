@@ -1,5 +1,6 @@
 // Drive the portable C ABI used by the WebAssembly frontend, including its wire format.
 #include "oracle_json.hpp"
+#include "internal.hpp"
 #include <cstdint>
 #include <iostream>
 
@@ -182,6 +183,11 @@ int main() {
         expect(gto_solve_full_tree(budget_model.data(), budget_model.size(), target_trace.data(), target_trace.size()) != 0 &&
                std::string(gto_last_error()).find("64-bit") != std::string::npos,
                "browser must reject work above UINT64_MAX");
+        // The number of nodes a particular training seed visits may change.
+        // Exercise the old implicit limit directly using an uncapped budget.
+        riverbench::solver::Budget uncapped{};
+        uncapped.max_nodes.reset();
+        riverbench::solver::impl::check_sampled_tree_budget(uncapped, 500001, 1);
         check_sampled_preflop_responses();
         check_sampled_nash_conv_estimate();
         std::cout << "PASS full-tree ABI fixed-board flip, standard deck, chip units, short-blind price, "

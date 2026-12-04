@@ -69,20 +69,23 @@ void Game::sample_evaluate(Random& random, std::map<int, Evaluation>& output) {
     if (row.observations++ == 0) row.example = dealer.card_names(deal.hands[root.actor]);
     row.frequency = policy(0, hand_id, true);
     row.seed_frequency = seed_policy(infos, 0, hand_id, root.menu.size(), true);
-    int best = -1;
-    unsigned tied = 0;
-    for (unsigned s = 0; s < n; ++s) if (!problem.seats[s].folded) {
-        const int rank = deal.ranks[3][s];
-        if (rank > best) { best = rank; tied = 0; }
-        if (rank == best) ++tied;
-    }
-    if (deal.ranks[3][root.actor] == best) row.equity += 1. / tied;
+    row.equity += dealer.showdown_shares(deal)[root.actor];
     for (unsigned a = 0; a < root.children.size(); ++a) {
         auto i = child(0, a);
         while (nodes[i].actor != max_seats) {
             const auto& node = nodes[i];
             const auto hand = dealer.policy_key(deal, node.actor, node.street, start);
-            i = child(i, choose(node, policy(i, hand, true), random.next()));
+            const auto key = policy_hand(node, hand);
+            if (continuation_coverage && node.menu.size() > 1) {
+                auto trained = [&](const auto& state) {
+                    const auto it = state.find(info_key(i, key));
+                    return it != state.end() && it->second.updates > 0 &&
+                        std::any_of(it->second.average.begin(), it->second.average.end(), [](double x) { return x > 0; });
+                };
+                ++continuation_coverage->evaluated;
+                if (trained(infos) && (!peer || trained(peer->infos))) ++continuation_coverage->trained_average;
+            }
+            i = child(i, choose(node, policy(i, key, true), random.next()));
         }
         row.values[a] += payoff(nodes[i], deal, root.actor);
     }
@@ -166,7 +169,7 @@ std::vector<Game::ResponseValue> Game::response_values(std::size_t id, unsigned 
     for (const auto& world : worlds) {
         const auto& deal = world.deal;
         const auto key = dealer.policy_key(deal, node.actor, node.street, start);
-        probabilities.push_back(policy(id, key, true));
+        probabilities.push_back(policy(id, policy_hand(node, key), true));
         free_choice.push_back(node.actor == seat && !root_lock(id, key));
         if (node.actor == seat) {
             auto observation = std::make_pair(deal.hands[seat].used, deal.board_history[node.street]);
@@ -349,7 +352,7 @@ double Game::fit_response(std::size_t id, unsigned seat, const Deal& deal, std::
     const auto count = node.children.size();
     if (count == 1) return fit_response(response_child(id, 0, search), seat, deal, draw, search);
     const auto hand = dealer.policy_key(deal, node.actor, node.street, start);
-    const auto frozen = policy(id, hand, count, true);
+    const auto frozen = policy(id, policy_hand(node, hand), count, true);
     if (node.actor != seat || root_lock(id, hand)) {
         const auto action = choose(node, frozen, response_draw(draw, id));
         return fit_response(response_child(id, action, search), seat, deal, draw, search);
@@ -384,7 +387,7 @@ std::size_t Game::response_rollout(unsigned seat, const Deal& deal, std::uint64_
                 const auto found = search.decisions.find(info_key(id, hand));
                 if (found != search.decisions.end()) deviation = found->second.action(count);
             }
-            action = deviation ? unsigned(*deviation) : choose(node, policy(id, hand, count, true), response_draw(draw, id));
+            action = deviation ? unsigned(*deviation) : choose(node, policy(id, policy_hand(node, hand), count, true), response_draw(draw, id));
         }
         id = response_child(id, action, search);
     }

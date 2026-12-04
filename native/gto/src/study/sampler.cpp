@@ -98,6 +98,7 @@ SampledSolveResult sample_study(const Problem& problem, const SolveOptions& opti
 
     SampledSolveResult result{{}, game.nodes.size(), trained_deals, evaluation, 0, 0};
     result.model_nash_conv = metric;
+    result.continuation_coverage = game.continuation_coverage;
     result.completed_rounds = rounds;
     result.target_reached = reached;
     result.last_strategy_street = game.final_street;
