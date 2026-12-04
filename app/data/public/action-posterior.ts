@@ -7,7 +7,7 @@ export function projectObservedAction(
   board: string,
   action: string,
   policies: NonNullable<BrowserSolveResult['actionLikelihoods']>,
-  preserveSampledZeros = false,
+  mode: 'exact' | 'representatives' | 'study' = 'exact',
 ): string | undefined {
   const combos = parseRange(range, cards(board))
   const classMass = new Map<string, { weight: number; weightedLikelihood: number }>()
@@ -25,7 +25,7 @@ export function projectObservedAction(
     totalLikelihood += w * likelihood
   }
   if (totalLikelihood <= 0) return
-  const unknownProbability = preserveSampledZeros ? totalLikelihood / totalWeight : 1
+  const unknownProbability = mode === 'exact' ? 1 : totalLikelihood / totalWeight
 
   const updated = combos.map(({ a, b, w }) => {
     const combo = cardText(a) + cardText(b)
@@ -33,9 +33,9 @@ export function projectObservedAction(
     const observed = policies[combo]?.[action]
     const measured = observed !== undefined && Number.isFinite(observed) && observed >= 0 && observed <= 1
     // A representative's zero does not establish the policy of unsampled suits.
-    const probability = measured ? observed : group && group.weightedLikelihood > 0
+    const probability = measured ? observed : group && (mode === 'study' || group.weightedLikelihood > 0)
       ? group.weightedLikelihood / group.weight : unknownProbability
-    const weight = w * (preserveSampledZeros && probability === 0 ? UNMODELED_HOLDEM_COMBO_WEIGHT : probability)
+    const weight = w * (mode === 'representatives' && probability === 0 ? UNMODELED_HOLDEM_COMBO_WEIGHT : probability)
     return { combo, weight }
   })
   const maxWeight = Math.max(...updated.map(({ weight }) => weight))

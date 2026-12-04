@@ -6,6 +6,7 @@
  * /solutions/aggregated-reports/, /solutions/saved-spots/
  * and client-side Web Worker CFR (`runBrowserCfrSolve`) for Custom AI, fallback spots, and Nodelocking.
  */
+import { findStudyContinuation, type AppliedStudyRanges, type StudyRangeInput } from '../../../data/public/study-continuation.ts'
 import { advanceGtoSolution, continuesAt, GtoCacheMiss, gtoSolver, prepareTableSolve, preparePostflopModel, type CachePolicy, type SolverCursor } from '../../../data/public/gto-solver.ts'
 import { clientEntry, on, ref } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
@@ -205,7 +206,7 @@ export const StudyPage = clientEntry(
       locks: [],
     }
     let customSeatRanges: StudyRangesByStreet = { preflop: {}, flop: {}, turn: {}, river: {} }
-    const appliedSeatRanges = new WeakMap<SpotSolutionModel, StudySeatRanges>()
+    const appliedSeatRanges = new WeakMap<SpotSolutionModel, AppliedStudyRanges>()
     let fullTreeLockSource: SpotSolutionModel | undefined
     let betSizesText = '33, 75, 125'
     let inlineLockDraft: { spot: SpotSolutionModel; hand: string; probs: Record<string, number> } | undefined
@@ -440,19 +441,27 @@ export const StudyPage = clientEntry(
       algorithm: FullTreeAlgorithm,
       budget: FullTreeBudget,
       reason: string,
-      { cacheKey, locks, seatRanges, useSeatInputs = false, policy = 'bypass', published = false, cacheMissMessage }: { useSeatInputs?: boolean; cacheMissMessage?: string; policy?: CachePolicy; published?: boolean; cacheKey?: string; locks?: readonly NodelockEntry[]; seatRanges: StudySeatRanges },
+      { cacheKey, locks, rangeInput, parent, policy = 'bypass', published = false, cacheMissMessage }: {
+        parent?: SpotSolutionModel
+        rangeInput: () => StudyRangeInput
+        cacheMissMessage?: string
+        policy?: CachePolicy
+        published?: boolean
+        cacheKey?: string
+        locks?: readonly NodelockEntry[]
+      },
     ) => {
       return solveStudySpot(async (onProgress, signal, runs) => {
+        const input = rangeInput()
+        const customInputs = JSON.stringify(customSeatRanges[preview.street])
         const request = prepareTableSolve(preview, { policy, algorithm, budget, locks: locks ? [...locks] : undefined,
           lockSource: locks?.length ? preview : undefined, acceptPublishedProfile: published,
-          // A preflop action advances the betting line while the configured seat inputs stay fixed.
-          seatRanges: useSeatInputs
-            ? seatRanges
-            : Object.fromEntries(Object.entries(customSeatRanges[preview.street]).filter(([pos]) => pos in seatRanges)) })
+          seatRanges: input.ranges, parentId: input.kind === 'parent-action' ? input.parentId : undefined })
+        const seatRanges = request.fullTree.ranges
         const solved = await gtoSolver.solve(request, { signal, onProgress,
           onPlanTrace: ({ model, trace, ...workerInput }, wasm) => runs.push({ phase: 'solve', seatRanges, workerInput, wasm }) })
         signal.throwIfAborted()
-        appliedSeatRanges.set(solved, seatRanges)
+        appliedSeatRanges.set(solved, { input: { ...input, ranges: seatRanges }, customInputs, parent })
         if (locks?.length) fullTreeLockSource = solved
         return solved
       }, reason, cacheKey, (error) => error instanceof Error ? error.message : String(error), false, cacheMissMessage)
@@ -738,10 +747,11 @@ export const StudyPage = clientEntry(
         ? customDraft.locks.map((l) => `${l.hand}:${JSON.stringify(l.probs)}`).join('|')
         : ''
       const nashConvKey = method.kind === 'heads-up' ? postflopNashConvTarget(wasmBudget) ?? '' : (board ? wasmBudget.nashConvTarget : wasmBudget.maxSeatGainTarget) ?? ''
-      const cacheKey = cachePolicy === 'prefer' && !customSolve
+      const location = { gametype, depth, board, preflopActions, flopActions, turnActions, riverActions, historySpot }
+      const continuation = fullTree && findStudyContinuation(appliedSeatRanges, previousSpot, location, handProg, customSeatRanges[street])
+      const cacheKey = cachePolicy === 'prefer' && !customSolve && !continuation
         ? `cpp17|${gametype}|${depth}|${preflopActions}|${flopActions}|${turnActions}|${riverActions}|${historySpot}|${board}|${locksKey}|${algorithm}|${wasmBudget.iterations ?? ''}|${nashConvKey}|${street === 'preflop' ? rangeStart ?? '' : ''}`
         : undefined
-      const location = { gametype, depth, board, preflopActions, flopActions, turnActions, riverActions, historySpot }
       const createCurrentNodePreview = () => createStudySpotPreview(location, handProg)
       const showUnavailable = (message: string) => {
         loadingSpot = false
@@ -763,8 +773,12 @@ export const StudyPage = clientEntry(
           cacheKey, cacheMissMessage: method.kind === 'unavailable' && cachePolicy !== 'only' ? studyCopy(locale()).solveStatus[method.reason] : undefined,
           policy, published: !customSolve,
           locks: lockPreview ? customDraft.locks : undefined,
-          seatRanges,
-          useSeatInputs: street === 'preflop' && (rangeStart !== undefined || usesStudyOpeningCharts(startingLine, rangeContext)),
+          parent: continuation?.parent,
+          rangeInput: continuation?.rangeInput ?? (() => {
+            const useCharts = street === 'preflop' && (rangeStart !== undefined || usesStudyOpeningCharts(startingLine, rangeContext))
+            return { kind: 'independent', ranges: useCharts ? seatRanges :
+              Object.fromEntries(Object.entries(customSeatRanges[street]).filter(([pos]) => pos in seatRanges)) }
+          }),
         })
       }
       const solvePostflopNode = async (policy?: CachePolicy) => {
@@ -1503,8 +1517,10 @@ export const StudyPage = clientEntry(
         const progression = simulateHandProgression({ ...spot, playersCount: getActivePlayersCount() })
         const method = holdemStudyMethod(progression, settings, spot.street, activeTab === 'custom')
         if (method.kind !== 'sampled' || settings.cache === 'only') return
-        const seatRanges = appliedSeatRanges.get(spot) ?? studyHoldemSeatRanges(progression, customSeatRanges, spot)
-        return runStudyFullTree(spot, method.algorithm, settings.wasmBudget, reason, { locks, seatRanges })
+        const applied = appliedSeatRanges.get(spot)
+        const input = applied?.input ?? { kind: 'independent' as const,
+          ranges: studyHoldemSeatRanges(progression, customSeatRanges, spot) }
+        return runStudyFullTree(spot, method.algorithm, settings.wasmBudget, reason, { locks, parent: applied?.parent, rangeInput: () => input })
       }
       const meta = { reason, customActions: spot.actions, actorPos: spot.actorPos, villainPos: spot.villainPos, potType: spot.potType }
       const previousRequest = getBrowserNodelockRequest(spot, locks)

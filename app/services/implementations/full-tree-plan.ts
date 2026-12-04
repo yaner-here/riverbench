@@ -3,7 +3,7 @@ import { conditionStudyHoldemRange } from '../../data/public/study-range-conditi
 import { getProfileSpec, createInitialForcedSeats, emitProfileGtoModel, type ProfileSpec, type SizeSpec, type StreetTreeSpec } from '../../data/gto/profile-specs.ts'
 import { DEFAULT_HOLDEM_BET_PCTS, parseBoardCards, postflopCommitmentTarget, simulateHandProgression, streetForBoardSize, SUITS } from '../../data/public/hand-progression.ts'
 import { NL25_LIMP_PROFILE, NL25_SB_COMPLETE_PROFILE } from '../../data/public/nl25-game-modes.ts'
-import type { FullTreeAlgorithm, FullTreePlan, StudySeatRanges } from '../../data/public/full-tree.ts'
+import type { FullTreeAlgorithm, FullTreePlan, StudyRangeSource, StudySeatRanges } from '../../data/public/full-tree.ts'
 import type { GtoSpotQuery } from '../../data/public/gto-library-types.ts'
 import { countHoldemRangeClasses, manualStudyHands, studyRanges } from './study-ranges.ts'
 
@@ -39,7 +39,7 @@ function holdemCombos(boardSize: number, holes: number) {
 
 export function prepareFullTreePlan(
   query: GtoSpotQuery, algorithm: FullTreeAlgorithm, iterations?: number, requestedTarget?: number | null,
-  seatRanges: StudySeatRanges = {}, requestedSeatTarget?: number,
+  seatRanges: StudySeatRanges = {}, requestedSeatTarget?: number, rangeSource: StudyRangeSource = 'independent',
 ): FullTreePlan {
   const profile = getProfileSpec(query.gametype)
   const depthBb = Number(query.depth)
@@ -89,7 +89,7 @@ export function prepareFullTreePlan(
         defaultStudyHoldemRange(position.preflop, pos, query), position, position.street, pos)
     }
   }
-  const overrides = manualStudyHands(profile, position, effective, rawBoard, canonicalSuitToOriginal)
+  const overrides = manualStudyHands(profile, position, effective, rawBoard, canonicalSuitToOriginal, rangeSource)
   const calibratedOpening = !manual.size && nl25Limp && depthBb === 30 && !steps.length
   const forced = createInitialForcedSeats(profile, depthBb, CHIPS_PER_BB)
   const ranges = studyRanges(profile, position, board, overrides, manual)

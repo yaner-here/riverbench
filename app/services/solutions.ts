@@ -1,4 +1,4 @@
-import type { FullTreeAlgorithm, FullTreePlan, StudySeatRanges } from '../data/public/full-tree.ts'
+import type { FullTreeAlgorithm, FullTreePlan, StudyRangeSource, StudySeatRanges } from '../data/public/full-tree.ts'
 import type { GtoSpotPayload, GtoSpotQuery } from '../data/public/gto-library-types.ts'
 import type { LivePreflopAlgorithm, LivePreflopPlan } from '../data/public/live-preflop.ts'
 import type { IGtoLibraryRepository, IUserSettingsRepository } from '../data/storage/interfaces.ts'
@@ -31,5 +31,5 @@ export interface SolutionsService extends
   Pick<IUserSettingsRepository, 'listSavedSpots' | 'createSavedSpot' | 'deleteSavedSpot'> {
   resolveSpot(query: GtoSpotQuery, options: SpotLookupOptions): SpotLookupResult
   planFullTree(query: GtoSpotQuery, algorithm: FullTreeAlgorithm, iterations?: number,
-    nashConvTarget?: number | null, seatRanges?: StudySeatRanges, maxSeatGainTarget?: number): FullTreePlan
+    nashConvTarget?: number | null, seatRanges?: StudySeatRanges, maxSeatGainTarget?: number, rangeSource?: StudyRangeSource): FullTreePlan
 }

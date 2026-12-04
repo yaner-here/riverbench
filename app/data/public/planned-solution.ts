@@ -1,5 +1,5 @@
 import { classifyOmahaBucket } from './browser-cfr.ts'
-import type { FullTreeAlgorithm, FullTreeBudget, FullTreePlan, FullTreeResult, StudySeatRanges } from './full-tree.ts'
+import type { FullTreeAlgorithm, FullTreeBudget, FullTreePlan, FullTreeResult, StudyRangeSource, StudySeatRanges } from './full-tree.ts'
 import { DEFAULT_HOLDEM_BET_PCTS, postflopBetCode, postflopCommitmentTarget, SUITS } from './hand-progression.ts'
 import { cards, cardText, handClass, parseRange } from './poker.js'
 import { classifyPostflopCombo } from './postflop-hand-category.ts'
@@ -96,13 +96,14 @@ function scaleSampledEvidence(evidence: FullTreeResult['sampledPreflop'], evScal
 }
 
 export type TablePlanBuilder = (location: SpotSolutionModel, algorithm: FullTreeAlgorithm, iterations?: number,
-  target?: number | null, ranges?: StudySeatRanges, maxSeatGainTarget?: number) => FullTreePlan
+  target?: number | null, ranges?: StudySeatRanges, maxSeatGainTarget?: number, rangeSource?: StudyRangeSource) => FullTreePlan
 
 async function fetchTablePlan(preview: SpotSolutionModel, algorithm: FullTreeAlgorithm, iterations: number | undefined,
-  target: number | null | undefined, maxSeatGainTarget: number | undefined, manualRanges: StudySeatRanges | undefined, signal: AbortSignal) {
+  target: number | null | undefined, maxSeatGainTarget: number | undefined, manualRanges: StudySeatRanges | undefined, signal: AbortSignal, rangeSource: StudyRangeSource) {
   const params = spotSolutionSearchParams(preview)
   params.set('cache_policy', 'bypass')
   params.set('full_tree_algorithm', algorithm)
+  if (rangeSource === 'parent-action') params.set('range_source', rangeSource)
   if (iterations !== undefined) params.set('full_tree_iterations', String(iterations))
   if (preview.board && target != null) params.set('full_tree_nash_conv_target', String(target))
   if (!preview.board && maxSeatGainTarget !== undefined) params.set('full_tree_max_seat_gain_target', String(maxSeatGainTarget))
@@ -124,10 +125,11 @@ export async function solveStudyFullTree(
   onWasmTrace?: (plan: FullTreePlan, trace: WasmSolveTrace) => void,
   manualRanges = seatRanges,
   localPlan?: TablePlanBuilder,
+  rangeSource: StudyRangeSource = 'independent',
 ): Promise<SpotSolutionModel> {
   const edited = seatRanges && Object.values(seatRanges).some((range) => range.trim())
-  const plan = localPlan ? localPlan(preview, algorithm, iterations, nashConvTarget, manualRanges, maxSeatGainTarget) :
-    await fetchTablePlan(preview, algorithm, iterations, nashConvTarget, maxSeatGainTarget, manualRanges, signal)
+  const plan = localPlan ? localPlan(preview, algorithm, iterations, nashConvTarget, manualRanges, maxSeatGainTarget, rangeSource) :
+    await fetchTablePlan(preview, algorithm, iterations, nashConvTarget, maxSeatGainTarget, manualRanges, signal, rangeSource)
   const plo = plan.variant !== 'nlhe'
   const boardCards = cards(preview.board).filter((card) => card !== undefined)
   const actorRange = !plo ? seatRanges?.[plan.actorPos]?.trim() : undefined

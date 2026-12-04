@@ -48,7 +48,7 @@ export interface GtoSolverRequest {
   continuation?: SolverCursor
   potType?: string
   fullTree?: { preview: SpotSolutionModel; algorithm: FullTreeAlgorithm; budget: FullTreeBudget;
-    ranges: Ranges; manualRanges?: Ranges; locks?: BrowserSolveRequest['locks'] }
+    parentId?: string; ranges: Ranges; manualRanges?: Ranges; locks?: BrowserSolveRequest['locks'] }
 }
 export interface SolveControls {
   localPlan?: TablePlanBuilder
@@ -66,18 +66,20 @@ export function prepareTableSolve(location: Location, options: {
   policy: CachePolicy
   algorithm?: FullTreeAlgorithm
   budget?: FullTreeBudget
+  parentId?: string
   seatRanges?: Ranges
   locks?: BrowserSolveRequest['locks']
   lockSource?: SpotSolutionModel
   acceptPublishedProfile?: boolean
   requireActionEvs?: boolean
-}, state = simulateHandProgression(location)): GtoSolverRequest {
+}, state = simulateHandProgression(location)): GtoSolverRequest & { fullTree: NonNullable<GtoSolverRequest['fullTree']> } {
   const preview = options.lockSource ?? createStudySpotPreview({ ...location, flopActions: location.flopActions ?? '',
     turnActions: location.turnActions ?? '', riverActions: location.riverActions ?? '', historySpot: location.historySpot ?? 0 }, state)
   const variant = /^PLO5/i.test(location.gametype) ? 'plo5' : /^PLO4/i.test(location.gametype) ? 'plo4' : 'nlhe'
   const manualRanges = Object.fromEntries(Object.entries(options.seatRanges ?? {}).filter(([, range]) => range.trim()))
-  const ranges = Object.fromEntries(state.currentActivePositions.map(seat => [seat, manualRanges[seat] ??
+  const activeRanges = Object.fromEntries(state.currentActivePositions.map(seat => [seat, manualRanges[seat] ??
     (variant === 'nlhe' ? conditionStudyHoldemRange(defaultStudyHoldemRange(state.preflop, seat, location), state, state.street, seat) : '*')]))
+  const ranges = { ...manualRanges, ...activeRanges }
   const preset = usesNl25StudyPresets(location)
   const legacyRangesMatch = !preset || (state.street !== 'preflop' || Boolean(location.preflopActions)) &&
     (options.policy === 'only' || !state.currentActivePositions.some(pos => studyHoldemPresetRange(state.preflop, pos, location)))
@@ -87,10 +89,10 @@ export function prepareTableSolve(location: Location, options: {
     actorPos, villainPos, facingBetBb: state.facingBetBb, numOpponents: state.currentActivePositions.length - 1,
     oopRange: ranges[actorPos] ?? '*', ipRange: ranges[villainPos] ?? '*' }
   return { location, model, policy: options.policy, requireActionEvs: options.requireActionEvs,
-    acceptPublishedProfile: legacyRangesMatch && (options.acceptPublishedProfile ?? true) && !Object.keys(manualRanges).length &&
+    acceptPublishedProfile: !options.parentId && legacyRangesMatch && (options.acceptPublishedProfile ?? true) && !Object.keys(manualRanges).length &&
       !options.locks?.length && options.budget?.iterations === undefined && options.budget?.nashConvTarget === undefined && options.budget?.maxSeatGainTarget === undefined,
     fullTree: { preview, algorithm: options.algorithm ?? (state.street === 'preflop' ? 'cfr_plus' : 'vanilla'), budget: options.budget ?? {},
-      ranges, manualRanges, locks: options.locks } }
+      ranges, manualRanges, parentId: options.parentId, locks: options.locks } }
 }
 
 export function preparePostflopModel(location: Location, snapshot: BrowserSolveRequest,
@@ -141,7 +143,7 @@ export function advanceGtoSolution(
     const cell = spot.matrix[handClass(a, b)]
     if (!policies[combo] && cell?.combos && cell.probs[action.code] !== undefined) policies[combo] = cell.probs
   }
-  const posterior = prior && projectObservedAction(prior, cursor.board, action.code, policies, true)
+  const posterior = prior && projectObservedAction(prior, cursor.board, action.code, policies, 'representatives')
   let nativeAction = action.kind === 'raise' || action.kind === 'bet' || action.kind === 'allin'
     ? 'raise:' + Math.round((action.sizeBb ?? 0) * 1000) : action.kind
   if (nativeAction.startsWith('raise:') && cursor.tree) {
@@ -185,6 +187,7 @@ export async function gtoModelId({ location, model, fullTree }: Pick<GtoSolverRe
   const locked = Boolean(fullTree?.locks?.length)
   const table = fullTree && {
     algorithm: fullTree.algorithm, budget: fullTree.budget, ranges: fullTree.ranges, manualRanges: fullTree.manualRanges,
+    rangeSource: fullTree.parentId ? 'parent-action' : undefined,
     locks: locked ? fullTree.locks : undefined,
     lockedActions: locked ? fullTree.preview.actions.map(a => [a.code, a.kind, a.sizeBb]) : undefined,
     lockedHands: locked && model.variant !== 'nlhe'
@@ -267,7 +270,8 @@ export class ApiCachedSolver implements GtoSolverProvider {
       result.rangeCoverage = cached.rangeCoverage
       result.handCoverage = cached.handCoverage
     }
-    result.solverProvenance = { source: 'database', solutionId, match: cached.modelId ? 'model' : 'published-profile' }
+    result.solverProvenance = { source: 'database', solutionId, match: cached.modelId ? 'model' : 'published-profile',
+      ...(req.fullTree?.parentId && { parentId: req.fullTree.parentId }) }
     return result
   }
 }
@@ -280,11 +284,13 @@ export class BrowserWasmSolver implements GtoSolverProvider {
     if (req.fullTree) {
       const { preview, algorithm, budget, locks, ranges, manualRanges } = req.fullTree
       const solved = await solveStudyFullTree(preview, algorithm, budget, controls.signal ?? new AbortController().signal,
-        controls.onProgress, locks, ranges, controls.onPlanTrace, manualRanges, controls.localPlan)
+        controls.onProgress, locks, ranges, controls.onPlanTrace, manualRanges, controls.localPlan, req.fullTree.parentId ? 'parent-action' : 'independent')
       if (req.requiredCombo && !solved.combos.some(row => sameCombo(row.combo, req.requiredCombo!))) {
         throw new Error('当前范围中没有该底牌组合的策略。')
       }
-      solved.solverProvenance = { source: 'wasm', solutionId: id, match: 'root' }
+      solved.solverProvenance = req.fullTree.parentId
+        ? { source: 'wasm', solutionId: id, match: 'resolve', parentId: req.fullTree.parentId }
+        : { source: 'wasm', solutionId: id, match: 'root' }
       return solved
     }
     const solved = await this.execute(model, controls.onProgress, { signal: controls.signal,

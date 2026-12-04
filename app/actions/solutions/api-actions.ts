@@ -44,7 +44,8 @@ function fullTreePlanResponse(service: SolutionsService, q: URLSearchParams, sea
   if (rawSeatTarget !== null && seatTarget === undefined)
     return json({ error: english ? 'Invalid single-seat gain target.' : '单座收益阈值须为非负的有限数值。' }, 400)
   try {
-    return json({ plan: service.planFullTree(readSpotQuery(q), algorithm, iterations, nashConvTarget, seatRanges, seatTarget) })
+    const rangeSource = q.get('range_source') === 'parent-action' ? 'parent-action' : 'independent'
+    return json({ plan: service.planFullTree(readSpotQuery(q), algorithm, iterations, nashConvTarget, seatRanges, seatTarget, rangeSource) })
   } catch (error) {
     const message = english && error instanceof StudySeatRangeError ? error.en : error instanceof Error ? error.message
       : english ? 'Unable to prepare the full-tree model.' : '无法构造全树模型。'

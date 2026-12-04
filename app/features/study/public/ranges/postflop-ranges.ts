@@ -116,7 +116,7 @@ export async function projectStudyPostflopRanges(
         ? candidate.sizeBb === target && ['bet', 'raise', 'allin'].includes(candidate.kind)
         : candidate.kind === step.kind)
       if (!action || !result.actionLikelihoods) continue
-      const next = projectObservedAction(ranges[range], streetBoard, action.code, result.actionLikelihoods, request.preserveHeroClasses)
+      const next = projectObservedAction(ranges[range], streetBoard, action.code, result.actionLikelihoods, request.preserveHeroClasses ? 'representatives' : 'exact')
       if (next === undefined) continue
       ranges[range] = next
       evidence.applied++

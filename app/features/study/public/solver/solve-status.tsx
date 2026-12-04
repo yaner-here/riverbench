@@ -159,6 +159,10 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
           mix={ref((node) => { card = node })}>
           <dl>
             <dt>{copy.solverEngine}</dt><dd>C++17 WASM</dd>
+            {evidence?.sampledStudy && spot.street !== 'preflop' && spot.solverProvenance && <>
+              <dt>{copy.rangeSource}</dt>
+              <dd>{spot.solverProvenance.parentId ? copy.inheritedRanges : copy.independentRanges}</dd>
+            </>}
             <dt>{copy.roundsLimit}</dt>
             <dd>{spot.iterations?.toLocaleString(locale) ?? '—'} / {iterationBudget?.toLocaleString(locale) ?? '—'} {copy.rounds}</dd>
             <dt>{copy.solveTime}</dt><dd>{elapsedSeconds} s</dd>

@@ -1,7 +1,7 @@
 import { parseOmahaStudyRange } from '../../data/public/omaha-range.ts'
 import { madeStrength } from '../../data/public/made-strength.ts'
 import { chanceOfAction, holdemPercentiles, postflopObservation, strengthPercentiles, type Observation } from '../../data/public/study-range-conditioning.ts'
-import type { StudySeatRanges } from '../../data/public/full-tree.ts'
+import type { StudyRangeSource, StudySeatRanges } from '../../data/public/full-tree.ts'
 import { cards, cardText, deck, handClass, parseRange } from '../../data/public/poker.js'
 import type { HandProgressionState } from '../../data/public/hand-progression.ts'
 import type { ProfileSpec } from '../../data/gto/profile-specs.ts'
@@ -51,6 +51,7 @@ export function manualStudyHands(
   input: StudySeatRanges,
   originalBoard: string,
   canonicalSuitToOriginal?: readonly number[],
+  rangeSource: StudyRangeSource = 'independent',
 ): ReadonlyMap<string, Hand[]> {
   const blocked = cards(originalBoard) as number[]
   const holeCount = profile.variant === 'plo5' ? 5 : profile.variant === 'plo4' ? 4 : 2
@@ -61,7 +62,7 @@ export function manualStudyHands(
   for (const [pos, inputRange] of Object.entries(input)) {
     const range = inputRange.trim()
     if (!range) continue
-    if (!state.currentActivePositions.includes(pos)) {
+    if (!(rangeSource === 'parent-action' ? profile.seats : state.currentActivePositions).includes(pos)) {
       throw new StudySeatRangeError(`当前节点没有仍在局内的 ${pos} 座位。`, `${pos} is not active at this node.`)
     }
     try {

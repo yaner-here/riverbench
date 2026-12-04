@@ -1,6 +1,7 @@
 import { Arena, jsCardToNative, nativeCardToJs, readLastWasmError, readWasmOutputString, WASM_STOP_LABELS, withGtoFullTreeProgress, type CompactSolveRow, type GtoWasmExports, type WasmSolveTrace, type WasmStopReason, type WasmTraceReceiver } from './wasm-solver.ts'
 
 export type FullTreeAlgorithm = 'vanilla' | 'cfr_plus' | 'dcfr'
+export type StudyRangeSource = 'independent' | 'parent-action'
 export type StudySeatRanges = Readonly<Record<string, string>>
 export const FULL_TREE_LABELS = {
   vanilla: '全树 Vanilla CFR', cfr_plus: '全树 CFR+', dcfr: '全树 DCFR',
