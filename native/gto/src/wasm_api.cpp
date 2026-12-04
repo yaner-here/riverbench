@@ -193,7 +193,7 @@ Model read_model(const char* data, std::size_t length, bool compact = false) {
     if (compact) require(o.budget.iterations <= std::size_t(std::numeric_limits<int>::max()),
                          "iteration limit exceeds the compact ABI return type");
     in.count(1024);  // WebAssembly uses one worker thread per solve.
-    o.budget.max_nodes = in.count(2'000'000);
+    o.budget.max_nodes = input::node_limit(in.word());
     // Existing browser models use 0 for unlimited work.
     const auto max_work = in.word();
     if (max_work != "0") o.budget.max_work = input::work_limit(max_work);
@@ -516,7 +516,7 @@ void gto_full_tree_progress(unsigned percent);
 
 #include "packed_tree_abi.inc"
 
-int gto_engine_abi() { return 0x43505017; }
+int gto_engine_abi() { return 0x43505018; }
 void* gto_alloc(std::uint32_t bytes) { return std::malloc(bytes); }
 void gto_free(void* data) { std::free(data); }
 const char* gto_last_error() { return last_error.c_str(); }
@@ -607,15 +607,6 @@ int gto_solve_full_tree(const char* model_data, std::uint32_t model_len, const c
         auto sampling = StudySampling::none;
         const auto snapshot = apply_trace(p, trace, o, model.prize_pool, sampling);
         o.mode = Mode::full_tree;
-        // The full set of preflop raises makes nine-seat Study trees larger.
-        const bool nine_seat_study_preflop = sampling == StudySampling::general &&
-            p.variant == Variant::nlhe && p.state.board.empty() && p.seats.size() == 9;
-        const bool multiway_study_flop = sampling == StudySampling::general && p.variant == Variant::nlhe &&
-            p.state.board.size() == 3 && std::count_if(p.seats.begin(), p.seats.end(),
-                [](const Seat& seat) { return !seat.folded; }) >= 5;
-        const std::size_t flop_node_limit = o.budget.iterations > 16 ? 500'000 : 350'000;
-        const std::size_t node_limit = multiway_study_flop ? flop_node_limit : nine_seat_study_preflop ? 500'000 : 175'000;
-        o.budget.max_nodes = std::min(*o.budget.max_nodes, node_limit);
         o.budget.max_depth = std::min(*o.budget.max_depth, std::size_t(128));
         o.budget.max_joint_hands = std::min(*o.budget.max_joint_hands, std::size_t(25'000));
         o.initial_street_only = true;

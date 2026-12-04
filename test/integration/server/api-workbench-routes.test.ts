@@ -528,7 +528,7 @@ test('full-tree requests reject raw duplicate, invalid and excess cards', async 
   query.set('full_tree_iterations', '11')
   const response = await request()
   expect(response.status).toBe(200)
-  expect((await response.json() as { plan: { model: string } }).plan.model).toContain('\nlimits 11 1 175000 0 ')
+  expect((await response.json() as { plan: { model: string } }).plan.model).toContain('\nlimits 11 1 unlimited 0 ')
 })
 
 test('sampled Study flop plans preserve the legal deck and explicit convergence target', async () => {

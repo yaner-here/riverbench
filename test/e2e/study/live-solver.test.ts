@@ -620,7 +620,7 @@ describe('Study live solver and settings', () => {
     }
   }, 120_000)
 
-  for (const iterations of [undefined, 48]) {
+  for (const iterations of [undefined, 64]) {
     test(`Study solves the five-way 13 BB flop at ${iterations ?? 'default'} rounds in the browser`, async () => {
       const { ctx, cdp: browser } = getWorkbench()
       if (!browser) return
@@ -646,8 +646,7 @@ describe('Study live solver and settings', () => {
         expect(details).toContain('C++17 WASM')
         expect(details).toContain('采样 MCCFR（Vanilla CFR）')
         const nodes = Number(details.match(/模型节点([\d,]+)/)?.[1]?.replaceAll(',', ''))
-        expect(nodes).toBeGreaterThan(iterations ? 350_000 : 175_000)
-        expect(nodes).toBeLessThanOrEqual(iterations ? 500_000 : 350_000)
+        expect(nodes).toBeGreaterThan(iterations ? 500_000 : 175_000)
         const frequencies = await browser.eval<number[]>(`['X', 'B33', 'B75', 'B125'].map(code =>
           parseFloat(document.querySelector('[data-tst="matrix-action-frequency-' + code + '"]')?.textContent))`)
         expect(Math.abs(frequencies.reduce((sum, p) => sum + p, 0) - 100)).toBeLessThan(0.21)

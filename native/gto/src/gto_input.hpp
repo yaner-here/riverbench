@@ -17,6 +17,7 @@ Input read(std::istream& file);
 Algorithm algorithm(const std::string& text);
 const char* cfr_update_name(CfrUpdate update);
 std::size_t iteration_limit(const std::string& text);
+std::optional<std::size_t> node_limit(const std::string& text);
 std::optional<std::uint64_t> work_limit(const std::string& text);
 std::optional<double> nash_target(const std::string& text, double unit = 1.0);
 std::size_t index_(const std::string& text);

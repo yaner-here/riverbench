@@ -28,6 +28,10 @@ size_t index_(const std::string& text) {
 size_t iteration_limit(const std::string& text) {
     return unsigned_number<size_t>(text, "iterations must be a positive integer in range", true);
 }
+std::optional<size_t> node_limit(const std::string& text) {
+    if (text == "unlimited") return std::nullopt;
+    return index_(text);
+}
 std::optional<std::uint64_t> work_limit(const std::string& text) {
     if (text == "unlimited") return std::nullopt;
     return unsigned_number<std::uint64_t>(text, "max work must be unlimited or a positive 64-bit integer", true);
@@ -120,7 +124,7 @@ Input read(std::istream& file){
             else if(key=="off_table"){for(size_t i=1;i<w.size();++i)icm.off_table_stacks.push_back(number(w[i]));}
             else if(key=="bounties"){require(w.size()>=4,"bounties CASH_FRACTION PROGRESSIVE_FACTOR PER_SEAT...");bounty.cash_fraction=real(w[1]);bounty.progressive_value_factor=real(w[2]);for(size_t i=3;i<w.size();++i)bounty.by_seat.push_back(real(w[i]));}
             else if(key=="limits"){require(w.size()==7||w.size()==8,"limits ITER THREADS NODES WORK DEPTH JOINT [CELLS]");
-                in.o.budget={iteration_limit(w[1]),index_(w[2]),index_(w[3]),work_limit(w[4]),index_(w[5]),index_(w[6]),w.size()==8?index_(w[7]):1000000};}
+                in.o.budget={iteration_limit(w[1]),index_(w[2]),node_limit(w[3]),work_limit(w[4]),index_(w[5]),index_(w[6]),w.size()==8?index_(w[7]):1000000};}
             else if(key=="state"){
                 count(10);if(w[1]=="-1")p.state.actor.reset();else p.state.actor=index_(w[1]);p.postflop_first=index_(w[2]);
                 p.state.current_bet=number(w[3]);p.state.last_full_raise=number(w[4]);p.state.raises_this_street=index_(w[5]);p.minimum_bet=number(w[6]);p.state.external_dead_pot=number(w[7]);

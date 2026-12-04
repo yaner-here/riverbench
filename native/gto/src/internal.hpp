@@ -20,9 +20,8 @@ struct Table {
 };
 void fail(ErrorCode code, const std::string& message);
 inline void check_sampled_tree_budget(const Budget& budget, size_t next_count, size_t depth) {
-    const auto nodes_limit = budget.max_nodes.value_or(175'000);
-    if (next_count > nodes_limit)
-        fail(ErrorCode::budget_exceeded, "node budget exceeded (" + std::to_string(next_count) + " > " + std::to_string(nodes_limit) + ")");
+    if (budget.max_nodes && next_count > *budget.max_nodes)
+        fail(ErrorCode::budget_exceeded, "node budget exceeded (" + std::to_string(next_count) + " > " + std::to_string(*budget.max_nodes) + ")");
     const auto depth_limit = budget.max_depth.value_or(128);
     if (depth > depth_limit)
         fail(ErrorCode::budget_exceeded, "depth budget exceeded (" + std::to_string(depth) + " > " + std::to_string(depth_limit) + ")");

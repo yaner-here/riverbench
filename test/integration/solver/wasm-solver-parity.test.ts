@@ -98,20 +98,20 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
     expect(result.matrix.AA!.eq).toBeLessThan(0.93)
   })
 
-  test('five-way flop budgets are scoped to live Hold’em seats and report the exhausted limit', () => {
+  test('Study plans omit the node cap and explicit node and depth budgets report distinct errors', () => {
     const spot = { gametype: 'Cash6mGeneral_6mNL25R25', depth: '30', historySpot: 0,
       preflopActions: 'C-C-R2.5-C-F-C-C-C', board: '5hKc7d' }
     const plan = prepareFullTreePlan(spot, 'vanilla')
-    const limits = 'limits 16 1 350000 0 128 25000'
+    const limits = 'limits 16 1 unlimited 0 128 25000'
     expect(plan.model.split('\n')).toContain(limits)
     expect(plan.actorPos).toBe('BB')
-    expect(prepareFullTreePlan(spot, 'vanilla', 48).model.split('\n')).toContain('limits 48 1 500000 0 128 25000')
+    expect(prepareFullTreePlan(spot, 'vanilla', 48).model.split('\n')).toContain('limits 48 1 unlimited 0 128 25000')
     const four = prepareFullTreePlan({ ...spot, preflopActions: 'C-C-R2.5-F-F-C-C-C' }, 'vanilla')
-    expect(four.model.split('\n')).toContain('limits 16 1 175000 0 128 25000')
+    expect(four.model.split('\n')).toContain('limits 16 1 unlimited 0 128 25000')
     const wasm = getGtoWasmSync()
     for (const [nodes, depth, error] of [
       [1, 128, '节点数超限 (2 > 1)'],
-      [350000, 1, '行动树深度超限 (2 > 1)'],
+      ['unlimited', 1, '行动树深度超限 (2 > 1)'],
     ] as const) {
       const model = plan.model.replace(limits, `limits 16 1 ${nodes} 0 ${depth} 25000`)
       expect(() => solveFullTree({ ...plan, model }, wasm)).toThrow(error)
@@ -451,7 +451,7 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
     const model = readFileSync(new URL('../../../native/gto/tests/examples/turn/turn-two-rivers.spot.gto', import.meta.url), 'utf8')
       .replace(/^(limits \d+ \d+ \d+ )\d+/m, (_, limits: string) => `${limits}0`)
     const wasm = getGtoWasmSync()
-    expect(wasm.gto_engine_abi()).toBe(0x43505017)
+    expect(wasm.gto_engine_abi()).toBe(0x43505018)
     const session = createCompactWasmSession(model, 0, wasm)
     try {
       expect(session.step(1)).toBe(1)

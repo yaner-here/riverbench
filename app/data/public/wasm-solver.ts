@@ -275,7 +275,7 @@ function buildWasmImports(getMemory: () => WebAssembly.Memory | null): WebAssemb
 function finalizeInstance(instance: WebAssembly.Instance): GtoWasmExports {
   const exports = instance.exports as unknown as GtoWasmExports
   exports._initialize?.()
-  if (exports.gto_engine_abi?.() !== 0x43505017) {
+  if (exports.gto_engine_abi?.() !== 0x43505018) {
     throw new Error('C++17 GTO WASM version mismatch. Refresh the page.')
   }
   cachedExports = exports

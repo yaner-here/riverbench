@@ -1045,7 +1045,7 @@ export interface EmitModelOptions {
   algorithm?: AlgorithmKind
   iterations?: number
   threads?: number
-  maxNodes?: number
+  maxNodes?: number | 'unlimited'
   maxWork?: number
   maxDepth?: number
   maxJointHands?: number
