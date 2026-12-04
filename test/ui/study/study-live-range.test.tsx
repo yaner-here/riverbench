@@ -11,7 +11,7 @@ import { cardText, cards } from '../../../app/data/public/poker.js'
 
 const request = {
   board: 'AsAhAd9c7s', pot: 5.5, stack: 97.5, actor: 'OOP' as const,
-  oopRange: 'AKo,KQs', ipRange: 'QQ,77,JJ', iterations: 8, betSizes: [33],
+  oopRange: 'AKo,KQs:0.5', ipRange: 'QQ,77,JJ', iterations: 8, betSizes: [33],
 }
 
 function solveLiveRange() {
@@ -23,9 +23,11 @@ function solveLiveRange() {
 
 test('Study range matrix applies a selected action to the reach of a live hand', async () => {
   const spot = solveLiveRange()
-  const hand = spot.matrix.AKo
-  const action = spot.actions.find(({ code }) => hand.probs[code] > 0.01 && hand.probs[code] < 0.9)!
-  expect(action).toBeDefined()
+  const hand = spot.matrix.KQs
+  const action = spot.actions.find(({ code }) => code === 'B33')!
+  expect(hand.reach).toBeCloseTo(0.5, 8)
+  expect(hand.probs[action.code]).toBeGreaterThan(0.01)
+  expect(hand.probs[action.code]).toBeLessThan(0.9)
   const render = async (highlightedAction?: typeof action) => {
     const html = await renderToString(
       <StudyStrategyMatrix
@@ -41,7 +43,7 @@ test('Study range matrix applies a selected action to the reach of a live hand',
         onMatrixClick={() => {}}
       />,
     )
-    return html.match(/<button[^>]*data-hand="AKo"[^>]*>.*?<\/button>/)?.[0]
+    return html.match(/<button[^>]*data-hand="KQs"[^>]*>.*?<\/button>/)?.[0]
   }
 
   const full = hand.reach * 100
