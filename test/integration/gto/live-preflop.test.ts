@@ -128,6 +128,36 @@ test('resumes the deeper four-player limp-raise-call tree after a quality checkp
   }
 }, 25_000)
 
+test('resumable legacy WASM sampling keeps DCFR distinct and preserves its clock between steps', () => {
+  const query = { ...cashPreflop, depth: '100', preflopActions: 'C-R3.5-C', historySpot: 3 }
+  const plan = prepareLivePreflop(query, analyzePreflopActions(query.preflopActions, 4, 100, query.gametype), () => null)!
+  const wasm = getGtoWasmSync()
+  const run = (rule: string, chunks: number[]) => {
+    const arena = new Arena(wasm)
+    const input = arena.allocString(plan.model.replace('algorithm cfr_plus', 'algorithm ' + rule))
+    const trace = arena.allocString(plan.trace)
+    const id = wasm.gto_sample_preflop_create(input.ptr, input.len, trace.ptr, trace.len, 146)
+    try {
+      if (!id) throw new Error(readLastWasmError(wasm))
+      for (const chunk of chunks) {
+        if (wasm.gto_sample_preflop_step(id, chunk)) throw new Error(readLastWasmError(wasm))
+        if (wasm.gto_sample_preflop_report(id, 256, 0)) throw new Error(readLastWasmError(wasm))
+      }
+      return JSON.parse(readWasmOutputString(wasm))
+    } finally {
+      if (id) wasm.gto_sample_preflop_destroy(id)
+      arena.freeAll()
+    }
+  }
+  const dcfr = run('dcfr', [32])
+  expect(dcfr.algorithm).toBe('dcfr')
+  expect(run('dcfr', [5, 11, 16])).toEqual(dcfr)
+  const plus = run('cfr_plus', [32])
+  expect(plus.algorithm).toBe('sample')
+  expect(dcfr.rows.map((row: { probs: number[] }) => row.probs))
+    .not.toEqual(plus.rows.map((row: { probs: number[] }) => row.probs))
+}, 25_000)
+
 test('withholds unobserved hands, unstable strategy and inconsistent action EV', () => {
   const plan = prepareLivePreflop(liveFourWay,
     analyzePreflopActions(liveFourWay.preflopActions, 4, 50, liveFourWay.gametype), () => null)!

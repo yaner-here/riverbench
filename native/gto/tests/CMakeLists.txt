@@ -15,6 +15,14 @@ add_executable(river-sampled-average native/sampled_average.cpp)
 target_include_directories(river-sampled-average PRIVATE "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(river-sampled-average PRIVATE river_gto)
 river_test(sampled-strategy-average "native;accuracy" river-sampled-average)
+add_executable(river-sampled-cards native/sampled_cards.cpp)
+target_include_directories(river-sampled-cards PRIVATE "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(river-sampled-cards PRIVATE river_gto)
+river_test(sampled-card-observations "native;accuracy" river-sampled-cards)
+# Build the offline CLI when its sampling contract is under test.
+add_custom_target(catalog-test-cli ALL DEPENDS river-gto-catalog)
+river_test(catalog-sampled-rules "native;accuracy" "${Python3_EXECUTABLE}"
+           "${CMAKE_CURRENT_SOURCE_DIR}/cli/catalog_sample_rules.py" $<TARGET_FILE:river-gto-catalog>)
 add_executable(river-holdem-rank native/holdem_rank.cpp)
 target_include_directories(river-holdem-rank PRIVATE "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(river-holdem-rank PRIVATE river_gto)
@@ -31,6 +39,9 @@ function(python_suite name labels script)
   river_test(${name} "${labels}" "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/${script}.py"
              $<TARGET_FILE:river-gto> ${ARGN})
 endfunction()
+
+python_suite(cfr-iteration-policies "accuracy;mathematics" cli/cfr_iteration_policies
+             "${CMAKE_CURRENT_SOURCE_DIR}/examples/river/river-lp-blockers.spot.gto")
 
 add_executable(river-preflop-oracle native/complex_preflop_oracle.cpp)
 target_compile_features(river-preflop-oracle PRIVATE cxx_std_17)

@@ -4,12 +4,30 @@
 
 普通 CFR 按座位交替更新。CLI 可独立设置迭代数、工作量上限和 NashConv 早停阈值。
 
+## CFR 算法实现
+
+全树、紧凑树和采样入口共用 [更新接口](src/algorithms/rule.hpp)。每个信息集先对动作的正累积遗憾值归一化。全部非正时使用均匀策略。全树平均策略按玩家自己的到达概率加权，节点锁定的策略同样参与后续到达概率计算。
+
+| 实现 | 一轮结束时的更新 | 平均策略的轮次权重 |
+| --- | --- | --- |
+| [普通 CFR](src/algorithms/cfr.cpp) | 累加有符号的反事实遗憾 | 1 |
+| [CFR+](src/algorithms/cfr_plus.cpp) | 合并本轮增量后把负值截为零 | $t$ |
+| [DCFR](src/algorithms/dcfr.cpp) | 正值乘以 $t^{1.5}/(t^{1.5}+1)$，负值乘以 $1/2$ | $t^2$ |
+
+Study 全树和 Study Compact 使用交替 CFR+ 时，双人平均策略采用第一位玩家本轮更新之后、第二位玩家本轮更新之前的策略。多人沿座位顺序推广这个取样时点。Catalog 的全树、离线 Compact 和两个 packed WASM 入口保留同步更新。面对固定对手且每条路径只有一次自由决策时，Study 全树可直接计算最佳行动。
+
+[外部采样 MCCFR](src/algorithms/mccfr.cpp) 负责沿机会和对手策略抽样，并展开当前训练玩家的所有行动。三种遗憾更新都可以搭配外部采样。Study 的 DCFR 按该训练种子的全局轮次折扣，稀疏访问的信息集会补上中间各轮的折扣。Study 用独立的全支持路径估计平均策略。部分 NLHE 场景采用分批的采样 CFR+，同一信息集在批内保持策略固定，先累加带符号的增量，再截断。采样结果中的 `updateRule` 和 `maxRegretBatch` 给出规则和最大批长。
+
+跨街采样信息集保留起始私牌观察及后续每条街的成牌类别。单街多人 NLHE 的权益分桶由独立的先导发牌估计，同一玩家在本街的决策使用一致的分组，根节点行动玩家还按成牌类别细分。每个具体手牌的根节点 EV 和牌频分别报告。Omaha 的多个加权范围按各座位权重的乘积、以底牌互不冲突为条件独立发牌。小范围预先枚举合法组合，大范围分组抽取并重新抽取相冲突的两个组。
+
+原论文见 [Zinkevich 等的 CFR](https://papers.nips.cc/paper/3306-regret-minimization-in-games-with-incomplete-information)、[Tammelin 的 CFR+](https://arxiv.org/abs/1407.5042)、[Brown 与 Sandholm 的 DCFR](https://arxiv.org/abs/1809.04040) 和 [Lanctot 等的 MCCFR](https://papers.nips.cc/paper/3713-monte-carlo-sampling-for-regret-minimization-in-extensive-games)。
+
 ## Study 卡片中的 NashConv
 
 翻后采样 MCCFR 在能完整展开的公共行动树（最多 1,024 个节点）上验证返回策略。两个训练种子的平均策略在每个信息集等权合并。验证器冻结这份策略，依次让每个座位单独改变打法，再求所有座位改进收益的总和。最佳应对只能使用行动时已知的私牌和公共牌，并遵守节点锁定。
 
 - **全部枚举**。当底牌范围与合法后续发牌可在验证预算内枚举时，按范围权重计算模型内 NashConv。数值达到设置里的阈值即可停止。
-- **固定验证发牌**。更大的范围使用独立验证发牌，显示该有限发牌模型的 NashConv 和发牌数。对于独立抽样的 NLHE 筹码 EV，另算原模型 NashConv 的单侧 95% 上界。每个检查点使用独立于训练的发牌种子，并为所有计划检查分配总错误概率。只有上界达到阈值时才据此停止。Omaha 的条件采样以及奖金效用仅展示有限发牌结果，除非可以全部枚举。
+- **固定验证发牌**。更大的范围使用独立验证发牌，显示该有限发牌模型的 NashConv 和发牌数。对于独立抽样的 NLHE 筹码 EV，另算原模型 NashConv 的单侧 95% 上界。每个检查点使用独立于训练的发牌种子，并为所有计划检查分配总错误概率。只有上界达到阈值时才据此停止。Omaha 和奖金效用在抽样验证时展示有限发牌结果。
 - **翻前单座上界**。部分 NLHE 翻前现金底池支持独立的最大单座应对收益上界阈值（BB）。启用后，验证器在返回的合并策略上检查各行动座位，给出覆盖座位和检查点的 95% 上界。单座阈值与总 NashConv 分开设置。
 - **采样应对收益**。对拟合出的应对策略做留出发牌评估，可以为负，只作诊断。
 
@@ -52,7 +70,7 @@ GNU Make 的 `make test` 也会调用 CTest。只构建求解器可在配置时�
 公共头文件位于 `include/river_gto.hpp`。从工程根目录可以用 GCC 直接构建 CLI：
 
 ```sh
-g++ -std=c++17 -O2 -Iinclude -Isrc src/cli.cpp src/game.cpp src/gto_input.cpp src/solver.cpp src/study/input.cpp src/study/solve.cpp src/study/dealer.cpp src/study/game.cpp src/study/evaluation.cpp src/sampled_preflop.cpp src/study/sampler.cpp -o river-gto
+g++ -std=c++17 -O2 -Iinclude -Isrc src/algorithms/*.cpp src/cli.cpp src/game.cpp src/gto_input.cpp src/solver.cpp src/study/input.cpp src/study/solve.cpp src/study/dealer.cpp src/study/game.cpp src/study/evaluation.cpp src/sampled_preflop.cpp src/study/sampler.cpp -o river-gto
 ```
 
 在另一个 C++ 工程里使用 RiverBench 时，将 `include/` 添加到该工程的头文件搜索路径，然后使用 `#include <river_gto.hpp>`。链接 CMake 的 `river_gto` 目标会自动获得这个搜索路径。
