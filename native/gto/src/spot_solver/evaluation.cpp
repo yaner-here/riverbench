@@ -1,6 +1,6 @@
 #include "game.hpp"
 
-namespace riverbench::solver::impl::study {
+namespace riverbench::solver::impl::sampled_spot {
 
 bool Game::prepare_validation_tree() {
     if (options.budget.max_work || (!start && !options.target_max_seat_gain)) return false;
@@ -359,7 +359,7 @@ double Game::fit_response(std::size_t id, unsigned seat, const Deal& deal, std::
 
     auto& decision = search.decisions[info_key(id, hand)];
     if (search.decisions.size() > search.max_decisions)
-        fail(ErrorCode::budget_exceeded, "sampled Study response exceeds the policy memory budget");
+        fail(ErrorCode::budget_exceeded, "sampled spot response exceeds the policy memory budget");
     const auto chosen = decision.action(count);
     Policy values{};
     double baseline = 0;

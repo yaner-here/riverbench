@@ -1,5 +1,5 @@
-#include "study/input.hpp"
-#include "study/solve.hpp"
+#include "spot_solver/input.hpp"
+#include "spot_solver/solve.hpp"
 #include "wasm_result.hpp"
 #include "internal.hpp"
 #include <cstdlib>
@@ -65,7 +65,7 @@ std::uint32_t gto_compact_create(const char* data, std::uint32_t length, std::ui
     std::uint32_t id = 0;
     checked([&] {
         output.clear();
-        auto model = riverbench::study::read_model({data, length}, true);
+        auto model = riverbench::spot_solver::read_model({data, length}, true);
         model.options.initial_street_only = (flags & 4) != 0;
         auto solver = std::make_unique<SolveSession>(std::move(model.problem), model.options);
         id = next_session++;
@@ -99,7 +99,7 @@ int gto_compact_finalize(std::uint32_t id) {
         auto& s = session(id);
         // Compact finalization completes the budget even when step() was never called.
         if (!s.done()) s.step(std::numeric_limits<std::size_t>::max());
-        output = riverbench::study::compact_json(s.problem(), s.finalize());
+        output = riverbench::spot_solver::compact_json(s.problem(), s.finalize());
         return 0;
     });
 }
@@ -109,7 +109,7 @@ void gto_compact_destroy(std::uint32_t id) { sessions.erase(id); }
 int gto_solve_full_tree(const char* model, std::uint32_t model_len, const char* trace, std::uint32_t trace_len) {
     return checked([&] {
         output.clear();
-        output = riverbench::study::solve({model, model_len}, {trace, trace_len}, gto_full_tree_progress);
+        output = riverbench::spot_solver::solve({model, model_len}, {trace, trace_len}, gto_full_tree_progress);
         return 0;
     });
 }

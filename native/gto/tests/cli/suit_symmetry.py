@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SPOT = ROOT / "tests/examples/preflop/6p-weighted-3bet.spot.gto"
 
 
-def study(cli, spot):
+def root_strategy(cli, spot):
     result = json.loads(subprocess.check_output([cli, "solve", "-", "--iterations", "64"],
                                                 input=spot, text=True))
     return {(row["hand"][0][0], action["kind"], action["to"]):
@@ -24,11 +24,11 @@ def study(cli, spot):
 if __name__ == "__main__":
     cli = str(Path(sys.argv[1]).resolve())
     spot = re.sub(r"(?m)^deck .*", "deck 0", SPOT.read_text()) + "\ncheckdown_samples 128\n"
-    original = study(cli, spot)
+    original = root_strategy(cli, spot)
     for perm in itertools.permutations("cdhs"):
         rename = dict(zip("cdhs", perm))
         transformed = re.sub(r"(?<=[2-9TJQKA])[cdhs]\b", lambda match: rename[match[0]], spot)
-        renamed = study(cli, transformed)
+        renamed = root_strategy(cli, transformed)
         assert original and renamed.keys() == original.keys(), perm
         for key, expected in original.items():
             for a,b in zip(renamed[key], expected):

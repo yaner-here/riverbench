@@ -2,13 +2,13 @@
 #include "game.hpp"
 
 namespace riverbench::solver::impl {
-using namespace study;
+using namespace sampled_spot;
 
-SampledSolveResult sample_study(const Problem& problem, const SolveOptions& options, FullTreeProgress progress) {
+SampledSolveResult sample_spot(const Problem& problem, const SolveOptions& options, FullTreeProgress progress) {
     validate(problem);
     require(problem.state.actor && problem.runout_deck.empty(),
-            "sampled Study requires a decision and a standard deck");
-    require(options.budget.iterations > 0 && options.budget.iterations <= 1200, "invalid Study round budget");
+            "sampled spot requires a decision and a standard deck");
+    require(options.budget.iterations > 0 && options.budget.iterations <= 1200, "invalid spot solver round budget");
     const auto variant = problem.variant;
     const std::uint64_t batch = variant == Variant::nlhe ? 4096 : 512;
     const auto training = options.budget.iterations * batch;

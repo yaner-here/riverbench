@@ -4,7 +4,7 @@
 #include "sampled_response.hpp"
 #include <deque>
 
-namespace riverbench::solver::impl::study {
+namespace riverbench::solver::impl::sampled_spot {
 
 constexpr unsigned max_actions = 8;
 constexpr double response_confidence = .95;
@@ -51,7 +51,7 @@ struct ResponseSearch {
     std::deque<Terminal> terminals;
 
     void step() {
-        if (work_left == 0) fail(ErrorCode::budget_exceeded, "sampled Study response exceeds the work budget");
+        if (work_left == 0) fail(ErrorCode::budget_exceeded, "sampled spot response exceeds the work budget");
         --work_left;
     }
 };

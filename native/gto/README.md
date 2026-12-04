@@ -14,9 +14,9 @@
 | [CFR+](src/algorithms/cfr_plus.cpp) | 合并本轮增量后把负值截为零 | $t$ |
 | [DCFR](src/algorithms/dcfr.cpp) | 正值乘以 $t^{1.5}/(t^{1.5}+1)$，负值乘以 $1/2$ | $t^2$ |
 
-Study 全树和 Study Compact 使用交替 CFR+ 时，双人平均策略采用第一位玩家本轮更新之后、第二位玩家本轮更新之前的策略。多人沿座位顺序推广这个取样时点。Catalog 的全树、离线 Compact 和两个 packed WASM 入口保留同步更新。面对固定对手且每条路径只有一次自由决策时，Study 全树可直接计算最佳行动。
+局面求解器的全树和紧凑树使用交替 CFR+ 时，双人平均策略采用第一位玩家本轮更新之后、第二位玩家本轮更新之前的策略。多人沿座位顺序推广这个取样时点。Catalog 的全树、离线 Compact 和两个 packed WASM 入口保留同步更新。面对固定对手且每条路径只有一次自由决策时，局面求解器的全树模式可直接计算最佳行动。
 
-[外部采样 MCCFR](src/algorithms/mccfr.cpp) 负责沿机会和对手策略抽样，并展开当前训练玩家的所有行动。三种遗憾更新都可以搭配外部采样。Study 的 DCFR 按该训练种子的全局轮次折扣，稀疏访问的信息集会补上中间各轮的折扣。Study 用独立的全支持路径估计平均策略。部分 NLHE 场景采用分批的采样 CFR+，同一信息集在批内保持策略固定，先累加带符号的增量，再截断。采样结果中的 `updateRule` 和 `maxRegretBatch` 给出规则和最大批长。
+[外部采样 MCCFR](src/algorithms/mccfr.cpp) 负责沿机会和对手策略抽样，并展开当前训练玩家的所有行动。三种遗憾更新都可以搭配外部采样。局面求解器采样运行 DCFR 时，按该训练种子的全局轮次折扣，稀疏访问的信息集会补上中间各轮的折扣。平均策略用独立的全支持路径估计。部分 NLHE 场景采用分批的采样 CFR+，同一信息集在批内保持策略固定，先累加带符号的增量，再截断。采样结果中的 `updateRule` 和 `maxRegretBatch` 给出规则和最大批长。
 
 跨街采样信息集保留起始私牌观察及后续每条街的成牌类别。单街多人 NLHE 的权益分桶由独立的先导发牌估计，同一玩家在本街的决策使用一致的分组，根节点行动玩家还按成牌类别细分。每个具体手牌的根节点 EV 和牌频分别报告。Omaha 的多个加权范围按各座位权重的乘积、以底牌互不冲突为条件独立发牌。小范围预先枚举合法组合，大范围分组抽取并重新抽取相冲突的两个组。
 
@@ -58,7 +58,7 @@ GNU Make 的 `make test` 也会调用 CTest。只构建求解器可在配置时�
 | 目录 | 内容 |
 |---|---|
 | `include/`、`src/` | C++ 接口、求解核心、输入解析、CLI 和 WASM 入口 |
-| `src/study/` | `input` 解析模型和行动线，`solve` 是 CLI 与 WASM 的共用入口。采样流程由 `sampler` 编排，`dealer` 负责发牌，`game` 维护行动树并训练策略，`evaluation` 评估冻结策略和最佳响应 |
+| [src/spot_solver/](src/spot_solver/) | 局面求解器。CLI 和 WASM 共用 `spot_solver::solve`。它通过 `input` 读取模型并回放行动线，返回当前行动玩家的策略和逐动作 EV。采样时由 `sampler` 安排训练，`dealer` 发牌，`game` 展开行动树，`evaluation` 评估策略和最佳响应 |
 | `tests/examples/` | 按决策街归档的测试局面与行动回放，可直接传给 CLI |
 | `math-oracles/` | 机器可读的预期答案及可独立复验的策略证书 |
 | `tests/` | CTest 注册、C++ 单测、CLI 回归和独立对拍程序 |
@@ -70,7 +70,7 @@ GNU Make 的 `make test` 也会调用 CTest。只构建求解器可在配置时�
 公共头文件位于 `include/river_gto.hpp`。从工程根目录可以用 GCC 直接构建 CLI：
 
 ```sh
-g++ -std=c++17 -O2 -Iinclude -Isrc src/algorithms/*.cpp src/cli.cpp src/game.cpp src/gto_input.cpp src/solver.cpp src/study/input.cpp src/study/solve.cpp src/study/dealer.cpp src/study/game.cpp src/study/evaluation.cpp src/sampled_preflop.cpp src/study/sampler.cpp -o river-gto
+g++ -std=c++17 -O2 -Iinclude -Isrc src/algorithms/*.cpp src/cli.cpp src/game.cpp src/gto_input.cpp src/solver.cpp src/spot_solver/*.cpp src/sampled_preflop.cpp -o river-gto
 ```
 
 在另一个 C++ 工程里使用 RiverBench 时，将 `include/` 添加到该工程的头文件搜索路径，然后使用 `#include <river_gto.hpp>`。链接 CMake 的 `river_gto` 目标会自动获得这个搜索路径。
@@ -85,17 +85,19 @@ g++ -std=c++17 -O2 -Iinclude -Isrc src/algorithms/*.cpp src/cli.cpp src/game.cpp
 ./build/river-gto --profiles
 ```
 
-### 复现 Study 的实时求解
+### 按模型和行动线求解指定局面
 
-将 Study 求解请求返回的 `plan.model` 和 `plan.trace` 分别另存为 UTF-8 文本，可在原生程序中运行与浏览器相同的模型及回放。两端使用相同的根节点 JSON 格式。
+将牌局模型和行动线分别保存为 UTF-8 文本，运行 `solve-spot` 可得到回放后当前决策点的策略。复现 Study 页面的请求时，这两个文件分别对应 `plan.model` 和 `plan.trace`。原生程序与 WASM 返回相同格式的根节点 JSON。
 
 ```sh
-./build/river-gto study study.model study.trace
+./build/river-gto solve-spot spot.model spot.trace
 ```
+
+已有脚本使用的 `river-gto study MODEL TRACE` 是 `solve-spot` 的兼容别名。保存的行动线可以继续使用 `sampled_study` 和 `study_locks` 标记，通用采样结果写入 `sampledStudy` 字段。
 
 NL25 六人桌 30 BB 的 UTG 首入节点采用外部采样 MCCFR，并按所选算法更新遗憾值。求解器用两组独立随机牌局训练，按 169 类共享策略。该模型只在翻前下注，允许开到 2.5 BB、反加到 8 BB 或全下，抽水为 5% 且封顶 4 BB，无翻牌不抽水。每轮每组训练 98,304 个牌局。返回的 `sampledPreflop` 包含更新规则、评估样本数及两组整体频率的最大差值。该模式返回 `nashConv: null`。
 
-其他 Study 实时节点从原生回放状态出发，使用实际在池座位、抽水和收益规则。求解会按完整有效牌堆发牌，已观察行动以公开牌和动作强度模型更新每座范围。Hold’em 使用合法的具体组合，Omaha 的有历史节点使用完整牌空间抽取的范围候选。翻后最多四座开局的子树继续模拟有限后续下注，更多座位的模型使用过牌至摊牌延续。浏览器显示已覆盖的下注街、采样预算和两次求解频差。
+其他实时局面从原生回放状态出发，使用实际在池座位、抽水和收益规则。求解会按完整有效牌堆发牌，已观察行动以公开牌和动作强度模型更新每座范围。Hold’em 使用合法的具体组合，Omaha 的有历史节点使用完整牌空间抽取的范围候选。翻后最多四座开局的子树继续模拟有限后续下注，更多座位的模型使用过牌至摊牌延续。浏览器显示已覆盖的下注街、采样预算和两次求解频差。
 
 ### 设置迭代轮数、工作量和早停
 

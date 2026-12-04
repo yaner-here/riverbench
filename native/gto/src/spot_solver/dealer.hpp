@@ -2,7 +2,7 @@
 #include "internal.hpp"
 #include <random>
 
-namespace riverbench::solver::impl::study {
+namespace riverbench::solver::impl::sampled_spot {
 
 constexpr unsigned max_seats = 10;
 using Hole = std::array<int, 5>;

@@ -27,7 +27,7 @@ enum class AlternatingAverage { own_pass, before_last_seat };
 struct UpdateRule {
     Round (*round)(double iteration);
     double (*weight_through)(double iterations);
-    // Study's exact-tree convention. Packed and offline trees explicitly
+    // The spot solver's exact-tree convention. Packed and offline trees explicitly
     // request simultaneous updates.
     unsigned simultaneous_through = 0;
     AlternatingAverage alternating_average = AlternatingAverage::own_pass;

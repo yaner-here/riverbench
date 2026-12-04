@@ -3,7 +3,7 @@
 #include "internal.hpp"
 #include <charconv>
 
-namespace riverbench::study {
+namespace riverbench::spot_solver {
 using namespace solver;
 using namespace solver::impl;
 
@@ -303,7 +303,7 @@ Model read_model(std::string_view text, bool compact) {
     return model;
 }
 
-ReplayResult apply_trace(Model& model, std::string_view text, StudySampling& sampling) {
+ReplayResult apply_trace(Model& model, std::string_view text, SamplingMode& sampling) {
     Tokens trace(text);
     auto& [problem, options, prize_pool] = model;
     const ForcedPosts forced{trace.count(9), trace.count(9), trace.count(9), trace.chips(), trace.chips()};
@@ -345,21 +345,21 @@ ReplayResult apply_trace(Model& model, std::string_view text, StudySampling& sam
     }
     if (trace.consume("target_max_seat_gain"))
         options.target_max_seat_gain = input::nash_target(trace.word(), double(problem.chips_per_bb));
-    if (trace.consume("sampled_preflop")) sampling = StudySampling::opening;
-    else if (trace.consume("sampled_study")) sampling = StudySampling::general;
+    if (trace.consume("sampled_preflop")) sampling = SamplingMode::opening;
+    else if (trace.consume("sampled_study")) sampling = SamplingMode::general;
     if (options.target_max_seat_gain)
-        require(sampling == StudySampling::general && target_street == 0 && problem.variant == Variant::nlhe &&
+        require(sampling == SamplingMode::general && target_street == 0 && problem.variant == Variant::nlhe &&
             std::holds_alternative<ChipEv>(problem.utility), "invalid preflop response-bound target");
-    if (sampling != StudySampling::none) {
-        require(!options.checkdown_samples && !options.checkdown_exact && (!options.target_nash_conv || (sampling == StudySampling::general && target_street > 0)),
-            "invalid sampled Study trace");
-        if (sampling == StudySampling::opening)
+    if (sampling != SamplingMode::none) {
+        require(!options.checkdown_samples && !options.checkdown_exact && (!options.target_nash_conv || (sampling == SamplingMode::general && target_street > 0)),
+            "invalid sampled spot trace");
+        if (sampling == SamplingMode::opening)
             require(target_street == 0 && count == 0, "sampled opening requires the initial preflop decision");
     }
     std::vector<NodeLock> sampled_locks;
     if (trace.consume("study_locks")) {
-        require(sampling == StudySampling::general && target_street > 0,
-            "sampled Study locks require a postflop decision");
+        require(sampling == SamplingMode::general && target_street > 0,
+            "sampled spot locks require a postflop decision");
         const auto locks = trace.count(1326);
         for (std::size_t i = 0; i < locks; ++i) {
             NodeLock lock{actor, {}, trace.cards(hole_count(problem.variant)), {}};

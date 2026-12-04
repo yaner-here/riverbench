@@ -45,7 +45,7 @@ void check_sampled_preflop_responses() {
         "street_tree 3 max_raises 0 bets 0 oop_bets 0 ip_bets 0 raises 0 oop_raises 0 ip_raises 0 "
         "locks 0 preflop_sizes 2 preflop_size - 1 to 250 preflop_size 0=raise:250/1=raise:738 0";
     const auto out = solve(opening, "0 0 1 50 100 0 0 0 0 sampled_study");
-    expect(out.at("algorithm").text() == "mccfr", "expected sampled Study preflop solver");
+    expect(out.at("algorithm").text() == "mccfr", "expected sampled spot preflop solver");
     const auto& actions = out.at("rows").array().at(0).at("actions").array();
     expect(actions.size() == 2 && actions[0].text() == "fold" && actions[1].text() == "raise:250",
            "preflop opening override did not select 2.5 BB");

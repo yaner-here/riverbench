@@ -1,6 +1,6 @@
 #include "game.hpp"
 
-namespace riverbench::solver::impl::study {
+namespace riverbench::solver::impl::sampled_spot {
 
 Game::Game(const Problem& problem, const SolveOptions& options)
     : problem(problem), options(options), n(problem.seats.size()),
@@ -15,8 +15,8 @@ Game::Game(const Problem& problem, const SolveOptions& options)
     const auto& root = nodes.front();
     for (const auto& lock : problem.locks) {
         require(lock.seat == root.actor && lock.history.empty() && lock.hand &&
-            start > 0, "invalid sampled Study root lock");
-        require(lock.actions.size() == root.menu.size(), "sampled Study lock must cover all legal actions");
+            start > 0, "invalid sampled spot root lock");
+        require(lock.actions.size() == root.menu.size(), "sampled spot lock must cover all legal actions");
         const int x = card(lock.hand->at(0)), y = card(lock.hand->at(1));
         Hole hole{};
         for (std::size_t i = 0; i < lock.hand->size(); ++i) hole[i] = card(lock.hand->at(i));
@@ -25,13 +25,13 @@ Game::Game(const Problem& problem, const SolveOptions& options)
         Policy values{};
         for (std::size_t i = 0; i < root.menu.size(); ++i) {
             require(same(lock.actions[i].action, root.menu[i]) && lock.actions[i].probability >= 0,
-                    "sampled Study lock action or weight is invalid");
+                    "sampled spot lock action or weight is invalid");
             values[i] = lock.actions[i].probability;
         }
         const auto total = std::accumulate(values.begin(), values.end(), 0.);
-        require(total > 0 && std::isfinite(total), "sampled Study lock has no positive policy");
+        require(total > 0 && std::isfinite(total), "sampled spot lock has no positive policy");
         for (auto& value : values) value /= total;
-        require(locked.emplace(key, values).second, "duplicate sampled Study lock");
+        require(locked.emplace(key, values).second, "duplicate sampled spot lock");
     }
 
     const auto actors = std::count_if(problem.seats.begin(), problem.seats.end(),
@@ -92,7 +92,7 @@ std::size_t Game::add_node(Table board, History path, unsigned depth, ResponseSe
     }
     const auto seat = *board.s.actor;
     const auto legal = actions(problem, board, path);
-    require(!legal.empty() && legal.size() <= max_actions, "unsupported Study action menu");
+    require(!legal.empty() && legal.size() <= max_actions, "unsupported action menu for sampled spot");
     node.actor = unsigned(seat);
     node.menu = legal;
     node.children.assign(legal.size(), unvisited);
@@ -174,7 +174,7 @@ Policy Game::seed_policy(const std::unordered_map<std::uint64_t, Info>& state, s
 Info& Game::information(std::size_t id, int hand) {
     auto& info = infos[info_key(id, hand)];
     if (infos.size() * max_actions > options.budget.max_policy_cells.value_or(8'000'000))
-        fail(ErrorCode::budget_exceeded, "sampled Study exceeds the policy memory budget");
+        fail(ErrorCode::budget_exceeded, "sampled spot exceeds the policy memory budget");
     return info;
 }
 
@@ -200,7 +200,7 @@ void Game::accumulate_average(const Deal& deal, Random& random, double weight) {
 
 double Game::train(std::size_t id, unsigned seat, const Deal& deal, Random& random, const cfr::SampledRounds& round) {
     if (options.budget.max_work && ++work > *options.budget.max_work)
-        fail(ErrorCode::budget_exceeded, "sampled Study training exceeds the work budget");
+        fail(ErrorCode::budget_exceeded, "sampled spot training exceeds the work budget");
     const auto& node = nodes[id];
     if (node.actor == max_seats) return payoff(node, deal, seat);
     if (node.children.size() == 1) return train(child(id, 0), seat, deal, random, round);

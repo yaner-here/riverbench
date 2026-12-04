@@ -1,6 +1,6 @@
 #include "dealer.hpp"
 
-namespace riverbench::solver::impl::study {
+namespace riverbench::solver::impl::sampled_spot {
 
 int omaha_class(const Hole& hand, int count) {
     std::array<int, 13> faces{};
@@ -65,12 +65,12 @@ Dealer::Dealer(const Problem& problem)
             range.push_back(holding);
         }
         if (!problem.seats[i].range.empty() && ranges[i].empty())
-            fail(ErrorCode::no_legal_deal, "sampled Study range is blocked by the public cards");
+            fail(ErrorCode::no_legal_deal, "sampled spot range is blocked by the public cards");
         if (!ranges[i].empty()) weighted.push_back(i);
         else if (!problem.seats[i].folded) uniform.push_back(i);
         if (!problem.seats[i].folded) alive.push_back(i);
     }
-    require(std::size_t(hole) * (uniform.size() + weighted.size()) + 5 <= 52, "not enough cards for Study runout");
+    require(std::size_t(hole) * (uniform.size() + weighted.size()) + 5 <= 52, "not enough cards for the runout");
     if (variant != Variant::nlhe && weighted.size() > 2) private_tuples = enumerate_private_tuples();
 }
 
@@ -99,7 +99,7 @@ Deal Dealer::draw(Random& random, unsigned final_strategy_street, bool average_c
             // Distinguish an empty support from a small but very unlikely
             // legal support without depending on which random seed was used.
             const auto tuples = enumerate_private_tuples();
-            if (tuples.empty()) fail(ErrorCode::budget_exceeded, "weighted Study deal rejection budget exhausted");
+            if (tuples.empty()) fail(ErrorCode::budget_exceeded, "weighted deal rejection budget exhausted");
             used = blocked | draw_tuple(dealt, random, tuples);
         }
     }
@@ -164,7 +164,7 @@ ContinuationKeys Dealer::estimate_continuation_keys(const Problem& problem, unsi
     }
     if (broad.empty()) return {};
     if (max_work && samples > *max_work)
-        fail(ErrorCode::budget_exceeded, "sampled Study training exceeds the work budget");
+        fail(ErrorCode::budget_exceeded, "sampled spot training exceeds the work budget");
 
     struct Tally { unsigned draws = 0; double wins = 0; int category = 0; };
     std::vector<std::array<Tally, exact_hand_keys>> tallies(n);
@@ -303,7 +303,7 @@ std::vector<Dealer::PrivateTuple> Dealer::enumerate_private_tuples() const {
         }
     };
     visit(visit, 0, blocked, 0);
-    if (tuples.empty()) fail(ErrorCode::no_legal_deal, "no jointly compatible Study ranges");
+    if (tuples.empty()) fail(ErrorCode::no_legal_deal, "no jointly compatible hand ranges");
     long double total = 0;
     for (auto& tuple : tuples) {
         total += std::exp(tuple.cumulative - largest);

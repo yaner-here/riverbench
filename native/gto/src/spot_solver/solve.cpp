@@ -6,7 +6,7 @@
 #include "sampled_preflop.hpp"
 #include <iomanip>
 
-namespace riverbench::study {
+namespace riverbench::spot_solver {
 using namespace solver;
 using namespace solver::impl;
 
@@ -100,7 +100,7 @@ std::string solve(std::string_view model_text, std::string_view trace, FullTreeP
     auto model = read_model(model_text);
     auto& p = model.problem;
     auto& o = model.options;
-    auto sampling = StudySampling::none;
+    auto sampling = SamplingMode::none;
     const auto snapshot = apply_trace(model, trace, sampling);
     o.mode = Mode::full_tree;
     o.budget.max_depth = std::min(*o.budget.max_depth, std::size_t(128));
@@ -111,14 +111,14 @@ std::string solve(std::string_view model_text, std::string_view trace, FullTreeP
     const auto root = root_history(p);
     std::ostringstream out;
     out << std::setprecision(std::numeric_limits<double>::max_digits10)
-        << "{\"engine\":\"cpp17\",\"algorithm\":" << std::quoted(sampling == StudySampling::none ? algorithm_name(o.algorithm) : "mccfr");
+        << "{\"engine\":\"cpp17\",\"algorithm\":" << std::quoted(sampling == SamplingMode::none ? algorithm_name(o.algorithm) : "mccfr");
     std::vector<StrategyRow> rows;
     UtilityUnit utility = model.prize_pool > 0 ? UtilityUnit::prize : UtilityUnit::chips;
-    if (sampling != StudySampling::none) {
+    if (sampling != SamplingMode::none) {
         o.budget.max_policy_cells = 12'000'000;
-        auto sampled = sampling == StudySampling::opening
+        auto sampled = sampling == SamplingMode::opening
             ? sample_opening_preflop(p, o, progress)
-            : sample_study(p, o, progress);
+            : sample_spot(p, o, progress);
         rows = std::move(sampled.rows);
         out << ",\"iterations\":" << (sampled.completed_rounds ? sampled.completed_rounds : o.budget.iterations)
             << ",\"stopReason\":" << std::quoted(sampled.target_reached ? "target_reached" : "iteration_limit")
@@ -127,7 +127,7 @@ std::string solve(std::string_view model_text, std::string_view trace, FullTreeP
         if (metric && metric->exhaustive) out << metric->value;
         else out << "null";
         out
-            << (sampling == StudySampling::opening ? ",\"sampledPreflop\":" : ",\"sampledStudy\":")
+            << (sampling == SamplingMode::opening ? ",\"sampledPreflop\":" : ",\"sampledStudy\":")
             << "{\"updateRule\":" << std::quoted(algorithm_name(o.algorithm))
             << ",\"maxRegretBatch\":" << sampled.max_regret_batch
             << ",\"trainingDealsPerSeed\":" << sampled.training_deals_per_seed
