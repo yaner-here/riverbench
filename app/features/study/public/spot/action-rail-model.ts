@@ -2,6 +2,7 @@ import type { SpotAction } from '../../../../data/public/gto-library-types.ts'
 import {
   inferPlayersCountFromGametype,
   parseBoardCards,
+  postflopHistoryCode,
   simulateHandProgression,
   orderPostflopPositions,
   type PostflopStreetSimulation,
@@ -36,13 +37,13 @@ export interface RailStep {
   options: RailStepOption[]
 }
 
-function formatPlayedAction(code: string, commitmentBb: number): string {
+function formatPlayedAction(code: string, commitmentBb: number, kind: SpotAction['kind']): string {
   if (code === 'F') return 'Fold'
   if (code === 'C') return 'Call'
   if (code === 'X') return 'Check'
   if (code.startsWith('RAI') || code === 'AI') return 'Allin'
-  if (code.startsWith('R')) return `Raise ${code.slice(1)}`
-  if (code.startsWith('B')) return `Bet ${commitmentBb} bb`
+  if (kind === 'bet') return `Bet ${commitmentBb} bb`
+  if (kind === 'raise') return `Raise ${commitmentBb}`
   return code
 }
 
@@ -122,7 +123,7 @@ export function buildActionRailNodes(
         options: [
           {
             code: s.code,
-            label: formatPlayedAction(s.code, s.committedAfter),
+            label: formatPlayedAction(s.code, s.committedAfter, s.kind),
             kind: s.kind,
             picked: true,
             nextActions: tokens.slice(0, s.index + 1).join('-'),
@@ -219,6 +220,7 @@ export function buildActionRailNodes(
       return { label: formatPostflopSeatLabel(fallbackSeat), seat: fallbackSeat }
     }
 
+    const potBb = pf.readyForFlop ? reSim.potBb : spot.potBb
     if (acts.length === 0) {
       if (!isCurrentStreet) return
       const { label, seat } = resolveActiveStepLabel()
@@ -231,7 +233,7 @@ export function buildActionRailNodes(
         pos: label,
         seat,
         stackBb: stepStack,
-        potBb: pf.readyForFlop ? reSim.potBb : spot.potBb,
+        potBb,
         active: true,
         preflopActions: spot.preflopActions,
         flopActions: streetName === 'flop' ? '' : prog.flop.normalized,
@@ -244,7 +246,7 @@ export function buildActionRailNodes(
           kind: a.kind,
           freq: hasActionFrequencies ? a.totalFreq : undefined,
           picked: false,
-          nextActions: a.code,
+          nextActions: postflopHistoryCode(a, potBb),
           nextHistorySpot: streetBaseOffset + 1,
         })),
       })
@@ -269,7 +271,7 @@ export function buildActionRailNodes(
         options: [
           {
             code: st.code,
-            label: formatPlayedAction(st.code, st.committedAfterBb),
+            label: formatPlayedAction(st.code, st.committedAfterBb, st.kind),
             kind: st.kind,
             picked: true,
             nextActions: st.prefix,
@@ -290,7 +292,7 @@ export function buildActionRailNodes(
         pos: label,
         seat,
         stackBb: stepStack,
-        potBb: pf.readyForFlop ? reSim.potBb : spot.potBb,
+        potBb,
         active: true,
         preflopActions: spot.preflopActions,
         flopActions: streetName === 'flop' ? reSim.normalized : prog.flop.normalized,
@@ -303,7 +305,7 @@ export function buildActionRailNodes(
           kind: a.kind,
           freq: hasActionFrequencies ? a.totalFreq : undefined,
           picked: false,
-          nextActions: `${reSim.normalized}-${a.code}`,
+          nextActions: `${reSim.normalized}-${postflopHistoryCode(a, potBb)}`,
           nextHistorySpot: streetBaseOffset + acts.length + 1,
         })),
       })

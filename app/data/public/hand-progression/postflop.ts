@@ -5,13 +5,13 @@ import { CHIP_EPSILON_BB, canIncreasePrice, canRaiseTo } from './raise-rules.ts'
 
 export const DEFAULT_HOLDEM_BET_PCTS = [33, 75, 125] as const
 
-function classifyPostflopActionKind(code: string): SpotAction['kind'] {
+function classifyPostflopActionKind(code: string, highestBet: number): SpotAction['kind'] {
   const upper = code.toUpperCase()
   if (upper === 'F') return 'fold'
   if (upper === 'C') return 'call'
   if (upper === 'X') return 'check'
   if (upper.startsWith('RAI') || upper === 'AI') return 'allin'
-  if (upper.startsWith('B')) return 'bet'
+  if (upper.startsWith('B') || (highestBet === 0 && upper.startsWith('R'))) return 'bet'
   return 'raise'
 }
 
@@ -26,6 +26,21 @@ export function postflopCommitmentTarget(
     ? Math.max(1, Number(((potBb * (parsed || 33)) / 100).toFixed(1)))
     : parsed > 0 ? parsed : Number((highestBet > 0 ? highestBet * 2.5 : potBb * 0.75).toFixed(1)))
   return Math.min(seatCap, Math.max(highestBet, target))
+}
+
+/** B codes replay a percentage. R codes commit the exact BB target, including an opening bet. */
+export function postflopBetCode(sizeBb: number, potBb: number, preferredCode?: string) {
+  if (preferredCode && /^B\d+(?:\.\d+)?$/i.test(preferredCode) && Number(preferredCode.slice(1)) > 0 &&
+    postflopCommitmentTarget(preferredCode, Infinity, 0, potBb) === sizeBb) return preferredCode
+  return `R${sizeBb}`
+}
+
+export function postflopHistoryCode(action: Pick<SpotAction, 'kind' | 'code' | 'sizeBb'>, potBb: number) {
+  if (action.sizeBb != null) {
+    if (action.kind === 'bet') return postflopBetCode(action.sizeBb, potBb, action.code)
+    if (action.kind === 'raise') return `R${action.sizeBb}`
+  }
+  return action.code
 }
 
 export function simulatePostflopStreet(
@@ -110,7 +125,7 @@ export function simulatePostflopStreet(
     const raw = rawTokens[i]!
     const upper = raw.toUpperCase()
     const tok = upper === 'X' || upper === 'F' || upper === 'C' || upper === 'RAI' || upper === 'AI' ? upper : raw
-    const kind = classifyPostflopActionKind(tok)
+    const kind = classifyPostflopActionKind(tok, highestBet)
     const prefix = tokens.join('-')
     const potBeforeBb = Number(potBb.toFixed(2))
     const committedBefore = committed[pos] ?? 0
@@ -119,7 +134,7 @@ export function simulatePostflopStreet(
     const aggressive = kind === 'bet' || kind === 'raise' || kind === 'allin'
     const minimum = Math.max(1, lastFullRaise)
     const maxTarget = potLimit ? Math.min(seatCap, highestBet + potBb + toCallBeforeBb) : seatCap
-    const target = kind === 'raise' ? Number(tok.slice(1)) :
+    const target = /^R\d/i.test(tok) ? Number(tok.slice(1)) :
       aggressive ? postflopCommitmentTarget(tok, seatCap, highestBet, potBb) : 0
     const opponentCanAct = seats.some((other) => other !== pos && !folded.has(other) &&
       startStack(other) > (committed[other] ?? 0) + CHIP_EPSILON_BB)

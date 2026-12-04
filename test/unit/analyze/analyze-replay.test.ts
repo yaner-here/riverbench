@@ -189,6 +189,11 @@ test('rebuilds Study/Practice deep links from real recorded preflop & postflop a
   expect(studyUrl).toContain('flop_actions=B30.7692-F')
   expect(studyUrl).toContain('board=Qs9c4d')
 
+  const recorded = JSON.parse(row.replayJson)
+  const bet = recorded.steps.find((step: { type: string }) => step.type === 'bet')
+  bet.amount = 14.03
+  expect(buildStudyDeepLink({ ...row, replayJson: JSON.stringify(recorded) })).toContain('flop_actions=R14.03-F')
+
   const riverDraft = importMultiFormatHands(SAMPLE_POKERSTARS_HAND, emptyGto).hands[0]!
   expect(buildStudyDeepLink({ ...row, ...riverDraft })).toContain('river_actions=B50-C')
 })

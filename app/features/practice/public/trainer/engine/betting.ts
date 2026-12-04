@@ -1,5 +1,5 @@
 import type { TrainerTableState } from '../table-state.ts'
-import { inferPlayersCountFromGametype, analyzePreflopActions, postflopCommitmentTarget } from '../../../../../data/public/hand-progression.ts'
+import { inferPlayersCountFromGametype, analyzePreflopActions, postflopCommitmentTarget, postflopHistoryCode } from '../../../../../data/public/hand-progression.ts'
 import type { GtoSpotAction } from '../../../../../data/public/gto-library-types.ts'
 
 export function applyTrainerWager(
@@ -50,6 +50,6 @@ export function replayTrainerPostflopAction(
   const target = action.kind === 'check' || action.kind === 'fold' ? paid
     : postflopCommitmentTarget(action.code, paid + stackBb, highest, table.potBb, action.sizeBb)
   const addedBb = Math.max(0, Number((target - paid).toFixed(2)))
-  const code = action.kind === 'raise' ? `R${target}` : action.code
+  const code = postflopHistoryCode({ ...action, sizeBb: target }, table.potBb)
   return { addedBb, highestBet: Math.max(highest, target), committed: { ...table.streetCommitted, [actor]: target }, code }
 }

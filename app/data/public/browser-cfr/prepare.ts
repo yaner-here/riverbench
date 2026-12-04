@@ -9,7 +9,7 @@ import {
 } from './ranges.ts'
 import { nowMs } from './runtime.ts'
 import { cards, parseRange, cardText, handClass } from '../poker.js'
-import { DEFAULT_HOLDEM_BET_PCTS, streetForBoardSize } from '../hand-progression.ts'
+import { DEFAULT_HOLDEM_BET_PCTS, postflopBetCode, streetForBoardSize } from '../hand-progression.ts'
 import { parseWasmIterationBudget, parseNashConvTarget } from '../wasm-solver.ts'
 
 export interface PreparedWasmContext {
@@ -56,7 +56,8 @@ export function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmC
   const actor = req.actor ?? 'OOP'
   const node = req.bettingNode
   const hero = node?.seats[actor === 'OOP' ? 0 : 1]
-  const stack = hero ? (hero.behind + hero.street) / 1000 : Math.max(1, Number(req.stack) || 97)
+  const snapshotStack = Number(req.stack)
+  const stack = hero ? (hero.behind + hero.street) / 1000 : snapshotStack > 0 && Number.isFinite(snapshotStack) ? snapshotStack : 97
   const numOpponents = Math.max(1, Math.min(8, Math.trunc(req.numOpponents ?? 1)))
   if (numOpponents !== 1) throw new Error('双人求解需要两个仍在池中的座位。')
   const facing = node && hero ? Math.min(hero.behind, node.price - hero.street) / 1000 : Math.max(0, Number(req.facingBetBb ?? 0))
@@ -66,6 +67,7 @@ export function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmC
   const potAfterCall = pot + 2 * facing
   const sizeUnit = req.sizeUnit ?? 'pot_pct'
 
+  const sizeDecimals = node || sizeUnit === 'bb' ? 2 : 1
   const defaultBets = potLimit ? [50, 100] : DEFAULT_HOLDEM_BET_PCTS
   const rawBetSizes = (req.betSizes?.length ? req.betSizes : defaultBets).slice(0, 4)
   const rawRaiseSizes = (req.raiseSizes?.length ? req.raiseSizes : rawBetSizes).slice(0, 2)
@@ -85,7 +87,8 @@ export function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmC
           ...(!callOrFoldOnly && maxRaiseTarget > price
             ? (node ? [0, ...rawRaiseSizes] : rawRaiseSizes).map((s) => {
                 const rawBb = sizeUnit === 'bb' ? s : price + potAfterCall * (s / 100)
-                const bb = Number(Math.min(maxRaiseTarget, Math.max(minRaiseBb, rawBb)).toFixed(node ? 2 : 1))
+                const requestedBb = Number(rawBb.toFixed(sizeDecimals))
+                const bb = Number(Math.min(maxRaiseTarget, Math.max(minRaiseBb, requestedBb)).toFixed(2))
                 const isAllin = bb >= stack
                 return {
                   code: isAllin ? 'RAI' : `R${bb}`,
@@ -102,10 +105,10 @@ export function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmC
           { code: 'X', label: 'Check', sizeBb: null, kind: 'check', totalFreq: 0, combosCount: 0 },
           ...rawBetSizes.map((s) => {
             const rawBb = sizeUnit === 'bb' ? s : Number((pot * (s / 100)).toFixed(1))
-            const bb = Number(Math.min(maxBetTarget, Math.max(node ? 1 : 0.5, rawBb)).toFixed(node ? 2 : 1))
+            const bb = Number(Math.min(maxBetTarget, Math.max(node ? 1 : 0.5, rawBb)).toFixed(2))
             const isAllin = bb >= stack
             return {
-              code: isAllin ? 'RAI' : `B${Math.round(s)}`,
+              code: isAllin ? 'RAI' : postflopBetCode(bb, pot, sizeUnit === 'pot_pct' ? `B${s}` : undefined),
               label: isAllin ? `Allin ${bb}` : `Bet ${bb}`,
               sizeBb: bb,
               kind: (isAllin ? 'allin' : 'bet') as SpotAction['kind'],
@@ -115,28 +118,36 @@ export function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmC
           }),
         ]
 
-  const sourceActions = !callOrFoldOnly && req.customActions?.length ? req.customActions.map((a) => ({ ...a })) : actions
-  const uniqueActions: SpotAction[] = []
-  const seenCodes = new Set<string>()
-  const seenSizes = new Set<number>()
-  let hasAllin = false
-  for (const a of sourceActions) {
-    const clampedSize =
-      a.sizeBb != null
-        ? Number(Math.min(facing > 0 ? maxRaiseTarget : maxBetTarget, a.sizeBb).toFixed(node ? 2 : 1))
-        : null
-    const isAllinAction = a.kind === 'allin' || (clampedSize != null && clampedSize >= stack)
-    const isAggressive = a.kind === 'bet' || a.kind === 'raise' || a.kind === 'allin'
-    if ((node || useCompactExact) && isAggressive && clampedSize != null && clampedSize < exactMinTarget && clampedSize !== stack) continue
-    if (isAllinAction && hasAllin) continue
-    if (clampedSize != null && !isAllinAction && seenSizes.has(clampedSize)) continue
-    if (!seenCodes.has(a.code)) {
-      seenCodes.add(a.code)
-      if (clampedSize != null) seenSizes.add(clampedSize)
-      if (isAllinAction) hasAllin = true
-      uniqueActions.push(clampedSize != null ? { ...a, sizeBb: clampedSize } : a)
+  const sourceActions = !callOrFoldOnly && req.customActions?.length ? req.customActions : actions
+  // Native edges are identified by passive action or absolute raise-to amount.
+  // Keep the source codes so locks on two sizes clipped to the same edge add together.
+  const edges = new Map<number | string, SpotAction>()
+  const lockCodes = new Map<SpotAction, Set<string>>()
+  for (const source of sourceActions) {
+    let action = source
+    let edge: number | string = source.kind
+    if (source.kind === 'bet' || source.kind === 'raise' || source.kind === 'allin') {
+      const cap = facing > 0 ? maxRaiseTarget : maxBetTarget
+      const target = Number(Math.min(cap, source.sizeBb ?? stack).toFixed(2))
+      if ((node || useCompactExact) && target < exactMinTarget && target !== stack) continue
+      edge = target
+      const raisesPrice = facing > 0 || (street === 'preflop' && source.kind === 'raise')
+      const kind = target === stack ? 'allin' : raisesPrice ? 'raise' : 'bet'
+      const code = kind === 'allin' ? 'RAI' : kind === 'bet' ? postflopBetCode(target, pot, source.code) : `R${target}`
+      if (source.kind !== kind || source.code !== code || source.sizeBb !== target) {
+        const label = kind === 'allin' ? 'Allin' : kind === 'raise' ? 'Raise' : 'Bet'
+        action = { ...source, kind, code, sizeBb: target, label: `${label} ${target}` }
+      }
+    }
+    const existing = edges.get(edge)
+    if (existing) {
+      lockCodes.get(existing)!.add(source.code)
+    } else {
+      edges.set(edge, action)
+      lockCodes.set(action, new Set([action.code, source.code]))
     }
   }
+  const uniqueActions = [...edges.values()]
 
   // The C++ engine orders passive actions first, then increasing raise-to amounts.
   const nativeOrder = (action: SpotAction) =>
@@ -299,7 +310,8 @@ export function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmC
       let sumL = 0
       const base = h * K
       for (let k = 0; k < K; k++) {
-        const w = Math.max(0, locked[uniqueActions[k]!.code] ?? 0)
+        let w = 0
+        for (const code of lockCodes.get(uniqueActions[k]!)!) w += Math.max(0, locked[code] ?? 0)
         lockedProbsFlat[base + k] = w
         sumL += w
       }

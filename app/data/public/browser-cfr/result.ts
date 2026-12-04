@@ -5,6 +5,7 @@ import { type BrowserSolveResult, compactBackends, type BrowserSolverBackend } f
 import type { SpotAction, MatrixCell } from '../gto-library-types.ts'
 import { classifyOmahaRiver } from './ranges.ts'
 import { classifyPostflopCombo } from '../postflop-hand-category.ts'
+import { postflopBetCode } from '../hand-progression/postflop.ts'
 import { grid, cardText } from '../poker.js'
 import { nowMs } from './runtime.ts'
 
@@ -31,11 +32,11 @@ export function assembleFromCompactOutput(
       if (actStr === 'check') return { code: 'X', label: 'Check', sizeBb: null, kind: 'check', totalFreq: 0, combosCount: 0 }
       const targetChips = Number(actStr.split(':')[1] ?? 0)
       const bb = Number((targetChips / scale).toFixed(2))
-      const isAllin = bb >= ctx.stack - 0.05
+      const isAllin = targetChips === Math.round(ctx.stack * scale)
       const isRaise = ctx.facing > 0
       const pct = Math.round((bb / Math.max(0.5, ctx.pot)) * 100)
       return {
-        code: isAllin ? 'RAI' : isRaise ? `R${bb}` : `B${pct}`,
+        code: isAllin ? 'RAI' : isRaise ? `R${bb}` : postflopBetCode(bb, ctx.pot, `B${pct}`),
         label: isAllin ? `Allin ${bb}` : isRaise ? `Raise ${bb}` : `Bet ${bb}`,
         sizeBb: bb,
         kind: isAllin ? 'allin' : isRaise ? 'raise' : 'bet',

@@ -1,6 +1,6 @@
 import { classifyOmahaBucket } from './browser-cfr.ts'
 import type { FullTreeAlgorithm, FullTreeBudget, FullTreePlan, FullTreeResult, StudySeatRanges } from './full-tree.ts'
-import { DEFAULT_HOLDEM_BET_PCTS, postflopCommitmentTarget, SUITS } from './hand-progression.ts'
+import { DEFAULT_HOLDEM_BET_PCTS, postflopBetCode, postflopCommitmentTarget, SUITS } from './hand-progression.ts'
 import { cards, cardText, handClass, parseRange } from './poker.js'
 import { classifyPostflopCombo } from './postflop-hand-category.ts'
 import { runFullTreeSolve } from './solver-client.ts'
@@ -189,7 +189,7 @@ export async function solveStudyFullTree(
       const configuredPct = (plo ? [50, 100] : DEFAULT_HOLDEM_BET_PCTS).find((pct) =>
         postflopCommitmentTarget(`B${pct}`, Infinity, 0, potBb) === sizeBb)
       const pct = configuredPct ?? Number((100 * chips / result.pot).toFixed(4))
-      return { ...stats, code: `B${pct}`, label: `Bet ${sizeBb}`, kind: 'bet', sizeBb }
+      return { ...stats, code: postflopBetCode(sizeBb, potBb, `B${pct}`), label: `Bet ${sizeBb}`, kind: 'bet', sizeBb }
     }
     return { ...stats, code: `R${sizeBb}`, label: `Raise ${sizeBb}`, kind: 'raise', sizeBb }
   })

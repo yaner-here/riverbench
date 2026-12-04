@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { prepareWasmSolveContext } from '../../../app/data/public/browser-cfr/prepare.ts'
-import { simulateHandProgression } from '../../../app/data/public/hand-progression.ts'
+import { simulateHandProgression, simulatePostflopStreet } from '../../../app/data/public/hand-progression.ts'
 import { prepareFullTreePlan } from '../../../app/services/implementations/full-tree-plan.ts'
 
 const compact = { board: '2c3h4s', pot: 10, stack: 50, facingBetBb: 5, oopRange: 'KhKd', ipRange: 'QhQd' }
@@ -65,4 +65,30 @@ describe('TypeScript inputs for WASM', () => {
     expect(plan.combinationsBySeat.SB).toBe(47 * 46 / 2)
     expect(plan.actorRangeClasses).toBe(12 * 12)
   })
+})
+
+test('compact bet codes preserve distinct absolute amounts and fractional percentages', () => {
+  for (const [sizeUnit, pot, betSizes, codes] of [
+    ['bb', 10, [2.13, 2.4], ['R2.13', 'R2.4']],
+    ['pot_pct', 100, [33.1, 33.4], ['B33.1', 'B33.4']],
+    ['pot_pct', 10, [33, 75], ['B33', 'B75']],
+  ] as const) {
+    const ctx = prepareWasmSolveContext({ ...compact, pot, facingBetBb: 0, sizeUnit, betSizes: [...betSizes] })
+    const bets = ctx.uniqueActions.filter(action => action.kind === 'bet')
+    expect(bets.map(action => action.code)).toEqual([...codes])
+    for (const bet of bets) {
+      const street = simulatePostflopStreet(bet.code, ['BB', 'BTN'], pot, { BB: 50, BTN: 50 })
+      expect(street.steps[0]).toMatchObject({ kind: 'bet', committedAfterBb: bet.sizeBb })
+      expect(street.facingBetBb).toBe(bet.sizeBb!)
+    }
+  }
+  expect(simulatePostflopStreet('R50.01', ['BB', 'BTN'], 10, { BB: 50, BTN: 50 }).invalidAction).toBe('R50.01')
+  expect(simulatePostflopStreet('R2.13-R4.26', ['BB', 'BTN'], 10).steps.map(s => s.kind)).toEqual(['bet', 'raise'])
+})
+
+test('percentage sizing preserves a fractional all-in cap on bets and raises', () => {
+  for (const [stack, facingBetBb] of [[10.04, 0], [10.04, 5], [0.73, 0]] as const) {
+    const ctx = prepareWasmSolveContext({ ...compact, pot: 20, stack, facingBetBb, betSizes: [75], raiseSizes: [75] })
+    expect(ctx.uniqueActions.at(-1)).toMatchObject({ kind: 'allin', code: 'RAI', sizeBb: stack })
+  }
 })

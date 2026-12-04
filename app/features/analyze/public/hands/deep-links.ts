@@ -1,11 +1,7 @@
 import type { HandHistoryRecord } from '../../../../data/public/hand-history-types.ts'
 import { parseHandReplay, type ParsedStreetActionGroup, parseCardPairs } from '../replay/hand-replay.ts'
+import { postflopBetCode } from '../../../../data/public/hand-progression/postflop.ts'
 import { routes } from '../../../../routes.ts'
-
-function formatBbCode(val: number): string {
-  const rounded = Math.round(val * 10) / 10
-  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)
-}
 
 function encodeRecordedStreetActions(
   hand: HandHistoryRecord,
@@ -22,12 +18,12 @@ function encodeRecordedStreetActions(
     if (s.allIn) return 'RAI'
     const raw = s.type === 'raise' ? (s.to ?? s.amount) : s.amount
     if (raw != null && Number.isFinite(Number(raw)) && Number(raw) > 0) {
-      const amountBb = Number(raw) / bb
+      const amountBb = Number((Number(raw) / bb).toFixed(2))
       const potBeforeBb = replay.steps[index - 1]?.potEstimateBb ?? 0
       if (s.type === 'bet' && street !== 'preflop' && potBeforeBb > 0) {
-        return `B${Number(((100 * amountBb) / potBeforeBb).toFixed(4))}`
+        return postflopBetCode(amountBb, potBeforeBb, `B${Number(((100 * amountBb) / potBeforeBb).toFixed(4))}`)
       }
-      return `R${formatBbCode(amountBb)}`
+      return `R${amountBb}`
     }
     return s.type === 'bet' ? 'B' : 'R'
   })
@@ -43,7 +39,7 @@ function encodeRecordedStreetActions(
           if (a.type === 'call') return 'C'
           const prefix = a.type === 'bet' ? 'B' : 'R'
           // Legacy action groups have no pre-action pot. R encodes an absolute BB target.
-          return a.amountBb != null ? `R${formatBbCode(a.amountBb)}` : prefix
+          return a.amountBb != null ? `R${Number(a.amountBb.toFixed(2))}` : prefix
         })
         .join('-')
     }

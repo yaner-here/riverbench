@@ -10,7 +10,7 @@ import type { BrowserSolveRequest, BrowserSolveResult } from './browser-cfr/type
 import { cashStudyRake } from './cash-study-rake.ts'
 import type { GtoSpotPayload, GtoSpotQuery, SpotAction } from './gto-library-types.ts'
 import { hasConditionalGtoStats } from './gto-sample-evidence.ts'
-import { DEFAULT_HOLDEM_BET_PCTS, headsUpBettingNode, simulateHandProgression } from './hand-progression.ts'
+import { DEFAULT_HOLDEM_BET_PCTS, headsUpBettingNode, postflopHistoryCode, simulateHandProgression } from './hand-progression.ts'
 import { normalizeBrowserSolve, normalizeSpotSolution } from './normalize-solution.ts'
 import { cards, cardText, grid, handClass, parseRange } from './poker.js'
 import { runBrowserCfrSolve } from './solver-client.ts'
@@ -120,7 +120,7 @@ export function preparePostflopModel(location: Location, snapshot: BrowserSolveR
 }
 
 export function advanceGtoSolution(
-  spot: { solverCursor?: SolverCursor; combos: { combo: string; probs: Record<string, number> }[];
+  spot: { potBb: number; solverCursor?: SolverCursor; combos: { combo: string; probs: Record<string, number> }[];
     matrix: SpotSolutionModel['matrix']; actions: SpotAction[] },
   action: SpotAction,
 ): SolverCursor | undefined {
@@ -151,7 +151,7 @@ export function advanceGtoSolution(
       Number((Number(edge.slice(6)) / 1000).toFixed(2)) === action.sizeBb) ?? nativeAction
   }
   const street = cursor.board.length === 6 ? 'flopActions' : cursor.board.length === 8 ? 'turnActions' : 'riverActions'
-  const code = action.kind === 'raise' ? 'R' + action.sizeBb : action.code
+  const code = postflopHistoryCode(action, spot.potBb)
   const location = { ...cursor.location, [street]: [cursor.location[street], code].filter(Boolean).join('-') }
   return { ...cursor, location, history: cursor.history + '/' + actorSeat + '=' + nativeAction,
     ranges: posterior ? { ...cursor.ranges, [cursor.actorPos]: posterior } : cursor.ranges }
@@ -190,7 +190,7 @@ export async function gtoModelId({ location, model, fullTree }: Pick<GtoSolverRe
     lockedHands: locked && model.variant !== 'nlhe'
       ? fullTree.locks!.map(lock => fullTree.preview.combos.find(c => c.hand === lock.hand)?.combo) : undefined,
   }
-  const json = JSON.stringify([fullTree ? 'table-v3' : 'postflop-v2', publicLine, model, table], (_, value) =>
+  const json = JSON.stringify([fullTree ? 'table-v4' : 'postflop-v3', publicLine, model, table], (_, value) =>
     value && typeof value === 'object' && !Array.isArray(value)
       ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value)
   const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(json))

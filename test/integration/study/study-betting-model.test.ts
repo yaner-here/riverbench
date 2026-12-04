@@ -1,4 +1,7 @@
 import { expect, test } from 'bun:test'
+import { buildActionRailNodes } from '../../../app/features/study/public/spot/action-rail-model.ts'
+import { replayTrainerPostflopAction } from '../../../app/features/practice/public/trainer/engine/betting.ts'
+import { createStudySpotPreview } from '../../../app/data/public/spot-preview.ts'
 import { prepareFullTreePlan } from '../../../app/services/implementations/full-tree-plan.ts'
 import { simulateHandProgression, headsUpBettingNode } from '../../../app/data/public/hand-progression.ts'
 import { cards, score, parseRange } from '../../../app/data/public/poker.js'
@@ -176,4 +179,46 @@ test('compact pot-sized raise adds the price to the pot after calling', async ()
   for (const board of ['As', 'AsKd', 'AsKdQcJhTs9d']) {
     await expect(solveCustomSpotAsync({ ...input, board })).rejects.toThrow('公共牌')
   }
+})
+
+test('a clicked BB-sized WASM bet reaches the same child in Study, Trainer and the native replay', async () => {
+  const q = { gametype: 'Cash6mGeneral_6mNL25R25', depth: '30', board: '5hKc7d', preflopActions: 'F-F-F-R2.5-F-C',
+    flopActions: '', turnActions: '', riverActions: '', historySpot: 0 }
+  const state = simulateHandProgression(q)
+  const result = await solveCustomSpotAsync({ board: q.board, pot: 5.5, stack: 27.5, bettingNode: headsUpBettingNode(state),
+    actor: 'OOP', oopRange: 'AsAh', ipRange: 'QsQh', sizeUnit: 'bb', betSizes: [2.13, 2.4], iterationBudget: 2 })
+  const bets = result.actions.filter(a => a.kind === 'bet')
+  expect(bets.map(a => a.sizeBb)).toEqual([2.13, 2.4])
+  const preview = createStudySpotPreview(q, state)
+  for (const action of [...bets, { ...bets[0]!, code: 'B2' }]) {
+    const rail = buildActionRailNodes({ ...preview, actions: [action] })
+    const line = rail.flopSteps[0]!.options[0]!.nextActions
+    const trainer = replayTrainerPostflopAction({ streetCommitted: {}, potBb: 5.5 }, 'BB', 27.5, action)
+    expect(trainer.code).toBe(line)
+    expect(trainer.addedBb).toBe(action.sizeBb!)
+    const child = { ...q, flopActions: line, historySpot: 1 }
+    const replay = simulateHandProgression(child)
+    expect(replay.actorPos).toBe('BTN')
+    expect(replay.facingBetBb).toBe(action.sizeBb!)
+    const chips = Math.round(action.sizeBb! * 100)
+    const plan = prepareFullTreePlan(child, 'vanilla', 1, null, { BB: 'AsAh', BTN: 'QsQh' })
+    expect(plan.trace).toContain('act 5 raise:' + chips)
+    const native = solveFullTree(plan, getGtoWasmSync())
+    expect([native.pot, native.call]).toEqual([550 + chips, chips])
+    expect(native.rows[0]!.actions).toContain('raise:' + 2 * chips)
+  }
+})
+
+test('PLO clips a custom shove to the pot, merges equal native bets, and carries their locks', async () => {
+  const result = await solveCustomSpotAsync({ board: '2c3h4s5d9c', pot: 10, stack: 50, variant: 'plo4',
+    oopRange: 'AsAh6c8c', ipRange: 'KhKd7s7h', iterationBudget: 2,
+    customActions: [
+      { code: 'X', kind: 'check', label: 'Check', totalFreq: 0, combosCount: 0 },
+      { code: 'B100', kind: 'bet', sizeBb: 10, label: 'Bet 10', totalFreq: 0, combosCount: 0 },
+      { code: 'RAI', kind: 'allin', sizeBb: 50, label: 'Allin 50', totalFreq: 0, combosCount: 0 },
+    ],
+    locks: [{ hand: 'AsAh8c6c', probs: { X: 0.25, B100: 0.25, RAI: 0.5 } }],
+  })
+  expect(result.actions.map(a => [a.kind, a.code])).toEqual([['check', 'X'], ['bet', 'B100']])
+  expect(result.combos[0]!.probs.B100).toBeCloseTo(0.75)
 })

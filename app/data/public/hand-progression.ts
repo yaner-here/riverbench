@@ -35,6 +35,8 @@ export {
 export {
   DEFAULT_HOLDEM_BET_PCTS,
   postflopCommitmentTarget,
+  postflopBetCode,
+  postflopHistoryCode,
   simulatePostflopStreet,
   analyzeStreetActions,
   ensureClosedNonFoldStreet,
