@@ -1,5 +1,5 @@
 #pragma once
-#include "sampled_preflop.hpp"
+#include "sampled_result.hpp"
 
 #include <algorithm>
 #include <array>

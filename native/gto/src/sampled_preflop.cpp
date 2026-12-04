@@ -346,7 +346,7 @@ struct EvaluationRow {
 };
 }
 
-SampledPreflopResult sample_opening_preflop(const Problem& problem, const SolveOptions& options, FullTreeProgress progress) {
+SampledSolveResult sample_opening_preflop(const Problem& problem, const SolveOptions& options, FullTreeProgress progress) {
     validate(problem);
     require(problem.variant == Variant::nlhe && problem.state.board.empty() && problem.state.actor &&
         problem.state.raises_this_street == 0 && problem.runout_deck.empty() && problem.seats.size() == seats &&
@@ -399,7 +399,7 @@ SampledPreflopResult sample_opening_preflop(const Problem& problem, const SolveO
                                                     response_validation_deals(training));
     }
 
-    SampledPreflopResult result{
+    SampledSolveResult result{
         {}, tree.nodes.size(), training, evaluations, 0, 0, 0, combine_response_validation(responses, true)
     };
     ActionValues drift{};

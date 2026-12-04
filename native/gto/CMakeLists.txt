@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 project(river_gto VERSION 1.5.7 LANGUAGES CXX)
-add_library(river_gto STATIC src/game.cpp src/solver.cpp src/sampled_preflop.cpp src/study_sampler.cpp)
+add_library(river_gto STATIC src/game.cpp src/solver.cpp src/sampled_preflop.cpp src/study_sampler.cpp
+  src/study_dealer.cpp src/study_game.cpp src/study_evaluation.cpp)
 target_compile_features(river_gto PUBLIC cxx_std_17)
 target_include_directories(river_gto PUBLIC include)
 add_library(river_gto_input STATIC src/gto_input.cpp)
