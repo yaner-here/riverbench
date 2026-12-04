@@ -2,7 +2,7 @@
 #include "solve_session.hpp"
 #include <string_view>
 
-namespace riverbench::spot_solver {
+namespace riverbench::spot {
 std::string compact_json(const solver::Problem& problem, const solver::SolveResult& result);
 
 // Solve the decision reached by replaying the action trace against the serialized poker model.

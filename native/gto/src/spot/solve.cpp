@@ -6,7 +6,7 @@
 #include "sampled_preflop.hpp"
 #include <iomanip>
 
-namespace riverbench::spot_solver {
+namespace riverbench::spot {
 using namespace solver;
 using namespace solver::impl;
 

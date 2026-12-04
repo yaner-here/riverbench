@@ -1,5 +1,5 @@
-#include "spot_solver/dealer.hpp"
-#include "spot_solver/sampler.hpp"
+#include "spot/dealer.hpp"
+#include "spot/sampler.hpp"
 
 #include <cmath>
 #include <iostream>

@@ -2,7 +2,7 @@
 #include "river_gto.hpp"
 #include <string_view>
 
-namespace riverbench::spot_solver {
+namespace riverbench::spot {
 struct Model {
     solver::Problem problem;
     solver::SolveOptions options{solver::Mode::compact, solver::Algorithm::dcfr, {}};

@@ -1,4 +1,4 @@
-#include "spot_solver/solve.hpp"
+#include "spot/solve.hpp"
 #include "internal.hpp"
 #include "gto_input.hpp"
 #include <chrono>
@@ -79,7 +79,7 @@ int solve_spot(const char* model_path, const char* trace_path) {
     require(model.size() <= std::numeric_limits<std::uint32_t>::max() &&
             trace.size() <= std::numeric_limits<std::uint32_t>::max(), "spot solver input is too large");
     try {
-        std::cout << riverbench::spot_solver::solve(model, trace) << '\n';
+        std::cout << riverbench::spot::solve(model, trace) << '\n';
         return 0;
     } catch (const Error& e) {
         std::cerr << e.message << '\n';

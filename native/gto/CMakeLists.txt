@@ -5,12 +5,12 @@ add_library(cfr_algorithms STATIC src/algorithms/rule.cpp src/algorithms/cfr.cpp
 target_compile_features(cfr_algorithms PUBLIC cxx_std_17)
 target_include_directories(cfr_algorithms PUBLIC include)
 target_include_directories(cfr_algorithms INTERFACE "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/algorithms>")
-add_library(river_gto STATIC src/game.cpp src/solver.cpp src/sampled_preflop.cpp src/spot_solver/sampler.cpp
-  src/spot_solver/dealer.cpp src/spot_solver/game.cpp src/spot_solver/evaluation.cpp)
+add_library(river_gto STATIC src/game.cpp src/solver.cpp src/sampled_preflop.cpp src/spot/sampler.cpp
+  src/spot/dealer.cpp src/spot/game.cpp src/spot/evaluation.cpp)
 target_link_libraries(river_gto PUBLIC cfr_algorithms)
 target_compile_features(river_gto PUBLIC cxx_std_17)
 target_include_directories(river_gto PUBLIC include PRIVATE src)
-add_library(river_gto_input STATIC src/gto_input.cpp src/spot_solver/input.cpp src/spot_solver/solve.cpp)
+add_library(river_gto_input STATIC src/gto_input.cpp src/spot/input.cpp src/spot/solve.cpp)
 target_include_directories(river_gto_input PUBLIC src)
 target_link_libraries(river_gto_input PUBLIC river_gto)
 add_subdirectory(catalog EXCLUDE_FROM_ALL)

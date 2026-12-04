@@ -58,7 +58,7 @@ GNU Make 的 `make test` 也会调用 CTest。只构建求解器可在配置时�
 | 目录 | 内容 |
 |---|---|
 | `include/`、`src/` | C++ 接口、求解核心、输入解析、CLI 和 WASM 入口 |
-| [src/spot_solver/](src/spot_solver/) | 局面求解器。CLI 和 WASM 共用 `spot_solver::solve`。它通过 `input` 读取模型并回放行动线，返回当前行动玩家的策略和逐动作 EV。采样时由 `sampler` 安排训练，`dealer` 发牌，`game` 展开行动树，`evaluation` 评估策略和最佳响应 |
+| [src/spot/](src/spot/) | 局面求解器。CLI 和 WASM 共用 `spot::solve`。它通过 `input` 读取模型并回放行动线，返回当前行动玩家的策略和逐动作 EV。采样时由 `sampler` 安排训练，`dealer` 发牌，`game` 展开行动树，`evaluation` 评估策略和最佳响应 |
 | `tests/examples/` | 按决策街归档的测试局面与行动回放，可直接传给 CLI |
 | `math-oracles/` | 机器可读的预期答案及可独立复验的策略证书 |
 | `tests/` | CTest 注册、C++ 单测、CLI 回归和独立对拍程序 |
@@ -70,7 +70,7 @@ GNU Make 的 `make test` 也会调用 CTest。只构建求解器可在配置时�
 公共头文件位于 `include/river_gto.hpp`。从工程根目录可以用 GCC 直接构建 CLI：
 
 ```sh
-g++ -std=c++17 -O2 -Iinclude -Isrc src/algorithms/*.cpp src/cli.cpp src/game.cpp src/gto_input.cpp src/solver.cpp src/spot_solver/*.cpp src/sampled_preflop.cpp -o river-gto
+g++ -std=c++17 -O2 -Iinclude -Isrc src/algorithms/*.cpp src/cli.cpp src/game.cpp src/gto_input.cpp src/solver.cpp src/spot/*.cpp src/sampled_preflop.cpp -o river-gto
 ```
 
 在另一个 C++ 工程里使用 RiverBench 时，将 `include/` 添加到该工程的头文件搜索路径，然后使用 `#include <river_gto.hpp>`。链接 CMake 的 `river_gto` 目标会自动获得这个搜索路径。

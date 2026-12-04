@@ -53,7 +53,7 @@ python_suite(complex_turn "accuracy;turn" cli/complex_turn)
 python_suite(suit_symmetry "accuracy;rules" cli/suit_symmetry)
 python_suite(deal_rules "rules" cli/deal_rules)
 python_suite(cli-reference "accuracy;interface" cli/blackbox)
-python_suite(spot-solver-cli "interface;replay" cli/spot_command)
+python_suite(spot-cli "interface;replay" cli/spot_command)
 
 river_test(certificates.rational "accuracy;certificate;reference_math" "${Python3_EXECUTABLE}"
            "${oracle_dir}/sequence_oracle.py" --verify)

@@ -3,7 +3,7 @@
 #include "internal.hpp"
 #include <charconv>
 
-namespace riverbench::spot_solver {
+namespace riverbench::spot {
 using namespace solver;
 using namespace solver::impl;
 
