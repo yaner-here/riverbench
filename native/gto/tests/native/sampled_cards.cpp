@@ -140,6 +140,12 @@ void check_recall() {
 
 void check_policies() {
     const auto p = cycle(Variant::plo4);
+    constexpr SolveOptions defaults;
+    static_assert(defaults.mode == Mode::full_tree && defaults.algorithm == Algorithm::cfr &&
+                  defaults.budget.iterations == 0 && defaults.budget.threads == 1);
+    const auto missing_budget = solve(p, defaults);
+    const auto* error = std::get_if<Error>(&missing_budget);
+    check(error && error->code == ErrorCode::invalid_input, "missing native iteration budget");
     SolveOptions opts{Mode::full_tree, Algorithm::cfr_plus, {16}};
     const auto full = std::get<SolveResult>(solve(p, opts));
     const auto sampled = sample_study(p, opts, nullptr);

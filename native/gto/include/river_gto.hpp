@@ -108,7 +108,7 @@ struct Problem {
 };
 
 struct Budget {
-    std::size_t iterations;
+    std::size_t iterations = 0;  // Callers must choose a positive training budget.
     std::size_t threads = 1;
     std::optional<std::size_t> max_nodes;
     std::optional<std::uint64_t> max_work;
@@ -117,8 +117,8 @@ struct Budget {
 };
 
 struct SolveOptions {
-    Mode mode;
-    Algorithm algorithm;
+    Mode mode = Mode::full_tree;
+    Algorithm algorithm = Algorithm::cfr;
     Budget budget;
     bool initial_street_only = false;
     // When reporting the initial street, average this many legal complete
