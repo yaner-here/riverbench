@@ -1,5 +1,5 @@
 #pragma once
-#include "cfr/algorithm.hpp"
+#include "river_algorithm.hpp"
 
 #include <array>
 #include <cstddef>
@@ -17,7 +17,6 @@ using Cards = std::vector<std::string>;  // Two-character card codes, e.g. "As".
 
 enum class Variant { nlhe, plo4, plo5 };
 enum class Mode { full_tree, compact };
-using Algorithm = riverbench::cfr::Algorithm;
 enum class CfrUpdate { simultaneous, alternating };
 enum class ActionKind { fold, check, call, raise_to };
 
@@ -153,7 +152,7 @@ struct Evaluation {
     double nash_conv;
 };
 
-enum class StopReason { iteration_limit, target_reached, work_budget };
+enum class StopReason { iteration_limit, target_reached, work_budget, completed };
 
 struct SolveResult {
     Mode mode;

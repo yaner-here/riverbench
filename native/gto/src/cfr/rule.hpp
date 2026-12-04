@@ -22,27 +22,15 @@ struct Round {
     }
 };
 
-enum class AlternatingAverage { own_pass, before_last_seat };
-
 struct UpdateRule {
     Round (*round)(double iteration);
     double (*weight_through)(double iterations);
-    // The spot solver's exact-tree convention. Packed and offline trees explicitly
-    // request simultaneous updates.
-    unsigned simultaneous_through = 0;
-    AlternatingAverage alternating_average = AlternatingAverage::own_pass;
-    Round (*skipped_rounds)(double positive_product_ratio, std::uint64_t gap) = nullptr;
 };
 
 const UpdateRule& rule(Algorithm algorithm);
 extern const UpdateRule vanilla;
 extern const UpdateRule plus;
 extern const UpdateRule discounted;
-
-// Stochastic RM+ can accumulate signed samples against a fixed local policy
-// before clipping. An early doubling schedule also updates rarely visited rows.
-bool accumulate_plus_batch(float* pending, float* regrets, const double* values, std::size_t count,
-                           double expected, unsigned visit, unsigned batch_size);
 
 // Float storage still accumulates in double, while exact-regret backends
 // retain long-double precision. Input and output may be the same row.

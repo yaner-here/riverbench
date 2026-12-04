@@ -2,7 +2,6 @@
 #include "input.hpp"
 #include "gto_input.hpp"
 #include "internal.hpp"
-#include "sampler.hpp"
 #include <iomanip>
 
 namespace riverbench::spot {
@@ -26,12 +25,8 @@ void array(std::ostream& out, const Range& values, Write write) {
     out << ']';
 }
 
-const char* algorithm_name(Algorithm algorithm) {
-    return riverbench::cfr::name(algorithm, "vanilla");
-}
-
 const char* stop_reason_name(StopReason reason) {
-    return reason == StopReason::target_reached ? "target_reached"
+    return reason == StopReason::completed ? "completed" : reason == StopReason::target_reached ? "target_reached"
         : reason == StopReason::work_budget ? "work_budget" : "iteration_limit";
 }
 
@@ -54,8 +49,11 @@ void write_row(std::ostream& out, const StrategyRow& row, const std::string& roo
     array(out, row.actions, [&](const ActionStat& a) { out << std::quoted(action_label(a.choice.action)); });
     out << ",\"probabilities\":";
     array(out, row.actions, [&](const ActionStat& a) { out << a.choice.probability; });
-    out << ",\"reach\":" << row.reach.value_or(0) << ",\"counterfactual_reach\":" << row.counterfactual_reach.value_or(0)
-        << ",\"action_evs\":";
+    out << ",\"reach\":";
+    if (row.reach) out << *row.reach; else out << "null";
+    out << ",\"counterfactual_reach\":";
+    if (row.counterfactual_reach) out << *row.counterfactual_reach; else out << "null";
+    out << ",\"action_evs\":";
     array(out, row.actions, [&](const ActionStat& a) {
         if (a.conditional_ev) out << *a.conditional_ev;
         else out << "null";
@@ -79,7 +77,7 @@ std::string compact_json(const Problem& p, const SolveResult& result) {
     std::ostringstream out;
     out << std::setprecision(std::numeric_limits<double>::max_digits10)
         << "{\"engine\":\"cpp17\",\"schema\":\"river-gto-compact-" << street_name << "/v1\""
-        << ",\"variant\":" << std::quoted(variant) << ",\"algorithm\":" << std::quoted(algorithm_name(result.algorithm))
+        << ",\"variant\":" << std::quoted(variant) << ",\"algorithm\":" << std::quoted(solver::algorithm_name(result.algorithm, "vanilla"))
         << ",\"chips_per_bb\":" << p.chips_per_bb << ",\"iterations\":" << result.iterations_completed
         << ",\"stop_reason\":" << std::quoted(stop_reason_name(result.stop_reason))
         << ",\"nodes\":" << result.nodes << ",\"public_nodes\":" << result.nodes
@@ -95,7 +93,7 @@ std::string compact_json(const Problem& p, const SolveResult& result) {
     return out.str();
 }
 
-std::string solve(std::string_view model_text, std::string_view trace, FullTreeProgress progress) {
+std::string solve(std::string_view model_text, std::string_view trace, Progress progress) {
     auto model = read_model(model_text);
     auto& p = model.problem;
     auto& o = model.options;
@@ -109,25 +107,26 @@ std::string solve(std::string_view model_text, std::string_view trace, FullTreeP
     const auto& seat = p.seats[actor];
     const auto root = root_history(p);
     std::ostringstream out;
+    const std::string name = !model.backend.empty() ? model.backend :
+        sampling == SamplingMode::none ? solver::algorithm_name(o.algorithm, "vanilla") : "mccfr";
+    if (name == "mccfr") o.budget.max_policy_cells = 12'000'000;
+    auto result = solve_policy(p, name, o, progress, sampling);
+    if (const auto* error = std::get_if<Error>(&result)) throw *error;
+    const auto& policy = std::get<Policy>(result);
     out << std::setprecision(std::numeric_limits<double>::max_digits10)
-        << "{\"engine\":\"cpp17\",\"algorithm\":" << std::quoted(sampling == SamplingMode::none ? algorithm_name(o.algorithm) : "mccfr");
-    std::vector<StrategyRow> rows;
-    UtilityUnit utility = model.prize_pool > 0 ? UtilityUnit::prize : UtilityUnit::chips;
-    if (sampling != SamplingMode::none) {
-        o.budget.max_policy_cells = 12'000'000;
-        auto sampled = sampling == SamplingMode::opening
-            ? sample_opening_preflop(p, o, progress)
-            : sample_spot(p, o, progress);
-        rows = std::move(sampled.rows);
-        out << ",\"iterations\":" << (sampled.completed_rounds ? sampled.completed_rounds : o.budget.iterations)
-            << ",\"stopReason\":" << std::quoted(sampled.target_reached ? "target_reached" : "iteration_limit")
-            << ",\"nodes\":" << sampled.nodes << ",\"jointHands\":0,\"checkdownSamples\":0,\"nashConv\":";
+        << "{\"engine\":\"cpp17\",\"algorithm\":" << std::quoted(name);
+    if (policy.cfr_update) out << ",\"cfrUpdate\":" << std::quoted(input::cfr_update_name(*policy.cfr_update));
+    out << ",\"iterations\":" << policy.iterations
+        << ",\"stopReason\":" << std::quoted(stop_reason_name(policy.stop_reason))
+        << ",\"nodes\":" << policy.nodes << ",\"jointHands\":" << policy.joint_hands
+        << ",\"checkdownSamples\":" << o.checkdown_samples << ",\"nashConv\":";
+    if (policy.nash_conv) out << *policy.nash_conv;
+    else out << "null";
+    if (policy.sampling) {
+        const auto& sampled = *policy.sampling;
         const auto& metric = sampled.model_nash_conv;
-        if (metric && metric->exhaustive) out << metric->value;
-        else out << "null";
-        out
-            << (sampling == SamplingMode::opening ? ",\"sampledPreflop\":" : ",\"sampledStudy\":")
-            << "{\"updateRule\":" << std::quoted(algorithm_name(o.algorithm))
+        out << (sampled.opening ? ",\"sampledPreflop\":" : ",\"sampledStudy\":")
+            << "{\"updateRule\":" << std::quoted(sampled.update_rule)
             << ",\"maxRegretBatch\":" << sampled.max_regret_batch
             << ",\"trainingDealsPerSeed\":" << sampled.training_deals_per_seed
             << ",\"evaluationDealsPerSeed\":" << sampled.evaluation_deals_per_seed
@@ -158,20 +157,9 @@ std::string solve(std::string_view model_text, std::string_view trace, FullTreeP
                 << ",\"validationDealsPerSeed\":" << bound->validation_deals_per_seed << '}';
         }
         out << '}';
-    } else {
-        auto result = solve_with_progress(p, o, progress);
-        if (const auto* error = std::get_if<Error>(&result)) throw *error;
-        auto& solved = std::get<SolveResult>(result);
-        utility = solved.utility_unit;
-        rows = std::move(solved.strategy);
-        if (solved.algorithm == Algorithm::cfr || solved.algorithm == Algorithm::dcfr)
-            out << ",\"cfrUpdate\":" << std::quoted(input::cfr_update_name(solved.cfr_update));
-        out << ",\"iterations\":" << solved.iterations_completed
-            << ",\"stopReason\":" << std::quoted(stop_reason_name(solved.stop_reason))
-            << ",\"nodes\":" << solved.nodes
-            << ",\"jointHands\":" << solved.joint_hands << ",\"checkdownSamples\":" << o.checkdown_samples
-            << ",\"nashConv\":" << solved.evaluation.nash_conv;
     }
+    const auto utility = (std::holds_alternative<Icm>(p.utility) || std::holds_alternative<Pko>(p.utility))
+        ? UtilityUnit::prize : UtilityUnit::chips;
     out << ",\"checkdownExact\":" << (o.checkdown_exact ? "true" : "false")
         << ",\"runoutDeckSize\":" << (p.runout_deck.empty() ? 52 : p.runout_deck.size())
         << ",\"rootBoardCards\":" << p.state.board.size()
@@ -181,8 +169,7 @@ std::string solve(std::string_view model_text, std::string_view trace, FullTreeP
         << ",\"allInTo\":" << seat.behind + seat.street_committed
         << ",\"call\":" << std::min(seat.behind, price_to_call(p, table(p)) - seat.street_committed) << ",\"rows\":[";
     bool sep = false;
-    for (const auto& row : rows) {
-        if (row.decision.seat != actor || !row.decision.history.empty()) continue;
+    for (const auto& row : policy.rows) {
         if (sep) out << ',';
         sep = true;
         write_row(out, row, root);

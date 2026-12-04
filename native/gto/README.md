@@ -6,7 +6,7 @@
 
 ## CFR 算法实现
 
-全树、紧凑树和采样入口共用 [更新接口](src/algorithms/rule.hpp)。每个信息集先对动作的正累积遗憾值归一化。全部非正时使用均匀策略。全树平均策略按玩家自己的到达概率加权，节点锁定的策略同样参与后续到达概率计算。
+每种算法在自己的 `.cpp` 中维护训练状态、遍历顺序和更新公式。三种精确求解器复用博弈树、收益计算和策略评估。每个信息集先对动作的正累积遗憾值归一化。全部非正时使用均匀策略。全树平均策略按玩家自己的到达概率加权，节点锁定的策略同样参与后续到达概率计算。
 
 | 实现 | 一轮结束时的更新 | 平均策略的轮次权重 |
 | --- | --- | --- |
@@ -58,7 +58,7 @@ GNU Make 的 `make test` 也会调用 CTest。只构建求解器可在配置时�
 | 目录 | 内容 |
 |---|---|
 | `include/`、`src/` | C++ 接口、求解核心、输入解析、CLI 和 WASM 入口 |
-| [src/spot/](src/spot/) | 局面求解器。CLI 和 WASM 共用 `spot::solve`。它通过 `input` 读取模型并回放行动线，返回当前行动玩家的策略和逐动作 EV。采样时由 `sampler` 安排训练，`dealer` 发牌，`game` 展开行动树，`evaluation` 评估策略和最佳响应 |
+| [src/spot/](src/spot/) | 局面求解器。CLI 和 WASM 共用 `spot::solve`。它读取模型并回放行动线，交给具名后端求解，返回当前玩家的根策略与可用的评估值。MCCFR 通过 `dealer` 抽取兼容的手牌和公共牌 |
 | `tests/examples/` | 按决策街归档的测试局面与行动回放，可直接传给 CLI |
 | `math-oracles/` | 机器可读的预期答案及可独立复验的策略证书 |
 | `tests/` | CTest 注册、C++ 单测、CLI 回归和独立对拍程序 |
@@ -70,10 +70,23 @@ GNU Make 的 `make test` 也会调用 CTest。只构建求解器可在配置时�
 公共头文件位于 `include/river_gto.hpp`。从工程根目录可以用 GCC 直接构建 CLI：
 
 ```sh
-g++ -std=c++17 -O2 -Iinclude -Isrc src/algorithms/*.cpp src/cli.cpp src/game.cpp src/gto_input.cpp src/solver.cpp src/spot/*.cpp src/sampled_preflop.cpp -o river-gto
+g++ -std=c++17 -O2 -DRIVER_ENABLE_CFR -Iinclude -Isrc src/cli.cpp src/game.cpp src/gto_input.cpp src/solver.cpp src/tree/*.cpp src/algorithms/*.cpp src/spot/*.cpp -o river-gto
 ```
 
 在另一个 C++ 工程里使用 RiverBench 时，将 `include/` 添加到该工程的头文件搜索路径，然后使用 `#include <river_gto.hpp>`。链接 CMake 的 `river_gto` 目标会自动获得这个搜索路径。
+
+### 接入自己的局面求解器
+
+C++ 调用 `spot::solve_policy(problem, "my_policy")` 即可取得当前行动玩家按手牌划分的策略。每行包含合法动作和概率，未评估的 EV、到达概率和 NashConv 可以留空。直接推理使用默认的零轮预算和 `completed` 停止原因。[公共接口](include/spot_solver.hpp)
+
+在一个 C++ 文件里实现 `riverbench::spot::find_backend(name, budget)`，匹配名字时返回接收 `(const Problem&, Progress)` 的可调用对象。对象可以捕获模型和推理所需配置。CMake 的默认构建包含 CFR 系列，可以同时接入新后端。以下配置仅构建扑克规则、局面入口和指定后端。测试中的小型网络演示了完整的接法。[示例实现](tests/native/policy_network.cpp)
+
+```sh
+cmake -S . -B build-policy -DRIVER_ENABLE_CFR=OFF -DRIVER_SPOT_BACKEND_SOURCE=/absolute/path/to/policy.cpp
+cmake --build build-policy --config Release
+```
+
+CLI 与 WASM 的 v2 模型接受 `backend my_policy`。TypeScript 使用 `prepareSpotPolicyPlan(query, 'my_policy', { iterations: 0 })` 和 `solveSpotPolicy(plan, wasm)`。已有模型继续使用 `algorithm cfr_plus` 等标记。显式选择 `backend mccfr update_rule dcfr` 时，采样路径会使用 DCFR 更新权重。
 
 ## 运行求解器
 

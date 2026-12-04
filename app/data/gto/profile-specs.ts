@@ -1043,6 +1043,7 @@ export interface EmitModelOptions {
   tournamentOverride?: TournamentModelSpec | null
   rakeOverride?: RakeScheduleSpec | null
   algorithm?: AlgorithmKind
+  spotBackend?: string
   iterations?: number
   threads?: number
   maxNodes?: number | 'unlimited'
@@ -1155,7 +1156,13 @@ function serializeProfileGtoModel(opts: EmitModelOptions, commitment: 'includes-
   lines.push(
     `limits ${opts.iterations ?? 1000} ${opts.threads ?? 2} ${opts.maxNodes ?? 1000000} ${opts.maxWork ?? 2000000000} ${opts.maxDepth ?? 512} ${opts.maxJointHands ?? 100000}`,
   )
-  if (version === 2) {
+  if (opts.spotBackend !== undefined) {
+    if (version !== 2 || commitment !== 'includes-ante' || !opts.spotBackend || /\s/.test(opts.spotBackend)) {
+      throw new Error('A named spot backend requires a v2 spot model and a single-token name')
+    }
+    lines.push(`backend ${opts.spotBackend}`)
+    if (opts.spotBackend === 'mccfr' && opts.algorithm) lines.push(`update_rule ${opts.algorithm}`)
+  } else if (version === 2) {
     lines.push(`algorithm ${opts.algorithm ?? 'dcfr'}`)
   }
   const stateTail = version === 2 ? ` ${initRaises}` : ''

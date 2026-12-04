@@ -1,15 +1,18 @@
-#include "algorithms/mccfr.hpp"
+#include "cfr/sampled_rounds.hpp"
+#include "cfr/rule.hpp"
 
 #include <array>
 #include <cmath>
 #include <iostream>
 
-using riverbench::cfr::AverageStrategyPath;
+using riverbench::solver::mccfr::AverageStrategyPath;
 
 // An untouched DCFR row still ages on the global iteration clock. Compare
 // the lazy sparse update with a dense loop through 13 signed/zero increments.
 bool sparse_dcfr_matches_dense() {
-    using namespace riverbench::cfr;
+    using namespace riverbench::solver;
+    using namespace riverbench::solver::mccfr;
+    using riverbench::cfr::regret_match;
     SampledRounds rounds(Algorithm::dcfr);
     RegretStamp last;
     std::array<float, 3> sparse{};

@@ -1,4 +1,4 @@
-import { Arena, jsCardToNative, nativeCardToJs, readLastWasmError, readWasmOutputString, WASM_STOP_LABELS, withGtoFullTreeProgress, type CompactSolveRow, type GtoWasmExports, type WasmSolveTrace, type WasmStopReason, type WasmTraceReceiver } from './wasm-solver.ts'
+import { Arena, jsCardToNative, nativeCardToJs, readLastWasmError, readWasmOutputString, WASM_STOP_LABELS, withGtoFullTreeProgress, type CompactSolveRow, type GtoWasmExports, type SpotWasmExports, type WasmSolveTrace, type WasmStopReason, type WasmTraceReceiver } from './wasm-solver.ts'
 
 export type FullTreeAlgorithm = 'vanilla' | 'cfr_plus' | 'dcfr'
 export type StudyRangeSource = 'independent' | 'parent-action'
@@ -85,8 +85,37 @@ export interface FullTreeResult {
   elapsedMs: number
 }
 
+export interface SpotPolicyPlan {
+  backend: string
+  model: string
+  trace: string
+  canonicalSuitToOriginal?: number[]
+}
+
+export interface SpotPolicyResult extends Omit<FullTreeResult, 'algorithm' | 'stopReason' | 'rows'> {
+  rows: (Omit<CompactSolveRow, 'reach' | 'counterfactual_reach'> & {
+    reach: number | null; counterfactual_reach: number | null
+  })[]
+  algorithm: string
+  stopReason: WasmStopReason | 'completed'
+}
+
 export function solveFullTree(plan: FullTreePlan, wasm: GtoWasmExports, onProgress?: (percent: number) => void,
   onWasmTrace?: WasmTraceReceiver): FullTreeResult {
+  const backend = plan.sampledOpening || plan.sampledStudy ? 'mccfr' : plan.algorithm
+  const result = solveSpotPolicy({ ...plan, backend }, wasm, onProgress, onWasmTrace)
+  const sampled = result.sampledPreflop ?? result.sampledStudy
+  if ((sampled && sampled.updateRule !== plan.algorithm) ||
+    Boolean(result.sampledPreflop) !== Boolean(plan.sampledOpening) ||
+    Boolean(result.sampledStudy) !== Boolean(plan.sampledStudy) ||
+    !Object.hasOwn(WASM_STOP_LABELS, result.stopReason)) {
+    throw new Error('C++17 WASM 没有返回当前模型的根节点策略。')
+  }
+  return result as FullTreeResult
+}
+
+export function solveSpotPolicy(plan: SpotPolicyPlan, wasm: SpotWasmExports, onProgress?: (percent: number) => void,
+  onWasmTrace?: WasmTraceReceiver): SpotPolicyResult {
   if (typeof wasm.gto_solve_full_tree !== 'function') throw new Error('全树求解器未加载，请刷新页面。')
   const start = performance.now()
   const progress: number[] | undefined = onWasmTrace ? [] : undefined
@@ -118,14 +147,9 @@ export function solveFullTree(plan: FullTreePlan, wasm: GtoWasmExports, onProgre
     }
     const outputJson = readWasmOutputString(wasm, wasmTrace)
     if (wasmTrace) wasmTrace.outputJson = outputJson
-    const result = JSON.parse(outputJson) as Omit<FullTreeResult, 'elapsedMs'>
-    const algorithm = plan.sampledOpening || plan.sampledStudy ? 'mccfr' : plan.algorithm
-    const sampled = result.sampledPreflop ?? result.sampledStudy
-    if (result.engine !== 'cpp17' || result.algorithm !== algorithm || !result.rows.length ||
-      (sampled && sampled.updateRule !== plan.algorithm) ||
-      Boolean(result.sampledPreflop) !== Boolean(plan.sampledOpening) ||
-      Boolean(result.sampledStudy) !== Boolean(plan.sampledStudy) ||
-      !Object.hasOwn(WASM_STOP_LABELS, result.stopReason)) {
+    const result = JSON.parse(outputJson) as Omit<SpotPolicyResult, 'elapsedMs'>
+    if (result.engine !== 'cpp17' || result.algorithm !== plan.backend || !Array.isArray(result.rows) || !result.rows.length ||
+      !(result.stopReason === 'completed' || Object.hasOwn(WASM_STOP_LABELS, result.stopReason))) {
       throw new Error('C++17 WASM 没有返回当前模型的根节点策略。')
     }
     const suitMap = plan.canonicalSuitToOriginal

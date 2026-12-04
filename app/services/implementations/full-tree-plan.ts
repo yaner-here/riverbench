@@ -3,7 +3,7 @@ import { conditionStudyHoldemRange } from '../../data/public/study-range-conditi
 import { getProfileSpec, createInitialForcedSeats, emitProfileGtoModel, type ProfileSpec, type SizeSpec, type StreetTreeSpec } from '../../data/gto/profile-specs.ts'
 import { DEFAULT_HOLDEM_BET_PCTS, parseBoardCards, postflopCommitmentTarget, simulateHandProgression, streetForBoardSize, SUITS } from '../../data/public/hand-progression.ts'
 import { NL25_LIMP_PROFILE, NL25_SB_COMPLETE_PROFILE } from '../../data/public/nl25-game-modes.ts'
-import type { FullTreeAlgorithm, FullTreePlan, StudyRangeSource, StudySeatRanges } from '../../data/public/full-tree.ts'
+import type { FullTreeAlgorithm, FullTreePlan, SpotPolicyPlan, StudyRangeSource, StudySeatRanges } from '../../data/public/full-tree.ts'
 import type { GtoSpotQuery } from '../../data/public/gto-library-types.ts'
 import { countHoldemRangeClasses, manualStudyHands, studyRanges } from './study-ranges.ts'
 
@@ -41,6 +41,22 @@ export function prepareFullTreePlan(
   query: GtoSpotQuery, algorithm: FullTreeAlgorithm, iterations?: number, requestedTarget?: number | null,
   seatRanges: StudySeatRanges = {}, requestedSeatTarget?: number, rangeSource: StudyRangeSource = 'independent',
 ): FullTreePlan {
+  return { algorithm, ...preparePlan(query, algorithm, iterations, requestedTarget, seatRanges, requestedSeatTarget, rangeSource) }
+}
+
+export function prepareSpotPolicyPlan(query: GtoSpotQuery, backend: string, options: {
+  iterations?: number; seatRanges?: StudySeatRanges; rangeSource?: StudyRangeSource; updateRule?: FullTreeAlgorithm
+} = {}): SpotPolicyPlan {
+  const { model, trace, canonicalSuitToOriginal } = preparePlan(query, options.updateRule, options.iterations, null,
+    options.seatRanges ?? {}, undefined, options.rangeSource ?? 'independent', backend)
+  return { backend, model, trace, canonicalSuitToOriginal }
+}
+
+function preparePlan(
+  query: GtoSpotQuery, algorithm: FullTreeAlgorithm | undefined, iterations: number | undefined,
+  requestedTarget: number | null | undefined, seatRanges: StudySeatRanges, requestedSeatTarget: number | undefined,
+  rangeSource: StudyRangeSource, backend?: string,
+): Omit<FullTreePlan, 'algorithm'> {
   const profile = getProfileSpec(query.gametype)
   const depthBb = Number(query.depth)
   if (!profile.depthsBb.includes(depthBb)) throw new Error('该筹码深度不在当前牌桌的原生求解配置中。')
@@ -127,7 +143,7 @@ export function prepareFullTreePlan(
   const sizing = (index: number) => index === street ? streetMenu
     : street > 0 && index > street && shortTable ? continuation : CHECKDOWN
   const model = emitProfileGtoModel({
-    profileId: profile.id, depthBb, chipsPerBb: CHIPS_PER_BB, seats, algorithm, threads: 1,
+    profileId: profile.id, depthBb, chipsPerBb: CHIPS_PER_BB, seats, algorithm, spotBackend: backend, threads: 1,
     iterations: iterationBudget,
     maxNodes: 'unlimited', maxDepth: 128, maxWork: 0, maxJointHands: 25_000,
     preflopSizes: !street && position.preflop.raisesCount === 0 ? studyPreflopSizes(profile, actor) : [],
@@ -137,17 +153,18 @@ export function prepareFullTreePlan(
   if (seatTarget !== undefined && (!Number.isFinite(seatTarget) || seatTarget < 0)) throw new Error('Invalid response gain target')
   const target = street > 0 && requestedTarget != null ? requestedTarget : undefined
   if (target !== undefined && (!Number.isFinite(target) || target < 0)) throw new Error('Invalid NashConv target')
+  const sampled = backend === undefined || backend === 'mccfr'
   const trace = [profile.buttonIndex, profile.smallBlindIndex, profile.bigBlindIndex,
     Math.round(profile.smallBlindBb * CHIPS_PER_BB), Math.round(profile.bigBlindBb * CHIPS_PER_BB),
     street, actor, steps.length, ...steps, 0, ...(target === undefined ? [] : ['target_nash_conv', target]),
-    ...(seatTarget === undefined ? [] : ['target_max_seat_gain', seatTarget]), calibratedOpening ? 'sampled_preflop' : 'sampled_study',
+    ...(seatTarget === undefined ? [] : ['target_max_seat_gain', seatTarget]), ...(sampled ? [calibratedOpening ? 'sampled_preflop' : 'sampled_study'] : []),
   ].join(' ')
   const holeCount = holdEm ? 2 : profile.variant === 'plo5' ? 5 : 4
   const fullCombos = holdemCombos(board.length, holeCount)
   return {
-    algorithm, iterationBudget, nashConvTarget: target, maxSeatGainTarget: seatTarget, variant: profile.variant, actorPos: profile.seats[actor]!, villainPos: position.villainPos,
-    potType: position.potType, model, trace, canonicalSuitToOriginal, sampledOpening: calibratedOpening || undefined,
-    sampledStudy: !calibratedOpening || undefined, conditionedActions: ranges.conditionedActions,
+    iterationBudget, nashConvTarget: target, maxSeatGainTarget: seatTarget, variant: profile.variant, actorPos: profile.seats[actor]!, villainPos: position.villainPos,
+    potType: position.potType, model, trace, canonicalSuitToOriginal, sampledOpening: sampled && calibratedOpening || undefined,
+    sampledStudy: sampled && !calibratedOpening || undefined, conditionedActions: ranges.conditionedActions,
     actorRangeClasses: holdEm ? countHoldemRangeClasses(ranges.hands[actor]!, board) : undefined,
     combinationsBySeat: Object.fromEntries(profile.seats.map((pos, i) => [
       pos, ranges.hands[i]!.length || (position.currentActivePositions.includes(pos) ? fullCombos : 0),

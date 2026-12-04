@@ -173,7 +173,8 @@ Model read_model(std::string_view text, bool compact) {
     in.expect("utility");
     const auto utility = in.word();
     in.expect("limits");
-    o.budget.iterations = input::iteration_limit(in.word());
+    const auto iterations = in.word();
+    o.budget.iterations = iterations == "0" ? 0 : input::iteration_limit(iterations);
     // gto_compact_step returns the cumulative iteration count as a signed int.
     if (compact) require(o.budget.iterations <= std::size_t(std::numeric_limits<int>::max()),
                          "iteration limit exceeds the compact ABI return type");
@@ -185,10 +186,18 @@ Model read_model(std::string_view text, bool compact) {
     o.budget.max_depth = in.count(1024);
     o.budget.max_joint_hands = in.count(3'000'000);
     o.budget.max_policy_cells = 1'000'000;
-    if (v2) {
+    if (v2 && in.consume("backend")) {
+        require(!compact, "named backends require a spot solve");
+        model.backend = in.word();
+        if (model.backend == "mccfr") {
+            o.algorithm = Algorithm::cfr;
+            if (in.consume("update_rule")) o.algorithm = input::algorithm(in.word());
+        }
+    } else if (v2) {
         in.expect("algorithm");
         o.algorithm = input::algorithm(in.word());
     }
+    require(!model.backend.empty() || o.budget.iterations, "iterations must be positive");
     in.expect("state");
     p.state.actor = in.count(9);
     p.postflop_first = in.count(9);
@@ -305,7 +314,9 @@ Model read_model(std::string_view text, bool compact) {
 
 ReplayResult apply_trace(Model& model, std::string_view text, SamplingMode& sampling) {
     Tokens trace(text);
-    auto& [problem, options, prize_pool] = model;
+    auto& problem = model.problem;
+    auto& options = model.options;
+    const double prize_pool = model.prize_pool;
     const ForcedPosts forced{trace.count(9), trace.count(9), trace.count(9), trace.chips(), trace.chips()};
     const auto target_street = trace.count(3);
     const auto actor = trace.count(9);
@@ -347,6 +358,11 @@ ReplayResult apply_trace(Model& model, std::string_view text, SamplingMode& samp
         options.target_max_seat_gain = input::nash_target(trace.word(), double(problem.chips_per_bb));
     if (trace.consume("sampled_preflop")) sampling = SamplingMode::opening;
     else if (trace.consume("sampled_study")) sampling = SamplingMode::general;
+    if (!model.backend.empty()) {
+        require(model.backend == "mccfr" || sampling == SamplingMode::none,
+                "sampling trace requires the mccfr backend");
+        if (model.backend == "mccfr" && sampling == SamplingMode::none) sampling = SamplingMode::general;
+    }
     if (options.target_max_seat_gain)
         require(sampling == SamplingMode::general && target_street == 0 && problem.variant == Variant::nlhe &&
             std::holds_alternative<ChipEv>(problem.utility), "invalid preflop response-bound target");

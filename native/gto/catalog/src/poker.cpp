@@ -1,4 +1,4 @@
-#include "mccfr.hpp"
+#include "sampling.hpp"
 #include <gto/poker_sampled.hpp>
 #include <gto/replay.hpp>
 

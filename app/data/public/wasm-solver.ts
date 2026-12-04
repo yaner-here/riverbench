@@ -148,6 +148,9 @@ export interface GtoWasmExports {
   ) => number
 }
 
+export type SpotWasmExports = Pick<GtoWasmExports, 'memory' | 'gto_engine_abi' | 'gto_alloc' | 'gto_free' |
+  'gto_last_error' | 'gto_output_data' | 'gto_output_size' | 'gto_solve_full_tree'>
+
 export interface CompactSolveRow {
   player: number
   information_set: string
@@ -337,7 +340,7 @@ if (typeof fetch === 'function' && typeof window !== 'undefined' && !(globalThis
   void preloadGtoWasm().catch(() => {})
 }
 
-export function readLastWasmError(wasm: GtoWasmExports, trace?: WasmSolveTrace): string {
+export function readLastWasmError(wasm: SpotWasmExports, trace?: WasmSolveTrace): string {
   const ptr = wasm.gto_last_error()
   trace?.calls.push({ function: 'gto_last_error', arguments: [], result: ptr })
   if (!ptr) return 'Unknown GTO WASM error'
@@ -347,7 +350,7 @@ export function readLastWasmError(wasm: GtoWasmExports, trace?: WasmSolveTrace):
   return utf8Decoder.decode(u8.subarray(ptr, end)) || 'Unknown GTO WASM error'
 }
 
-export function readWasmOutputString(wasm: GtoWasmExports, trace?: WasmSolveTrace): string {
+export function readWasmOutputString(wasm: SpotWasmExports, trace?: WasmSolveTrace): string {
   const ptr = wasm.gto_output_data()
   const len = wasm.gto_output_size()
   trace?.calls.push(
@@ -372,7 +375,7 @@ export function nativeCardToJs(nativeCard: number): number {
 
 export class Arena {
   private ptrs: number[] = []
-  constructor(private readonly wasm: GtoWasmExports, private readonly trace?: WasmSolveTrace) {}
+  constructor(private readonly wasm: SpotWasmExports, private readonly trace?: WasmSolveTrace) {}
 
   allocBytes(src: Uint8Array): number {
     const size = Math.max(1, src.byteLength)

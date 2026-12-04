@@ -8,8 +8,12 @@ function(river_test name labels)
   set_tests_properties(${name} PROPERTIES LABELS "${labels}" ENVIRONMENT "PYTHONOPTIMIZE=0")
 endfunction()
 
+river_test(spot-policy-backend "native;interface" "${Python3_EXECUTABLE}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/cli/policy_backend.py" "${CMAKE_COMMAND}" "${PROJECT_SOURCE_DIR}"
+  "${CMAKE_GENERATOR}" "${CMAKE_CXX_COMPILER}" "${CMAKE_MAKE_PROGRAM}")
+
 add_executable(river-wasm-abi-test native/wasm_abi.cpp "${PROJECT_SOURCE_DIR}/src/wasm_api.cpp" "${PROJECT_SOURCE_DIR}/src/packed_tree_abi.cpp")
-target_link_libraries(river-wasm-abi-test PRIVATE river_gto_input)
+target_link_libraries(river-wasm-abi-test PRIVATE river_gto_input cfr_algorithms)
 river_test(wasm-native-abi "native;interface" river-wasm-abi-test)
 add_executable(river-sampled-average native/sampled_average.cpp)
 target_include_directories(river-sampled-average PRIVATE "${PROJECT_SOURCE_DIR}/src")
@@ -173,7 +177,7 @@ original_hand(21 original.21.6max.limped-turn "limped;turn" scenarios/limped 256
 python_suite(original-fixtures "interface;replay" scenarios/export "${CMAKE_CURRENT_SOURCE_DIR}/examples" --check)
 
 # Compile the training-payoff hook only in the diagnostic executable.
-add_executable(river-cfr-dynamics native/cfr_dynamics.cpp "${PROJECT_SOURCE_DIR}/src/solver.cpp")
+add_executable(river-cfr-dynamics native/cfr_dynamics.cpp "${PROJECT_SOURCE_DIR}/src/algorithms/cfr.cpp")
 target_compile_definitions(river-cfr-dynamics PRIVATE RIVER_CFR_DYNAMICS)
 target_link_libraries(river-cfr-dynamics PRIVATE river_gto_input)
 

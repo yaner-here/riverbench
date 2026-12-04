@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { scoreOmahaRiver } from '../../support/score-omaha.js'
 import { solveCustomSpotAsync, solveCustomSpotInBrowser, type BrowserSolveRequest } from '../../../app/data/public/browser-cfr.ts'
 import { createInitialForcedSeats, emitProfileGtoModel, getProfileSpec, nl25OpeningSizeOverrides } from '../../../app/data/gto/profile-specs.ts'
-import { solveFullTree } from '../../../app/data/public/full-tree.ts'
+import { solveFullTree, solveSpotPolicy } from '../../../app/data/public/full-tree.ts'
 import { NL25_RAKE, NL25_SB_COMPLETE_PROFILE } from '../../../app/data/public/nl25-game-modes.ts'
 import { cards, cardText, handClass, parseRange, score } from '../../../app/data/public/poker.js'
 import {
@@ -21,7 +21,7 @@ import {
 } from '../../../app/data/public/wasm-solver.ts'
 import { solveOmahaRiver, solveTree } from '../../../app/data/reference/river.js'
 import { solveTurn } from '../../../app/data/reference/turn.js'
-import { prepareFullTreePlan } from '../../../app/services/implementations/full-tree-plan.ts'
+import { prepareFullTreePlan, prepareSpotPolicyPlan } from '../../../app/services/implementations/full-tree-plan.ts'
 
 function expectRootParity(
   solution: {
@@ -151,6 +151,20 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
     expect(strong).toHaveLength(2)
     expect(strong.some(row => row.probabilities[0]! < .5)).toBe(true)
   }, 120_000)
+
+  test('named MCCFR and legacy opening requests return the same DCFR policy', () => {
+    const spot = { gametype: 'Cash6mGeneral_6mNL25R25', depth: '30', preflopActions: '', historySpot: 0 }
+    const wasm = getGtoWasmSync()
+    const named = prepareSpotPolicyPlan(spot, 'mccfr', { iterations: 1, updateRule: 'dcfr' })
+    const legacy = prepareFullTreePlan(spot, 'dcfr', 1, null)
+    const { elapsedMs: namedTime, ...policy } = solveSpotPolicy(named, wasm)
+    const { elapsedMs: legacyTime, ...previous } = solveFullTree(legacy, wasm)
+    expect(policy).toEqual(previous)
+    expect(policy.sampledPreflop?.updateRule).toBe('dcfr')
+    expect(policy.rows).toHaveLength(169)
+    const missing = prepareSpotPolicyPlan(spot, 'absent_backend', { iterations: 0 })
+    expect(() => solveSpotPolicy(missing, wasm)).toThrow('unavailable spot backend: absent_backend')
+  }, 30_000)
 
   test('the sampled NL25 opener returns exact class masses and no bounded-model NashConv', () => {
     const plan = prepareFullTreePlan({

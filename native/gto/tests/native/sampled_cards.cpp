@@ -1,5 +1,5 @@
 #include "spot/dealer.hpp"
-#include "spot/sampler.hpp"
+#include "spot_solver.hpp"
 
 #include <cmath>
 #include <iostream>
@@ -148,9 +148,11 @@ void check_policies() {
     check(error && error->code == ErrorCode::invalid_input, "missing native iteration budget");
     SolveOptions opts{Mode::full_tree, Algorithm::cfr_plus, {16}};
     const auto full = std::get<SolveResult>(solve(p, opts));
-    const auto sampled = sample_spot(p, opts, nullptr);
-    check(full.evaluation.nash_conv == 0 && sampled.model_nash_conv && sampled.model_nash_conv->exhaustive &&
-          sampled.model_nash_conv->deals == 2 && sampled.model_nash_conv->value < .001, "wrong Omaha policy NashConv");
+    const auto sampled = std::get<riverbench::spot::Policy>(riverbench::spot::solve_policy(p, "mccfr", opts));
+    check(sampled.sampling.has_value(), "missing sampling evidence");
+    const auto& metric = sampled.sampling->model_nash_conv;
+    check(full.evaluation.nash_conv == 0 && metric && metric->exhaustive &&
+          metric->deals == 2 && metric->value < .001, "wrong Omaha policy NashConv");
     check(sampled.rows.size() == 2, "missing Omaha hand");
     for (const auto& row : sampled.rows) {
         const bool aces = mask(row.decision.hand) == mask(p.seats.front().range.front().cards);
@@ -164,7 +166,7 @@ void check_policies() {
     locked.seats[2].range.resize(1);
     locked.locks.push_back({0, {}, locked.seats[0].range[0].cards,
                             {{{ActionKind::fold}, 1}, {{ActionKind::call}, 0}}});
-    const auto locked_result = sample_spot(locked, opts, nullptr);
+    const auto locked_result = std::get<riverbench::spot::Policy>(riverbench::spot::solve_policy(locked, "mccfr", opts));
     check(locked_result.rows.size() == 2, "Omaha lock merged distinct concrete hands");
     for (const auto& row : locked_result.rows) {
         const bool fixed = mask(row.decision.hand) == mask(locked.seats[0].range[0].cards);

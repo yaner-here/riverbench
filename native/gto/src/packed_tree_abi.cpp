@@ -1,5 +1,5 @@
 #include "wasm_result.hpp"
-#include "algorithms/rule.hpp"
+#include "cfr/rule.hpp"
 #include <algorithm>
 #include <cstdint>
 #include <vector>

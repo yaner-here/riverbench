@@ -1,3 +1,4 @@
+#include "solve_session.hpp"
 #include "spot/input.hpp"
 #include "spot/solve.hpp"
 #include "wasm_result.hpp"
