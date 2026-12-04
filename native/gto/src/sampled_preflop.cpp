@@ -1,4 +1,4 @@
-#include "sampled_preflop.hpp"
+#include "spot/sampler.hpp"
 #include "sampled_response.hpp"
 #include "algorithms/mccfr.hpp"
 #include "internal.hpp"
