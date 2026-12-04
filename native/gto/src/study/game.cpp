@@ -1,4 +1,4 @@
-#include "study_game.hpp"
+#include "game.hpp"
 #include "sampled_strategy.hpp"
 
 namespace riverbench::solver::impl::study {

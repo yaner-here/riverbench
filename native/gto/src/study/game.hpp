@@ -1,5 +1,5 @@
 #pragma once
-#include "study_dealer.hpp"
+#include "dealer.hpp"
 #include "sampled_response.hpp"
 #include <deque>
 

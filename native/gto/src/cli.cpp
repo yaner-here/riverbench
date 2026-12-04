@@ -1,3 +1,4 @@
+#include "study/solve.hpp"
 #include "internal.hpp"
 #include "gto_input.hpp"
 #include <chrono>
@@ -18,13 +19,6 @@
 using namespace riverbench::solver;
 using namespace riverbench::solver::impl;
 using namespace riverbench::input;
-
-extern "C" {
-int gto_solve_full_tree(const char*, std::uint32_t, const char*, std::uint32_t);
-const char* gto_output_data();
-const char* gto_last_error();
-void gto_full_tree_progress(unsigned) {}
-}
 
 namespace {
 std::string quote(const std::string& s){
@@ -84,10 +78,19 @@ int solve_study(const char* model_path, const char* trace_path) {
     const auto model = study_input(model_path), trace = study_input(trace_path);
     require(model.size() <= std::numeric_limits<std::uint32_t>::max() &&
             trace.size() <= std::numeric_limits<std::uint32_t>::max(), "Study input is too large");
-    const int status = gto_solve_full_tree(model.data(), std::uint32_t(model.size()), trace.data(), std::uint32_t(trace.size()));
-    if (status != 0) std::cerr << gto_last_error() << '\n';
-    else std::cout << gto_output_data() << '\n';
-    return status;
+    try {
+        std::cout << riverbench::study::solve(model, trace) << '\n';
+        return 0;
+    } catch (const Error& e) {
+        std::cerr << e.message << '\n';
+        return e.code == ErrorCode::budget_exceeded ? 2 : 1;
+    } catch (const std::bad_alloc&) {
+        std::cerr << "WASM allocation failed\n";
+        return 2;
+    } catch (const std::exception& e) {
+        std::cerr << e.what() << '\n';
+        return 1;
+    }
 }
 struct SolveTiming {
     double wall_seconds;

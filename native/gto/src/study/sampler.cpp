@@ -1,5 +1,5 @@
-#include "study_sampler.hpp"
-#include "study_game.hpp"
+#include "sampler.hpp"
+#include "game.hpp"
 #include "sampled_strategy.hpp"
 
 namespace riverbench::solver::impl {

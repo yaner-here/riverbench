@@ -8,7 +8,7 @@ function(river_test name labels)
   set_tests_properties(${name} PROPERTIES LABELS "${labels}" ENVIRONMENT "PYTHONOPTIMIZE=0")
 endfunction()
 
-add_executable(river-wasm-abi-test native/wasm_abi.cpp "${PROJECT_SOURCE_DIR}/src/wasm_api.cpp")
+add_executable(river-wasm-abi-test native/wasm_abi.cpp "${PROJECT_SOURCE_DIR}/src/wasm_api.cpp" "${PROJECT_SOURCE_DIR}/src/packed_tree_abi.cpp")
 target_link_libraries(river-wasm-abi-test PRIVATE river_gto_input)
 river_test(wasm-native-abi "native;interface" river-wasm-abi-test)
 add_executable(river-sampled-average native/sampled_average.cpp)

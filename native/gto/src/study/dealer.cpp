@@ -1,4 +1,4 @@
-#include "study_dealer.hpp"
+#include "dealer.hpp"
 
 namespace riverbench::solver::impl::study {
 

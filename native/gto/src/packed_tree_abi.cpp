@@ -1,5 +1,10 @@
+#include "wasm_result.hpp"
+#include <algorithm>
+#include <cstdint>
+#include <vector>
+
 // Packed trees used by the reference HTTP and offline solvers. Nodes are parent-first.
-std::int32_t gto_solve_river_tree(
+extern "C" std::int32_t gto_solve_river_tree(
     double pot,
     std::uint32_t iterations,
     std::uint32_t num_ranges_0,
@@ -22,7 +27,7 @@ std::int32_t gto_solve_river_tree(
     double* out_cf_reach,
     double* out_scalars
 ) {
-    return checked([&] {
+    return riverbench::wasm_result::checked([&] {
         struct RNode {
             int actor = -1;
             int term_kind = 0;
@@ -283,7 +288,7 @@ std::int32_t gto_solve_river_tree(
 // node_meta per node (5 int32s): [kind (0=terminal, 1=chance, 2=decision), actor (0,1), child_off, nk, aux_idx (term_idx or chance_edge_off)]
 // ============================================================================
 
-std::int32_t gto_solve_public_tree(
+extern "C" std::int32_t gto_solve_public_tree(
     std::uint32_t iterations,
     std::uint32_t num_ranges_0,
     std::uint32_t num_ranges_1,
@@ -306,7 +311,7 @@ std::int32_t gto_solve_public_tree(
     double* out_cf_reach,
     double* out_scalars
 ) {
-    return checked([&] {
+    return riverbench::wasm_result::checked([&] {
         struct PNode {
             int kind = 0; // 0=terminal, 1=chance, 2=decision
             int actor = 0;
