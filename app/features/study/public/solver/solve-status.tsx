@@ -16,8 +16,10 @@ function studyNashConv(spot: SpotSolutionModel | undefined, prizePoolPoints: str
   }
 }
 
-function formatNashConv(value: number | null | undefined, unit: string) {
-  return value == null || !Number.isFinite(value) ? undefined : `${Number(value.toPrecision(4))} ${unit}`
+function formatNashConv(value: number | null | undefined, unit?: string) {
+  if (value == null || !Number.isFinite(value)) return undefined
+  const rounded = Number(value.toPrecision(4))
+  return unit ? `${rounded} ${unit}` : String(rounded)
 }
 
 function formatResponseUpperBound(value: number, unit: string, locale: string) {
@@ -108,7 +110,7 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
     const modelMetric = sampled?.modelNashConv
     const exact = formatNashConv(nashConv, nashConvUnit)
     const responseGain = formatNashConv(estimate?.gain, nashConvUnit)
-    const standardError = formatNashConv(estimate?.standardError, nashConvUnit)
+    const standardError = formatNashConv(estimate?.standardError)
     const certificate = nashConv ?? modelMetric?.upper95
     const missedTarget = certificate != null && nashConvTarget !== undefined && certificate > nashConvTarget
     const approximation = sampled ? undefined
@@ -199,8 +201,7 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
             {responseGain === undefined ? null : <>
               <dt>{copy.sampledResponseGain}</dt>
               <dd data-tst="study-response-gain">
-                {responseGain}
-                {standardError === undefined ? null : <span class="block text-text-secondary">{copy.nashConvStandardError} {standardError}</span>}
+                {responseGain}{standardError !== undefined && <span title={copy.nashConvStandardError}>{` ± ${standardError}`}</span>}
               </dd>
             </>}
             {evidence?.sampledStudy && spot.street !== 'preflop' && !spot.ploBuckets ? <>

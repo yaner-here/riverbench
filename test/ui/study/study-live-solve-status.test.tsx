@@ -105,14 +105,14 @@ test('Study solve details show compact sampled training metadata and no unsuppor
   expect(badge).not.toContain('data-tst="study-nash-conv"')
   const estimatedHtml = await renderToString(<StudySolveStatus spot={estimated} />)
   const estimatedDetails = detailsText(estimatedHtml)
-  expect(estimatedDetails).toContain('采样应对收益-0.12 奖金池百分点')
+  expect(estimatedDetails).toContain('采样应对收益-0.12 奖金池百分点 ± 0.03')
   expect(estimatedHtml).not.toContain('数值可为负')
-  expect(estimatedDetails).toContain('标准误 0.03 奖金池百分点')
   const zeroEstimate = { ...estimated, fullTreeEvidence: { ...estimated.fullTreeEvidence,
     sampledStudy: { ...estimated.fullTreeEvidence.sampledStudy,
       nashConvEstimate: { gain: 0, standardError: 0, validationDealsPerSeed: 2048 },
     },
   } }
+  expect(detailsText(await renderToString(<StudySolveStatus spot={zeroEstimate} />))).toContain('0 奖金池百分点 ± 0')
   const zeroBadge = await renderToString(<StudyNashConvStatus spot={zeroEstimate} pending={false} />)
   expect(zeroBadge).not.toContain('data-tst="study-nash-conv"')
 
