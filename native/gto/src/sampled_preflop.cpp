@@ -1,6 +1,6 @@
 #include "sampled_preflop.hpp"
 #include "sampled_response.hpp"
-#include "sampled_strategy.hpp"
+#include "algorithms/mccfr.hpp"
 #include "internal.hpp"
 
 #include <random>
@@ -89,11 +89,11 @@ public:
     void clear_policy() {
         std::fill(regret.begin(), regret.end(), 0.f);
         std::fill(average.begin(), average.end(), 0.);
-        std::fill(updates.begin(), updates.end(), 0u);
+        std::fill(updates.begin(), updates.end(), cfr::RegretStamp{});
     }
 
-    void train(unsigned seat, const Deal& deal, Draws& draws, Draws& averaging, double weight) {
-        AverageStrategyPath<seats> path(weight);
+    void train(unsigned seat, const Deal& deal, Draws& draws, Draws& averaging, const cfr::SampledRounds& round) {
+        cfr::AverageStrategyPath path(round.weight());
         for (std::size_t id = 0; nodes[id].seat < seats;) {
             auto& node = nodes[id];
             const auto count = node.actions.size();
@@ -109,9 +109,9 @@ public:
                 const auto offset = information(node, hand);
                 for (std::size_t a = 0; a < count; ++a) average[offset + a] += contribution * current[a];
             }
-            id = node.children[path.step(node.seat, current, count, averaging.unit())];
+            id = node.children[path.step(node.seat, current.data(), count, averaging.unit())];
         }
-        traverse(0, seat, deal, draws);
+        traverse(0, seat, deal, draws, round);
     }
 
     ActionValues root_policy(unsigned hand) const { return policy(nodes.front(), hand, true); }
@@ -165,7 +165,7 @@ private:
     std::vector<std::array<std::uint32_t, classes>> policy_indices;
     std::vector<float> regret;
     std::vector<double> average;
-    std::vector<unsigned> updates;
+    std::vector<cfr::RegretStamp> updates;
     std::vector<Payoffs> payoffs;
 
     void tick() {
@@ -234,18 +234,13 @@ private:
             return result;
         }
         const auto offset = entry - 1;
-        double total = 0;
-        for (std::size_t i = 0; i < count; ++i)
-            total += result[i] = std::max(0., averaged ? average[offset + i] : regret[offset + i]);
-        for (std::size_t i = 0; i < count; ++i)
-            result[i] = total > 0 ? result[i] / total : 1. / count;
+        if (averaged) cfr::regret_match(average.data() + offset, result.data(), count);
+        else cfr::regret_match(regret.data() + offset, result.data(), count);
         return result;
     }
 
     static std::size_t sample(const Node& node, const ActionValues& policy, double draw) {
-        for (std::size_t i = 0; i + 1 < node.actions.size(); ++i)
-            if ((draw -= policy[i]) < 0) return node.children[i];
-        return node.children[node.actions.size() - 1];
+        return node.children[cfr::sample_action(policy.data(), node.actions.size(), draw)];
     }
 
     double fit_response(std::size_t index, unsigned seat, const Deal& deal, std::uint64_t draw,
@@ -316,26 +311,23 @@ private:
         return entry - 1;
     }
 
-    double traverse(std::size_t index, unsigned seat, const Deal& deal, Draws& draws) {
+    double traverse(std::size_t index, unsigned seat, const Deal& deal, Draws& draws, const cfr::SampledRounds& round) {
         tick();
         auto& node = nodes[index];
         if (node.seat == seats) return payoff(node, deal, seat);
         const auto count = node.actions.size();
-        if (count == 1) return traverse(node.children[0], seat, deal, draws);
+        if (count == 1) return traverse(node.children[0], seat, deal, draws, round);
         const auto hand = deal.hands[node.seat];
         const auto current = policy(node, hand, false);
         if (node.seat != seat)
-            return traverse(sample(node, current, draws.unit()), seat, deal, draws);
+            return traverse(sample(node, current, draws.unit()), seat, deal, draws, round);
         const auto offset = information(node, hand);
         ActionValues values{};
-        double value = 0;
-        for (std::size_t i = 0; i < count; ++i) {
-            values[i] = traverse(node.children[i], seat, deal, draws);
-            value += current[i] * values[i];
-        }
-        const auto visits = algorithm == Algorithm::dcfr ? ++updates[offset] : 0;
-        for (std::size_t i = 0; i < count; ++i)
-            regret[offset + i] = updated_sampled_regret(algorithm, regret[offset + i], values[i] - value, visits);
+        const auto value = cfr::external_action_values(current.data(), values.data(), count,
+            [&](std::size_t a) { return traverse(node.children[a], seat, deal, draws, round); });
+        cfr::RegretStamp unused;
+        round.add(regret.data() + offset, values.data(), count, value,
+                  algorithm == Algorithm::dcfr ? updates[offset] : unused);
         return value;
     }
 };
@@ -376,10 +368,11 @@ SampledSolveResult sample_opening_preflop(const Problem& problem, const SolveOpt
         Draws train(seeds[run]);
         Draws holdout(seeds[run] + 1000);
         Draws averaging(seeds[run] + 2000);
+        cfr::SampledRounds clock(options.algorithm);
         for (std::uint64_t i = 0; i < training; ++i) {
             const auto deal = train.next();
-            const auto weight = sampled_average_weight(options.algorithm, double(i + 1) / double(training));
-            tree.train(unsigned(i % seats), deal, train, averaging, weight);
+            if (i % seats == 0) clock.next();
+            tree.train(unsigned(i % seats), deal, train, averaging, clock);
             if (progress && i % deals_per_round == 0)
                 progress(unsigned(5 + run * 47 + 38 * i / training));
         }

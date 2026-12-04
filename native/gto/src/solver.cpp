@@ -1,4 +1,5 @@
 #include "internal.hpp"
+#include "algorithms/rule.hpp"
 #include "solve_session.hpp"
 #ifdef RIVER_CFR_DYNAMICS
 #include "cfr_dynamics.hpp"
@@ -30,6 +31,8 @@ struct Info {
     int path,seat,hand; bool locked=false;
     std::vector<Action> actions;
     Vec regret,average,policy,delta;
+    int own_parent=none, own_action=none;
+    double own_reach=1;
 };
 struct EvaluationInfo {
     Vec policy,action_ev,br;
@@ -59,6 +62,7 @@ struct Engine {
     std::vector<int> training_seats;
     CfrUpdate cfr_update=CfrUpdate::simultaneous;
     int updating_seat=none;
+    cfr::Round round;
     std::vector<World> worlds;
     std::vector<Node> nodes;
     std::vector<Table> terminal_tables;
@@ -566,9 +570,8 @@ struct Engine {
             const auto& info=infos[evaluation.rows.size()];
             auto& row=evaluation.rows.emplace_back();
             row.policy=info.policy;
-            const double sum=std::accumulate(info.average.begin(),info.average.end(),0.);
-            if(!info.locked&&sum>0)
-                for(size_t a=0;a<row.policy.size();++a)row.policy[a]=info.average[a]/sum;
+            if(!info.locked)
+                cfr::regret_match(info.average.data(),row.policy.data(),row.policy.size());
             row.br.resize(info.actions.size());
             if(evaluation.collect_strategy)row.action_ev.resize(info.actions.size());
         }
@@ -620,6 +623,10 @@ struct Engine {
             }
         }
         const bool update=!evaluation&&!independent_policy_solved&&!infos[info].locked&&(updating_seat==none||updating_seat==s);
+        if(!evaluation && iterations_completed==0){
+            infos[info].own_parent=old.info;
+            infos[info].own_action=old.action;
+        }
         double first_action_value=0,mean_difference=0;
         for(size_t a=0;a<node.edges.size();++a){
             double policy=evaluation?evaluation->rows[info].policy[a]:infos[info].policy[a];
@@ -636,14 +643,12 @@ struct Engine {
                 const double difference=child[s]-first_action_value;
                 infos[info].delta[a]+=cf*difference;
                 mean_difference+=policy*difference;
-                infos[info].average[a]+=average_weight*chance*own*policy;
             }
         }
         if(update)for(auto& x:infos[info].delta)x-=cf*mean_difference;
         reach[s]=own;last[s]=old;
         return v;
     }
-    double average_weight=1;
     void report_pass_progress(size_t completed_worlds){
         // Each pass visits every compatible deal. Include the final evaluation pass.
         const double completed=double(iterations_completed)*worlds.size()+completed_worlds;
@@ -721,7 +726,8 @@ struct Engine {
         }
         for(size_t s=0;s<n;++s)if(strategic[s])training_seats.push_back(int(s));
         // Multiway DCFR updates one decision-making seat at a time.
-        if(o.algorithm==Algorithm::dcfr&&training_seats.size()<=2){
+        const auto simultaneous_limit=cfr::rule(o.algorithm).simultaneous_through;
+        if(simultaneous_limit && training_seats.size()<=simultaneous_limit){
             training_seats.assign(1,none);
             return;
         }
@@ -886,28 +892,35 @@ struct Engine {
         }
         independent_policy_solved=true;
     }
-    void update_policy(double iter){
-        if(independent_policy_solved)return;
-        for(auto& row:infos)if(!row.locked&&(updating_seat==none||row.seat==updating_seat)){
-            double sum=0;
-            for(size_t a=0;a<row.actions.size();++a){
-                double& r=row.regret[a];r+=row.delta[a];row.delta[a]=0;
-                if(o.algorithm==Algorithm::cfr_plus)r=std::max(0.,r);
-                if(o.algorithm==Algorithm::dcfr){
-                    double factor=std::pow(iter,1.5);
-                    r*=r>=0?factor/(factor+1):.5;
-                    row.average[a]*=std::pow(iter/(iter+1),2);
-                }
-                sum+=std::max(0.,r);
+    void accumulate_average(){
+        // Perfect recall gives each information set one preceding own action.
+        // Parents are discovered first. Chance mass is constant for a row and
+        // cancels when its realization-weighted strategy is normalized.
+        for(auto& row:infos){
+            if(updating_seat!=none && row.seat!=updating_seat)continue;
+            if(row.own_parent!=none){
+                const auto& parent=infos[row.own_parent];
+                row.own_reach=parent.own_reach*parent.policy[row.own_action];
             }
-            for(size_t a=0;a<row.actions.size();++a)row.policy[a]=sum>0?std::max(0.,row.regret[a])/sum:1./row.actions.size();
+            if(row.locked)continue;
+            for(size_t a=0;a<row.actions.size();++a)
+                row.average[a]+=round.average_weight*row.own_reach*row.policy[a];
+        }
+    }
+    void update_policy(){
+        for(auto& row:infos)if(!row.locked&&(updating_seat==none||row.seat==updating_seat)){
+            for(size_t a=0;a<row.actions.size();++a){
+                row.regret[a]=round.finish(row.regret[a]+row.delta[a]);
+                row.delta[a]=0;
+            }
+            cfr::regret_match(row.regret.data(),row.policy.data(),row.policy.size());
         }
     }
     size_t step(size_t count){
         const auto target=iterations_completed+std::min(count,training_iterations-iterations_completed);
         while(iterations_completed<target){
-            double iter=double(iterations_completed+1);
-            average_weight=o.algorithm==Algorithm::cfr_plus?iter:1.;
+            const auto& update=cfr::rule(o.algorithm);
+            round=update.round(double(iterations_completed+1));
             const auto before_pass=work;
             // Alternating passes use the latest opponent policies. A simultaneous
             // pass accumulates regrets for every seat before updating any policy.
@@ -915,7 +928,14 @@ struct Engine {
                 updating_seat=seat;
                 pass();
                 if(iterations_completed==0&&!independent_policy_solved)record_independent_best_policy();
-                update_policy(iter);
+                if(independent_policy_solved)continue;
+                // The alternating CFR+ average uses the profile just before
+                // the last seat updates (Tammelin, Algorithm 1 for heads-up).
+                const bool average_after=update.alternating_average==cfr::AlternatingAverage::before_last_seat &&
+                    updating_seat!=none && updating_seat!=int(n-1);
+                if(!average_after)accumulate_average();
+                update_policy();
+                if(average_after)accumulate_average();
             }
             updating_seat=none;
             ++iterations_completed;

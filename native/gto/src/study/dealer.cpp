@@ -22,10 +22,35 @@ int omaha_class(const Hole& hand, int count) {
     return group * 3 + std::min(2, int(pairs));
 }
 
+// Combinatorial number system, using the sorted card indices. Even a
+// five-card hand followed by two postflop categories fits in a signed int.
+int Dealer::omaha_combo(Hole cards, int count) {
+    std::sort(cards.begin(), cards.begin() + count);
+    int key = 0;
+    for (int i = 0; i < count; ++i) {
+        int choose = 1;
+        for (int j = 1; j <= i + 1; ++j) choose = choose * (cards[i] + 1 - j) / j;
+        key += choose;
+    }
+    return key;
+}
+
+std::size_t Dealer::policy_key_bound(unsigned seat, unsigned start, unsigned current) const {
+    std::size_t keys = variant == Variant::nlhe ? (start ? 1326 : 169) :
+        exact_omaha_seat == seat ? (hole == 4 ? 270725 : 2598960) : (start ? 18 * 9 : 18);
+    if (!ranges[seat].empty()) keys = std::min(keys, ranges[seat].size());
+    for (unsigned stage = start + 1; stage <= current; ++stage) keys *= 9;
+    return keys;
+}
+
 Dealer::Dealer(const Problem& problem)
     : variant(problem.variant), hole(hole_count(variant)), n(problem.seats.size()),
       original_board(problem.state.board), blocked(mask(original_board)) {
+    if (variant != Variant::nlhe && !problem.locks.empty()) exact_omaha_seat = problem.locks.front().seat;
     for (unsigned i = 0; i < n; ++i) {
+        double scale = 0;
+        for (const auto& entry : problem.seats[i].range)
+            if (!(mask(entry.cards) & blocked)) scale = std::max(scale, entry.weight);
         for (const auto& entry : problem.seats[i].range) {
             Holding holding;
             holding.used = mask(entry.cards);
@@ -34,8 +59,9 @@ Dealer::Dealer(const Problem& problem)
             for (int j = 0; j < hole; ++j) holding.cards[j] = card(entry.cards[j]);
             std::sort(holding.cards.begin(), holding.cards.begin() + hole);
             auto& range = ranges[i];
-            const double cumulative = range.empty() ? 0 : range.back().cumulative;
-            holding.cumulative = cumulative + entry.weight;
+            holding.weight = entry.weight;
+            const auto cumulative = range.empty() ? 0.L : range.back().cumulative;
+            holding.cumulative = cumulative + static_cast<long double>(entry.weight) / scale;
             range.push_back(holding);
         }
         if (!problem.seats[i].range.empty() && ranges[i].empty())
@@ -44,41 +70,18 @@ Dealer::Dealer(const Problem& problem)
         else if (!problem.seats[i].folded) uniform.push_back(i);
         if (!problem.seats[i].folded) alive.push_back(i);
     }
+    require(std::size_t(hole) * (uniform.size() + weighted.size()) + 5 <= 52, "not enough cards for Study runout");
+    if (variant != Variant::nlhe && weighted.size() > 2) private_tuples = enumerate_private_tuples();
 }
 
 Deal Dealer::draw(Random& random, unsigned final_strategy_street, bool average_checkdown) const {
     Deal dealt;
     Mask used = blocked;
-    if (variant != Variant::nlhe && weighted.size() > 2) {
-        // Conditional sweeps avoid the extremely low acceptance rate of a
-        // six-seat independent Omaha draw. Each seed owns its own chain.
-        if (random.warm) {
-            for (const auto seat : weighted) used |= ranges[seat][random.holding[seat]].used;
-        } else {
-            bool ready = false;
-            for (unsigned attempt = 0; attempt < 128 && !ready; ++attempt) {
-                used = blocked;
-                ready = true;
-                for (const auto seat : weighted) {
-                    const auto index = compatible_index(ranges[seat], used, random);
-                    if (!index) { ready = false; break; }
-                    random.holding[seat] = *index;
-                    used |= ranges[seat][*index].used;
-                }
-            }
-            if (!ready) fail(ErrorCode::no_legal_deal, "could not initialise compatible Study ranges");
-        }
-        const unsigned sweeps = random.warm ? 1 : 12;
-        for (unsigned i = 0; i < sweeps; ++i) {
-            for (const auto seat : weighted) {
-                const auto& range = ranges[seat];
-                used &= ~range[random.holding[seat]].used;
-                random.holding[seat] = *compatible_index(range, used, random);
-                used |= range[random.holding[seat]].used;
-            }
-        }
-        random.warm = true;
-        for (const auto seat : weighted) dealt.hands[seat] = ranges[seat][random.holding[seat]];
+    if (!private_tuples.empty()) {
+        used |= draw_tuple(dealt, random, private_tuples);
+    } else if (variant != Variant::nlhe && weighted.size() > 2) {
+        unsigned work = 0;
+        used |= draw_group(dealt, random, 0, weighted.size(), work);
     } else {
         bool legal = false;
         for (unsigned attempt = 0; attempt < 2048 && !legal; ++attempt) {
@@ -92,7 +95,13 @@ Deal Dealer::draw(Random& random, unsigned final_strategy_street, bool average_c
                 used |= hand.used;
             }
         }
-        if (!legal) fail(ErrorCode::no_legal_deal, "could not sample compatible Study ranges");
+        if (!legal) {
+            // Distinguish an empty support from a small but very unlikely
+            // legal support without depending on which random seed was used.
+            const auto tuples = enumerate_private_tuples();
+            if (tuples.empty()) fail(ErrorCode::budget_exceeded, "weighted Study deal rejection budget exhausted");
+            used = blocked | draw_tuple(dealt, random, tuples);
+        }
     }
 
     const auto draw_card = [&] {
@@ -101,7 +110,6 @@ Deal Dealer::draw(Random& random, unsigned final_strategy_street, bool average_c
         used |= Mask{1} << name;
         return int(name);
     };
-    require(std::size_t(hole) * (uniform.size() + weighted.size()) + 5 <= 52, "not enough cards for Study runout");
     for (const auto seat : uniform) {
         auto& hand = dealt.hands[seat];
         for (int i = 0; i < hole; ++i) hand.cards[i] = draw_card();
@@ -158,7 +166,7 @@ ContinuationKeys Dealer::estimate_continuation_keys(const Problem& problem, unsi
     if (max_work && samples > *max_work)
         fail(ErrorCode::budget_exceeded, "sampled Study training exceeds the work budget");
 
-    struct Tally { unsigned draws = 0; double wins = 0; };
+    struct Tally { unsigned draws = 0; double wins = 0; int category = 0; };
     std::vector<std::array<Tally, exact_hand_keys>> tallies(n);
     Random pilot(8831);
     for (std::uint64_t i = 0; i < samples; ++i) {
@@ -166,6 +174,7 @@ ContinuationKeys Dealer::estimate_continuation_keys(const Problem& problem, unsi
         const auto shares = showdown_shares(deal);
         for (auto seat : broad) {
             auto& tally = tallies[seat][policy_key(deal, seat, street, street)];
+            tally.category = deal.ranks[street][seat] / 537824;
             ++tally.draws;
             tally.wins += shares[seat];
         }
@@ -178,7 +187,10 @@ ContinuationKeys Dealer::estimate_continuation_keys(const Problem& problem, unsi
             const auto& tally = tallies[seat][hand];
             if (tally.draws < 8) continue;
             const int bucket = std::min(bucket_count - 1, int(bucket_count * tally.wins / tally.draws));
-            keys[seat][hand] = exact_hand_keys + bucket;
+            // Root rows report concrete hands. Keep made-hand types distinct
+            // even when a full house and trips have similar showdown equity.
+            const int category = seat == *problem.state.actor ? tally.category : 0;
+            keys[seat][hand] = exact_hand_keys + category * bucket_count + bucket;
         }
     }
     return keys;
@@ -198,44 +210,54 @@ std::vector<WeightedDeal> Dealer::enumerate(std::size_t limit, unsigned final_st
     }
     std::vector<WeightedDeal> worlds;
     Deal deal;
+    std::vector<long double> log_weights;
     Cards board = original_board;
-    auto boards = [&](auto&& self, Mask used, double weight) -> void {
+    auto boards = [&](auto&& self, Mask used, long double log_weight) -> void {
         if (board.size() == 5) {
             rank_board(deal, board, final_street);
-            worlds.push_back({deal, weight});
+            worlds.push_back({deal, 0});
+            log_weights.push_back(log_weight);
             return;
         }
         for (int c = 0; c < 52; ++c) if (!(used & (Mask{1} << c))) {
             board.push_back(code(c));
-            self(self, used | (Mask{1} << c), weight);
+            self(self, used | (Mask{1} << c), log_weight);
             board.pop_back();
         }
     };
-    auto hands = [&](auto&& self, std::size_t i, Mask used, double weight) -> void {
-        if (i == weighted.size()) { boards(boards, used, weight); return; }
+    auto hands = [&](auto&& self, std::size_t i, Mask used, long double log_weight) -> void {
+        if (i == weighted.size()) { boards(boards, used, log_weight); return; }
         const auto seat = weighted[i];
-        double previous = 0;
         for (const auto& hand : ranges[seat]) {
-            const double mass = (hand.cumulative - previous) / ranges[seat].back().cumulative;
-            previous = hand.cumulative;
-            if (mass <= 0 || (hand.used & used)) continue;
+            if (hand.used & used) continue;
             deal.hands[seat] = hand;
-            self(self, i + 1, used | hand.used, weight * mass);
+            self(self, i + 1, used | hand.used, log_weight + std::log(static_cast<long double>(hand.weight)));
         }
     };
-    hands(hands, 0, blocked, 1.);
-    double total = 0;
-    for (const auto& w : worlds) total += w.weight;
-    require(total > 0 && std::isfinite(total), "no compatible validation deals");
-    for (auto& w : worlds) w.weight /= total;
+    hands(hands, 0, blocked, 0);
+    if (worlds.empty()) fail(ErrorCode::no_legal_deal, "no compatible validation deals");
+    const auto largest = *std::max_element(log_weights.begin(), log_weights.end());
+    long double total = 0;
+    for (auto& weight : log_weights) {
+        weight = std::exp(weight - largest);
+        total += weight;
+    }
+    for (std::size_t i = 0; i < worlds.size(); ++i) worlds[i].weight = double(log_weights[i] / total);
     return worlds;
 }
 
 void Dealer::rank_board(Deal& dealt, const Cards& board, unsigned final_strategy_street) const {
     const auto start = std::max(1, street(original_board.size()));
-    for (unsigned stage = unsigned(start); stage <= 3; ++stage) {
-        if (stage + 2 > original_board.size())
+    // The flop is unordered. Turn and river are separate observations.
+    if (final_strategy_street > 0) {
+        std::array<int, 3> flop{card(board[0]), card(board[1]), card(board[2])};
+        std::sort(flop.begin(), flop.end());
+        dealt.board_history[1] = 0;
+        for (int c : flop) dealt.board_history[1] = dealt.board_history[1] * 53 + c + 1;
+        for (unsigned stage = 2; stage <= final_strategy_street; ++stage)
             dealt.board_history[stage] = dealt.board_history[stage - 1] * 53 + card(board[stage + 1]) + 1;
+    }
+    for (unsigned stage = unsigned(start); stage <= 3; ++stage) {
         if (stage > final_strategy_street && stage != 3) continue;
         const Cards prefix(board.begin(), board.begin() + stage + 2);
         const auto board_mask = suit_bits(prefix);
@@ -251,25 +273,74 @@ void Dealer::rank_board(Deal& dealt, const Cards& board, unsigned final_strategy
 std::size_t Dealer::weighted_index(const std::vector<Holding>& range, Random& random) {
     const auto pick = random.next() * range.back().cumulative;
     return std::upper_bound(range.begin(), range.end(), pick,
-        [](double weight, const Holding& entry) { return weight < entry.cumulative; }) - range.begin();
+        [](long double weight, const Holding& entry) { return weight < entry.cumulative; }) - range.begin();
 }
 
-std::optional<std::size_t> Dealer::compatible_index(const std::vector<Holding>& range, Mask used, Random& random) {
-    for (unsigned attempt = 0; attempt < 32; ++attempt) {
-        const auto i = weighted_index(range, random);
-        if (!(range[i].used & used)) return i;
+// Small ranges can be conditioned exactly once, including legal tuples of
+// tiny prior mass. Accumulate in log space until all legal tuples are known.
+std::vector<Dealer::PrivateTuple> Dealer::enumerate_private_tuples() const {
+    std::vector<PrivateTuple> tuples;
+    constexpr std::size_t max_tuples = 32768;
+    std::size_t count = 1;
+    for (auto seat : weighted) {
+        if (ranges[seat].size() > max_tuples / count) return {};
+        count *= ranges[seat].size();
     }
-    double mass = 0;
-    for (std::size_t i = 0; i < range.size(); ++i) if (!(range[i].used & used))
-        mass += range[i].cumulative - (i ? range[i-1].cumulative : 0);
-    if (!(mass > 0)) return {};
-    double draw = random.next() * mass;
-    std::optional<std::size_t> last;
-    for (std::size_t i = 0; i < range.size(); ++i) if (!(range[i].used & used)) {
-        last = i;
-        if ((draw -= range[i].cumulative - (i ? range[i-1].cumulative : 0)) < 0) return i;
+    std::array<std::size_t, max_seats> hands{};
+    long double largest = -std::numeric_limits<long double>::infinity();
+    auto visit = [&](auto&& self, std::size_t i, Mask used, long double log_weight) -> void {
+        if (i == weighted.size()) {
+            tuples.push_back({hands, log_weight});
+            largest = std::max(largest, log_weight);
+            return;
+        }
+        auto seat = weighted[i];
+        for (std::size_t h = 0; h < ranges[seat].size(); ++h) {
+            const auto& hand = ranges[seat][h];
+            if (hand.used & used) continue;
+            hands[seat] = h;
+            self(self, i + 1, used | hand.used, log_weight + std::log(static_cast<long double>(hand.weight)));
+        }
+    };
+    visit(visit, 0, blocked, 0);
+    if (tuples.empty()) fail(ErrorCode::no_legal_deal, "no jointly compatible Study ranges");
+    long double total = 0;
+    for (auto& tuple : tuples) {
+        total += std::exp(tuple.cumulative - largest);
+        tuple.cumulative = total;
     }
-    return last;
+    return tuples;
+}
+
+Mask Dealer::draw_tuple(Deal& dealt, Random& random, const std::vector<PrivateTuple>& tuples) const {
+    const auto pick = random.next() * tuples.back().cumulative;
+    const auto it = std::upper_bound(tuples.begin(), tuples.end(), pick,
+        [](long double value, const PrivateTuple& tuple) { return value < tuple.cumulative; });
+    Mask used = 0;
+    for (auto seat : weighted) {
+        dealt.hands[seat] = ranges[seat][it->hands[seat]];
+        used |= dealt.hands[seat].used;
+    }
+    return used;
+}
+
+// Each half is an independent draw from its own conditioned product prior.
+// Rejecting BOTH halves on a collision conditions on precisely the remaining
+// cross-half blockers. Each returned deal is independent of earlier deals.
+Mask Dealer::draw_group(Deal& dealt, Random& random, std::size_t begin, std::size_t end, unsigned& work) const {
+    if (end - begin == 1) {
+        if (++work > 4'000'000) fail(ErrorCode::budget_exceeded, "weighted Omaha deal rejection budget exhausted");
+        const auto seat = weighted[begin];
+        const auto& range = ranges[seat];
+        dealt.hands[seat] = range[weighted_index(range, random)];
+        return dealt.hands[seat].used;
+    }
+    const auto mid = begin + (end - begin) / 2;
+    for (;;) {
+        const auto left = draw_group(dealt, random, begin, mid, work);
+        const auto right = draw_group(dealt, random, mid, end, work);
+        if (!(left & right)) return left | right;
+    }
 }
 
 }

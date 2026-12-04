@@ -18,10 +18,8 @@ bool Game::prepare_validation_tree() {
     // Retaining both trainers must fit the same policy-cell budget as
     // the ordinary sampler. On larger trees keep sequential seed training.
     std::size_t cells = 0;
-    for (const auto& entry : tree) if (!entry.terminal) {
-        const auto stage = entry.node->street;
-        const unsigned keys = problem.variant != Variant::nlhe ? 18 * 9
-            : stage == 0 ? 169 : stage == start ? 1326 : 169 * 9;
+    for (const auto& entry : tree) if (!entry.terminal && entry.node->menu.size() > 1) {
+        const auto keys = dealer.policy_key_bound(entry.node->actor, start, entry.node->street);
         cells += 2 * max_actions * keys;
     }
     if (cells > options.budget.max_policy_cells.value_or(8'000'000)) return false;
@@ -67,8 +65,9 @@ void Game::sample_evaluate(Random& random, std::map<int, Evaluation>& output) {
     const auto hand_id = dealer.policy_key(deal, root.actor, root.street, start);
     auto& row = output[hand_id];
     if (row.observations++ == 0) row.example = dealer.card_names(deal.hands[root.actor]);
-    row.frequency = policy(0, hand_id, true);
-    row.seed_frequency = seed_policy(infos, 0, hand_id, root.menu.size(), true);
+    const auto key = policy_hand(root, hand_id);
+    row.frequency = policy(0, key, true);
+    row.seed_frequency = seed_policy(infos, 0, key, root.menu.size(), true);
     row.equity += dealer.showdown_shares(deal)[root.actor];
     for (unsigned a = 0; a < root.children.size(); ++a) {
         auto i = child(0, a);
@@ -79,7 +78,7 @@ void Game::sample_evaluate(Random& random, std::map<int, Evaluation>& output) {
             if (continuation_coverage && node.menu.size() > 1) {
                 auto trained = [&](const auto& state) {
                     const auto it = state.find(info_key(i, key));
-                    return it != state.end() && it->second.updates > 0 &&
+                    return it != state.end() && it->second.last_update.iteration > 0 &&
                         std::any_of(it->second.average.begin(), it->second.average.end(), [](double x) { return x > 0; });
                 };
                 ++continuation_coverage->evaluated;

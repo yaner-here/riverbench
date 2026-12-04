@@ -39,5 +39,6 @@ struct SampledSolveResult {
     std::size_t completed_rounds = 0;
     bool target_reached = false;
     std::optional<ContinuationCoverage> continuation_coverage;
+    unsigned max_regret_batch = 1;
 };
 }

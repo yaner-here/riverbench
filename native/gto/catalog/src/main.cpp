@@ -124,16 +124,12 @@ bool uses_chip_units(std::string_view utility) {
 }
 
 gto::Algorithm parse_algorithm(std::string_view name) {
-    if (name == "vanilla") return gto::Algorithm::vanilla;
-    if (name == "cfr_plus" || name == "cfr+") return gto::Algorithm::cfr_plus;
-    if (name == "dcfr") return gto::Algorithm::dcfr;
+    if (auto parsed = riverbench::cfr::parse(name)) return *parsed;
     throw std::invalid_argument("unknown CFR algorithm");
 }
 
 std::string_view algorithm_name(gto::Algorithm algorithm) {
-    if (algorithm == gto::Algorithm::cfr_plus) return "cfr_plus";
-    if (algorithm == gto::Algorithm::dcfr) return "dcfr";
-    return "vanilla";
+    return riverbench::cfr::name(algorithm, "vanilla");
 }
 
 std::string_view abstraction_name(Abstraction abstraction) {
@@ -459,7 +455,6 @@ void emit_sample(const Model& model, std::string_view seed_text, const SampleOpt
     options.max_information_sets = model.options.max_nodes;
     options.max_depth = model.options.max_depth;
     if (options.threads == 0) options.threads = model.options.threads;
-    if (model.options.algorithm != gto::Algorithm::vanilla) options.cfr_plus = true;
     const auto result = solve_sampled(model.config, options);
     const auto number = [](double value) { std::cout << value; };
     std::cout << std::setprecision(std::numeric_limits<double>::max_digits10)
@@ -469,6 +464,7 @@ void emit_sample(const Model& model, std::string_view seed_text, const SampleOpt
               << ",\"chips_per_bb\":" << model.chips_per_bb
               << ",\"utility\":" << std::quoted(model.utility)
               << ",\"utility_units\":" << (uses_chip_units(model.utility) ? "\"chips\"" : "\"prize_units\"")
+              << ",\"algorithm\":" << std::quoted(std::string(algorithm_name(options.algorithm)))
               << ",\"seed\":" << std::quoted(std::to_string(seed))
               << ",\"iterations\":" << options.iterations
               << ",\"threads_requested\":" << options.threads
@@ -699,6 +695,7 @@ int main(int argc, char* argv[]) {
         if (argc >= 4 && std::string_view(argv[1]) == "sample") {
             const auto model = load_model(argv[2]);
             SampleOptions sample_opts;
+            sample_opts.algorithm = model.options.algorithm;
             sample_opts.threads = 0;  // Inherit model.options.threads unless overridden.
             for (int i = 4; i < argc; ++i) {
                 const std::string_view arg(argv[i]);
@@ -711,7 +708,11 @@ int main(int argc, char* argv[]) {
                 } else if (arg == "--canonical") {
                     sample_opts.abstraction = Abstraction::canonical;
                 } else if (arg == "--cfr+" || arg == "--cfr-plus") {
-                    sample_opts.cfr_plus = true;
+                    sample_opts.algorithm = gto::Algorithm::cfr_plus;
+                } else if (arg == "--dcfr") {
+                    sample_opts.algorithm = gto::Algorithm::dcfr;
+                } else if (arg == "--algorithm" && i + 1 < argc) {
+                    sample_opts.algorithm = parse_algorithm(argv[++i]);
                 } else if (arg == "--initial-street-only") {
                     sample_opts.initial_street_only = true;
                 } else if ((arg == "--buckets" || arg == "--postflop-buckets") && i + 1 < argc) {
@@ -746,7 +747,7 @@ int main(int argc, char* argv[]) {
             emit_sample(model, argv[3], sample_opts);
             return 0;
         }
-        const char* usage = "river-gto --profiles | river-gto solve MODEL [--vanilla|--cfr+|--dcfr] | river-gto replay MODEL TRACE | river-gto sample MODEL SEED [--uniform-private] [--canonical|--buckets N|--postflop-buckets N] [--threads N] [--cfr+] [--eval N] | river-gto compact MODEL [--cfr+|--dcfr] [--float] [--compress-runouts] [--max-cells N]";
+        const char* usage = "river-gto --profiles | river-gto solve MODEL [--vanilla|--cfr+|--dcfr] | river-gto replay MODEL TRACE | river-gto sample MODEL SEED [--uniform-private] [--canonical|--buckets N|--postflop-buckets N] [--threads N] [--algorithm vanilla|cfr_plus|dcfr] [--eval N] | river-gto compact MODEL [--cfr+|--dcfr] [--float] [--compress-runouts] [--max-cells N]";
         if (argc == 2 && std::string_view(argv[1]) == "--help") {
             std::cout << "Usage: " << usage << '\n';
             return 0;

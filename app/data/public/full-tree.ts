@@ -15,6 +15,7 @@ export interface FullTreeBudget {
 
 interface SampledOpeningEvidence {
   updateRule: FullTreeAlgorithm
+  maxRegretBatch?: number
   trainingDealsPerSeed: number
   evaluationDealsPerSeed: number
   maxFrequencyDrift: number

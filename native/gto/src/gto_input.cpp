@@ -85,9 +85,7 @@ Size size_(const std::string& s){
     return ToChips{number(s)};
 }
 Algorithm algorithm(const std::string& s){
-    if(s=="cfr")return Algorithm::cfr;
-    if(s=="cfr_plus"||s=="cfr+")return Algorithm::cfr_plus;
-    if(s=="dcfr")return Algorithm::dcfr;
+    if(auto parsed=cfr::parse(s))return *parsed;
     fail(ErrorCode::invalid_input,"invalid algorithm");return {};
 }
 const char* cfr_update_name(CfrUpdate update) {

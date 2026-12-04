@@ -1,6 +1,7 @@
 #include <gto/solver.hpp>
 
 #include "exact_regret.hpp"
+#include "rule.hpp"
 #include "regret_bounds.hpp"
 
 #include <algorithm>
@@ -281,12 +282,7 @@ std::vector<std::vector<Value>> zero_profile(const Tree& tree) {
 
 template<class Value>
 void normalize(const std::vector<Value>& weights, std::vector<double>& out) {
-    Value total = 0;
-    for (const auto weight : weights) total += std::max(weight, Value{0});
-    for (std::size_t a = 0; a < weights.size(); ++a) {
-        out[a] = total > 0 ? static_cast<double>(std::max(weights[a], Value{0}) / total)
-                           : 1.0 / static_cast<double>(weights.size());
-    }
+    riverbench::cfr::regret_match(weights.data(), out.data(), weights.size());
 }
 
 LockedTable parse_locks(const Tree& tree, const std::vector<InformationSetLock>& locks, std::size_t& count) {
@@ -371,8 +367,7 @@ struct CfrPass {
     Profile& average;
     std::vector<RegretBounds>& values;
     std::size_t player;
-    Algorithm algorithm;
-    std::size_t iteration_one_based;
+    double avg_weight;
 
     RegretBounds visit(std::size_t id, double own, RegretBounds other) {
         const auto& node = tree.game.nodes[id];
@@ -406,9 +401,6 @@ struct CfrPass {
             differences[group][a].add(other * (values[node.edges[a].child] - baseline));
         }
         const bool first_member = tree.groups[group].members.front() == id;
-        const double avg_weight = algorithm == Algorithm::vanilla ? 1.0
-            : algorithm == Algorithm::cfr_plus ? static_cast<double>(iteration_one_based)
-            : static_cast<double>(iteration_one_based) * static_cast<double>(iteration_one_based);
         if (first_member) {
             for (std::size_t a = 0; a < sigma.size(); ++a) {
                 average[group][a] += avg_weight * own * sigma[a].value;
@@ -448,21 +440,11 @@ struct CfrPass {
     }
 };
 
-void post_iteration_regrets(Regrets& regrets, const LockedTable& locks, Algorithm algorithm, std::size_t t) {
-    if (algorithm == Algorithm::vanilla) return;
-    if (algorithm == Algorithm::cfr_plus) {
-        for (std::size_t g = 0; g < regrets.size(); ++g) {
-            if (locks[g]) continue;
-            for (auto& r : regrets[g]) r = std::max(0.0L, r);
-        }
-        return;
-    }
-    const double t_alpha = std::pow(static_cast<double>(t), 1.5);
-    const double pos_discount = t_alpha / (t_alpha + 1.0);
-    constexpr double neg_discount = 0.5;
+void post_iteration_regrets(Regrets& regrets, const LockedTable& locks, const riverbench::cfr::Round& round) {
+    if (round.positive == 1 && round.negative == 1) return;
     for (std::size_t g = 0; g < regrets.size(); ++g) {
         if (locks[g]) continue;
-        for (auto& r : regrets[g]) r *= (r >= 0.0 ? pos_discount : neg_discount);
+        for (auto& r : regrets[g]) r = round.finish(r);
     }
 }
 
@@ -709,6 +691,7 @@ SolveResult detail::solve_with_deal_weights(const Game& game, const SolveOptions
         PlayerWorkers training_workers(training_lanes, active_players.size());
         std::vector<std::vector<RegretBounds>> scratch(training_lanes, std::vector<RegretBounds>(game.nodes.size()));
         for (std::size_t iteration = 0; iteration < options.iterations; ++iteration) {
+            const auto round = riverbench::cfr::rule(options.algorithm).round(iteration + 1);
             for (std::size_t group = 0; group < profile.size(); ++group) {
                 if (locks[group]) profile[group] = *locks[group];
                 else normalize(regret[group], profile[group]);
@@ -719,11 +702,11 @@ SolveResult detail::solve_with_deal_weights(const Game& game, const SolveOptions
             }
             training_workers.run([&](std::size_t lane, std::size_t index) {
                 CfrPass pass{tree, training_chance, profile, policy, locks, regret, differences, average, scratch[lane],
-                             active_players[index], options.algorithm, iteration + 1};
+                             active_players[index], round.average_weight};
                 pass.visit(game.root, 1, RegretBounds(1));
                 pass.accumulate_regrets();
             });
-            post_iteration_regrets(regret, locks, options.algorithm, iteration + 1);
+            post_iteration_regrets(regret, locks, round);
         }
     }
     PlayerWorkers workers(lanes, game.players);

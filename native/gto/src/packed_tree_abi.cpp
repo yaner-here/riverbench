@@ -1,4 +1,5 @@
 #include "wasm_result.hpp"
+#include "algorithms/rule.hpp"
 #include <algorithm>
 #include <cstdint>
 #include <vector>
@@ -77,19 +78,18 @@ extern "C" std::int32_t gto_solve_river_tree(
         };
 
         std::vector<double> vals(num_nodes, 0.0), reach_o(num_nodes, 0.0), reach_i(num_nodes, 0.0);
-        for (std::uint32_t t = 1; t <= iterations; ++t) {
+        for (std::uint64_t t = 1; t <= iterations; ++t) {
+            const auto round = riverbench::cfr::plus.round(static_cast<double>(t));
             for (auto& n : nodes) {
                 if (n.actor < 0) continue;
                 std::fill(n.delta.begin(), n.delta.end(), 0.0);
-                const double unif = 1.0 / static_cast<double>(n.nk);
+
                 for (std::size_t h = 0; h < n.H; ++h) {
                     const std::size_t base = h * n.nk;
                     if (frozen_mask[n.hand_off + h]) {
                         for (std::size_t k = 0; k < n.nk; ++k) n.p[base + k] = frozen_probs[n.cell_off + base + k];
                     } else {
-                        double total = 0.0;
-                        for (std::size_t k = 0; k < n.nk; ++k) total += n.reg[base + k];
-                        for (std::size_t k = 0; k < n.nk; ++k) n.p[base + k] = total > 0.0 ? n.reg[base + k] / total : unif;
+                        riverbench::cfr::regret_match(n.reg.data() + base, n.p.data() + base, n.nk);
                     }
                 }
             }
@@ -129,14 +129,14 @@ extern "C" std::int32_t gto_solve_river_tree(
                         reach_o[child] = reach_o[ni] * (n.actor == 0 ? p : 1.0);
                         reach_i[child] = reach_i[ni] * (n.actor == 1 ? p : 1.0);
                         if (!is_frozen) n.delta[st + k] += cf * (vals[child] - vals[ni]);
-                        n.avg[st + k] += own * static_cast<double>(t) * w * p;
+                        n.avg[st + k] += own * round.average_weight * w * p;
                     }
                 }
             }
 
             for (auto& n : nodes) {
                 if (n.actor < 0) continue;
-                for (std::size_t k = 0; k < n.p.size(); ++k) n.reg[k] = std::max(0.0, n.reg[k] + n.delta[k]);
+                for (std::size_t k = 0; k < n.p.size(); ++k) n.reg[k] = round.finish(n.reg[k] + n.delta[k]);
             }
         }
 
@@ -146,15 +146,13 @@ extern "C" std::int32_t gto_solve_river_tree(
 
         for (auto& n : nodes) {
             if (n.actor < 0) continue;
-            const double unif = 1.0 / static_cast<double>(n.nk);
+
             for (std::size_t h = 0; h < n.H; ++h) {
                 const std::size_t st = h * n.nk;
                 if (frozen_mask[n.hand_off + h]) {
                     for (std::size_t k = 0; k < n.nk; ++k) n.p[st + k] = frozen_probs[n.cell_off + st + k];
                 } else {
-                    double total = 0.0;
-                    for (std::size_t k = 0; k < n.nk; ++k) total += n.avg[st + k];
-                    for (std::size_t k = 0; k < n.nk; ++k) n.p[st + k] = total > 0.0 ? n.avg[st + k] / total : unif;
+                    riverbench::cfr::regret_match(n.avg.data() + st, n.p.data() + st, n.nk);
                 }
                 for (std::size_t k = 0; k < n.nk; ++k) out_probs[n.cell_off + st + k] = n.p[st + k];
             }
@@ -385,16 +383,15 @@ extern "C" std::int32_t gto_solve_public_tree(
             }
         };
 
-        for (std::uint32_t t = 1; t <= iterations; ++t) {
+        for (std::uint64_t t = 1; t <= iterations; ++t) {
+            const auto round = riverbench::cfr::plus.round(static_cast<double>(t));
             for (auto& n : nodes) {
                 if (n.kind != 2) continue;
                 std::fill(n.delta.begin(), n.delta.end(), 0.0);
-                const double unif = 1.0 / static_cast<double>(n.nk);
+
                 for (std::size_t h = 0; h < n.H; ++h) {
                     const std::size_t st = h * n.nk;
-                    double sum = 0.0;
-                    for (std::size_t k = 0; k < n.nk; ++k) sum += n.reg[st + k];
-                    for (std::size_t k = 0; k < n.nk; ++k) n.p[st + k] = sum > 0.0 ? n.reg[st + k] / sum : unif;
+                    riverbench::cfr::regret_match(n.reg.data() + st, n.p.data() + st, n.nk);
                 }
             }
 
@@ -423,7 +420,7 @@ extern "C" std::int32_t gto_solve_public_tree(
                     const std::size_t st = static_cast<std::size_t>(h) * n.nk;
                     const double chance = rc[ni] * w;
                     const double cf = chance * (n.actor == 0 ? ri[ni] : -ro[ni]);
-                    const double own_reach = chance * (n.actor == 0 ? ro[ni] : ri[ni]) * static_cast<double>(t);
+                    const double own_reach = chance * (n.actor == 0 ? ro[ni] : ri[ni]) * round.average_weight;
                     for (std::size_t k = 0; k < n.nk; ++k) {
                         const int child = node_children[n.child_off + k];
                         const double p = n.p[st + k];
@@ -438,7 +435,7 @@ extern "C" std::int32_t gto_solve_public_tree(
 
             for (auto& n : nodes) {
                 if (n.kind != 2) continue;
-                for (std::size_t k = 0; k < n.p.size(); ++k) n.reg[k] = std::max(0.0, n.reg[k] + n.delta[k]);
+                for (std::size_t k = 0; k < n.p.size(); ++k) n.reg[k] = round.finish(n.reg[k] + n.delta[k]);
             }
         }
 
@@ -450,13 +447,11 @@ extern "C" std::int32_t gto_solve_public_tree(
 
         for (auto& n : nodes) {
             if (n.kind != 2) continue;
-            const double unif = 1.0 / static_cast<double>(n.nk);
+
             for (std::size_t h = 0; h < n.H; ++h) {
                 const std::size_t st = h * n.nk;
-                double sum = 0.0;
-                for (std::size_t k = 0; k < n.nk; ++k) sum += n.avg[st + k];
+                riverbench::cfr::regret_match(n.avg.data() + st, n.p.data() + st, n.nk);
                 for (std::size_t k = 0; k < n.nk; ++k) {
-                    n.p[st + k] = sum > 0.0 ? n.avg[st + k] / sum : unif;
                     out_probs[n.cell_off + st + k] = n.p[st + k];
                 }
             }

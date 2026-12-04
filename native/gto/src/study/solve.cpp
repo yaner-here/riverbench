@@ -28,7 +28,7 @@ void array(std::ostream& out, const Range& values, Write write) {
 }
 
 const char* algorithm_name(Algorithm algorithm) {
-    return algorithm == Algorithm::dcfr ? "dcfr" : algorithm == Algorithm::cfr_plus ? "cfr_plus" : "vanilla";
+    return riverbench::cfr::name(algorithm, "vanilla");
 }
 
 const char* stop_reason_name(StopReason reason) {
@@ -129,6 +129,7 @@ std::string solve(std::string_view model_text, std::string_view trace, FullTreeP
         out
             << (sampling == StudySampling::opening ? ",\"sampledPreflop\":" : ",\"sampledStudy\":")
             << "{\"updateRule\":" << std::quoted(algorithm_name(o.algorithm))
+            << ",\"maxRegretBatch\":" << sampled.max_regret_batch
             << ",\"trainingDealsPerSeed\":" << sampled.training_deals_per_seed
             << ",\"evaluationDealsPerSeed\":" << sampled.evaluation_deals_per_seed
             << ",\"maxFrequencyDrift\":" << sampled.max_frequency_drift

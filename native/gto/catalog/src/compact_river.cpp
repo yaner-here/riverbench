@@ -1,3 +1,4 @@
+#include "rule.hpp"
 #include <gto/compact_river.hpp>
 
 #include "compact_river_model.hpp"
@@ -401,82 +402,32 @@ struct Policy {
     void refresh(bool use_average) {
         if (actions == 0) return;
         const auto hands = cell_count() / actions;
-        if (single_precision) {
-            const auto& source = use_average ? average_f : regrets_f;
+        const auto fill = [&](const auto& source, auto& destination) {
             for (std::size_t h = 0; h < hands; ++h) {
                 const auto begin = h * actions;
-                if (!locked_hands.empty() && locked_hands[h]) {
-                    for (std::size_t a = 0; a < actions; ++a) current_f[begin + a] = static_cast<float>(locked_probs[begin + a]);
-                    continue;
-                }
-                double total = 0;
-                for (std::size_t a = 0; a < actions; ++a) total += std::max(0.0, static_cast<double>(source[begin + a]));
-                for (std::size_t a = 0; a < actions; ++a) {
-                    current_f[begin + a] = static_cast<float>(
-                        total > 0 ? std::max(0.0, static_cast<double>(source[begin + a])) / total : 1.0 / actions);
-                }
+                if (!locked_hands.empty() && locked_hands[h])
+                    std::copy_n(locked_probs.data() + begin, actions, destination.data() + begin);
+                else
+                    riverbench::cfr::regret_match(source.data() + begin, destination.data() + begin, actions);
             }
-            return;
-        }
-        const auto& source = use_average ? average : regrets;
-        for (std::size_t h = 0; h < hands; ++h) {
-            const auto begin = h * actions;
-            if (!locked_hands.empty() && locked_hands[h]) {
-                for (std::size_t a = 0; a < actions; ++a) current[begin + a] = locked_probs[begin + a];
-                continue;
-            }
-            double total = 0;
-            for (std::size_t a = 0; a < actions; ++a) total += std::max(0.0, source[begin + a]);
-            for (std::size_t a = 0; a < actions; ++a) {
-                current[begin + a] = total > 0 ? std::max(0.0, source[begin + a]) / total : 1.0 / actions;
-            }
-        }
+        };
+        if (single_precision) fill(use_average ? average_f : regrets_f, current_f);
+        else fill(use_average ? average : regrets, current);
     }
 
-    void post_iteration(Algorithm algorithm, std::size_t t) {
+    void post_iteration(const riverbench::cfr::Round& round) {
         if (actions == 0) return;
-        const auto hands = cell_count() / actions;
-        if (single_precision) {
-            if (algorithm == Algorithm::cfr_plus) {
-                for (std::size_t h = 0; h < hands; ++h) {
-                    if (!locked_hands.empty() && locked_hands[h]) continue;
-                    const auto begin = h * actions;
-                    for (std::size_t a = 0; a < actions; ++a) regrets_f[begin + a] = std::max(0.0f, regrets_f[begin + a]);
-                }
-                return;
-            }
-            const float t_alpha = static_cast<float>(std::pow(static_cast<double>(t), 1.5));
-            const float pos_discount = t_alpha / (t_alpha + 1.0f);
-            constexpr float neg_discount = 0.5f;
-            for (std::size_t h = 0; h < hands; ++h) {
+        const auto update = [&](auto& storage) {
+            for (std::size_t h = 0; h < storage.size() / actions; ++h) {
                 if (!locked_hands.empty() && locked_hands[h]) continue;
-                const auto begin = h * actions;
                 for (std::size_t a = 0; a < actions; ++a) {
-                    auto& r = regrets_f[begin + a];
-                    r *= (r >= 0.0f ? pos_discount : neg_discount);
+                    auto& value = storage[h * actions + a];
+                    value = round.finish(value);
                 }
             }
-            return;
-        }
-        if (algorithm == Algorithm::cfr_plus) {
-            for (std::size_t h = 0; h < hands; ++h) {
-                if (!locked_hands.empty() && locked_hands[h]) continue;
-                const auto begin = h * actions;
-                for (std::size_t a = 0; a < actions; ++a) regrets[begin + a] = std::max(0.0, regrets[begin + a]);
-            }
-            return;
-        }
-        const double t_alpha = std::pow(static_cast<double>(t), 1.5);
-        const double pos_discount = t_alpha / (t_alpha + 1.0);
-        constexpr double neg_discount = 0.5;
-        for (std::size_t h = 0; h < hands; ++h) {
-            if (!locked_hands.empty() && locked_hands[h]) continue;
-            const auto begin = h * actions;
-            for (std::size_t a = 0; a < actions; ++a) {
-                auto& r = regrets[begin + a];
-                r *= (r >= 0.0 ? pos_discount : neg_discount);
-            }
-        }
+        };
+        if (single_precision) update(regrets_f);
+        else update(regrets);
     }
 };
 
@@ -523,7 +474,7 @@ public:
         const bool river_parallel_players = (tree_.board_size == 5 && pool_.lanes() >= 2);
         const std::size_t target = std::min(options_.iterations, completed_iterations_ + batch_iterations);
         while (completed_iterations_ < target) {
-            iteration_one_based_ = ++completed_iterations_;
+            round_ = riverbench::cfr::rule(options_.algorithm).round(++completed_iterations_);
             refresh(false);
             if (river_parallel_players) {
                 std::array<std::size_t, 2> lane_work{0, 0};
@@ -537,7 +488,7 @@ public:
                     visit(0, player, initial_[1 - player], Values(initial_[player].size(), 1), Pass::train, true, nullptr);
                 }
             }
-            for (auto& policy : policies_) policy.post_iteration(options_.algorithm, iteration_one_based_);
+            for (auto& policy : policies_) policy.post_iteration(round_);
         }
         return completed_iterations_;
     }
@@ -1110,8 +1061,6 @@ private:
             const auto next_own = is_br ? own : transition(own, policy, a, local_work);
             children.push_back(visit(node.children[a], player, opponent, next_own, pass, allow_parallel, local_work));
         }
-        const double iteration = static_cast<double>(iteration_one_based_);
-        const double avg_weight = options_.algorithm == Algorithm::cfr_plus ? iteration : iteration * iteration;
         for (std::size_t h = 0; h < own.size(); ++h) {
             const auto offset = h * policy.actions;
             const bool is_locked = !policy.locked_hands.empty() && policy.locked_hands[h];
@@ -1130,7 +1079,7 @@ private:
             if (pass == Pass::train && !is_locked) {
                 for (std::size_t a = 0; a < policy.actions; ++a) {
                     const double reg_delta = static_cast<double>(children[a][h] - values[h]);
-                    const double avg_delta = avg_weight * static_cast<double>(own[h]) * policy.prob(offset + a);
+                    const double avg_delta = round_.average_weight * static_cast<double>(own[h]) * policy.prob(offset + a);
                     policy.accumulate(offset + a, reg_delta, avg_delta);
                 }
             }
@@ -1154,7 +1103,7 @@ private:
     std::size_t work_ = 0;
     std::size_t locked_info_sets_ = 0;
     std::size_t completed_iterations_ = 0;
-    std::size_t iteration_one_based_ = 1;
+    riverbench::cfr::Round round_;
     bool finalized_ = false;
     long double normalization_ = 0;
 };

@@ -1,4 +1,5 @@
 #pragma once
+#include "cfr/algorithm.hpp"
 
 #include <array>
 #include <cstddef>
@@ -16,7 +17,7 @@ using Cards = std::vector<std::string>;  // Two-character card codes, e.g. "As".
 
 enum class Variant { nlhe, plo4, plo5 };
 enum class Mode { full_tree, compact };
-enum class Algorithm { cfr, cfr_plus, dcfr };
+using Algorithm = riverbench::cfr::Algorithm;
 enum class CfrUpdate { simultaneous, alternating };
 enum class ActionKind { fold, check, call, raise_to };
 

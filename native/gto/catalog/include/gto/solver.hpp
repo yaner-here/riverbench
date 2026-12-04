@@ -1,4 +1,5 @@
 #pragma once
+#include "cfr/algorithm.hpp"
 
 #include <cstddef>
 #include <optional>
@@ -8,7 +9,7 @@
 namespace gto {
 
 enum class NodeKind { terminal, chance, decision };
-enum class Algorithm { vanilla, cfr_plus, dcfr };
+using Algorithm = riverbench::cfr::Algorithm;
 
 struct Edge {
     std::size_t child;

@@ -187,8 +187,7 @@ Model read_model(std::string_view text, bool compact) {
     o.budget.max_policy_cells = 1'000'000;
     if (v2) {
         in.expect("algorithm");
-        const auto algorithm = in.word();
-        o.algorithm = input::algorithm(algorithm == "vanilla" ? "cfr" : algorithm);
+        o.algorithm = input::algorithm(in.word());
     }
     in.expect("state");
     p.state.actor = in.count(9);

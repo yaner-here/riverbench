@@ -1,3 +1,4 @@
+#include "mccfr.hpp"
 #include <gto/poker_sampled.hpp>
 #include <gto/replay.hpp>
 
@@ -1258,7 +1259,9 @@ private:
 class SampledTrainer {
 public:
     SampledTrainer(Builder& game, const SampleOptions& options)
-        : game_(game), options_(options), abstraction_(options.abstraction), random_(options.seed),
+        : game_(game), options_(options),
+          algorithm_(options.cfr_plus && options.algorithm == Algorithm::vanilla ? Algorithm::cfr_plus : options.algorithm),
+          update_(riverbench::cfr::rule(algorithm_)), abstraction_(options.abstraction), random_(options.seed),
           recall_(game.config_.seats.size(), {absent, absent}) {
         if (options_.iterations == 0 || options_.threads == 0 || options_.max_information_sets == 0 ||
             (!options_.uniform_private_ranges && options_.max_deal_attempts == 0)) {
@@ -1313,16 +1316,8 @@ public:
                 visit_serial(game_.initial_, game_.config_.first_to_act, player, board, 0);
                 ++traversals_;
             }
-            const double avg_w = options_.cfr_plus ? static_cast<double>(iteration_ + 1) : 1.0;
-            for (auto& row : rows_) {
-                charge();
-                if (options_.cfr_plus && !row.locked) {
-                    for (auto& r : row.regret) r = std::max(0.0, r);
-                }
-                const auto [parent, action] = row.predecessor;
-                row.reach = parent == absent ? 1 : rows_[parent].reach * rows_[parent].profile[action];
-                for (std::size_t a = 0; a < row.profile.size(); ++a) row.average[a] += avg_w * row.reach * row.profile[a];
-            }
+            const auto round = update_.round(iteration_ + 1);
+            finish_round(round, round.average_weight);
         }
     }
 
@@ -1809,7 +1804,8 @@ private:
     SampledResult run_parallel(std::size_t lanes) {
         SampleWorkerPool pool(lanes);
         const std::size_t players_per_iter = active_players_.size();
-        const std::size_t batch_iters = std::max<std::size_t>(1, std::min<std::size_t>(32, std::max<std::size_t>(lanes * 2, 4)));
+        // DCFR discounts signed regrets at every iteration boundary.
+        const std::size_t batch_iters = algorithm_ == Algorithm::dcfr ? 1 : std::max<std::size_t>(1, std::min<std::size_t>(32, std::max<std::size_t>(lanes * 2, 4)));
         std::size_t done_iters = 0;
 
         while (done_iters < options_.iterations) {
@@ -1903,23 +1899,10 @@ private:
             }
 
             traversals_ += task_count;
-            double batch_weight = static_cast<double>(cur_batch);
-            if (options_.cfr_plus) {
-                // Sum of 1-based iteration indices across [done_iters + 1 .. done_iters + cur_batch].
-                batch_weight = static_cast<double>(cur_batch) *
-                               (static_cast<double>(done_iters) + static_cast<double>(cur_batch + 1) * 0.5);
-            }
-            for (auto& row : rows_) {
-                charge();
-                if (options_.cfr_plus && !row.locked) {
-                    for (auto& r : row.regret) r = std::max(0.0, r);
-                }
-                const auto [parent, action] = row.predecessor;
-                row.reach = parent == absent ? 1 : rows_[parent].reach * rows_[parent].profile[action];
-                for (std::size_t a = 0; a < row.profile.size(); ++a) {
-                    row.average[a] += batch_weight * row.reach * row.profile[a];
-                }
-            }
+            const auto round = update_.round(done_iters + cur_batch);
+            const double batch_weight = cur_batch == 1 ? round.average_weight :
+                average_weight_through(done_iters + cur_batch) - average_weight_through(done_iters);
+            finish_round(round, batch_weight);
             done_iters += cur_batch;
             iteration_ = done_iters;
         }
@@ -1939,17 +1922,24 @@ private:
         work_ += amount;
     }
 
+    void finish_round(const riverbench::cfr::Round& round, double average_weight) {
+        for (auto& row : rows_) {
+            charge();
+            if (!row.locked)
+                for (auto& r : row.regret) r = round.finish(r);
+            const auto [parent, action] = row.predecessor;
+            row.reach = parent == absent ? 1 : rows_[parent].reach * rows_[parent].profile[action];
+            for (std::size_t a = 0; a < row.profile.size(); ++a)
+                row.average[a] += average_weight * row.reach * row.profile[a];
+        }
+    }
+
     double average_weight_through(std::uint64_t iterations) const {
-        const auto t = static_cast<double>(iterations);
-        return options_.cfr_plus ? t * (t + 1.0) * 0.5 : t;
+        return update_.weight_through(static_cast<double>(iterations));
     }
 
     static void normalize(const std::vector<double>& weights, std::vector<double>& out) {
-        double positive = 0;
-        for (const auto weight : weights) positive += std::max(0.0, weight);
-        for (std::size_t a = 0; a < weights.size(); ++a) {
-            out[a] = positive > 0 ? std::max(0.0, weights[a]) / positive : 1.0 / static_cast<double>(weights.size());
-        }
+        riverbench::cfr::regret_match(weights.data(), out.data(), weights.size());
     }
 
     static double unit(std::mt19937_64& rng) { return static_cast<double>(rng() >> 11) * 0x1.0p-53; }
@@ -2132,16 +2122,7 @@ private:
     }
 
     static std::size_t sample_action(std::mt19937_64& rng, const std::vector<double>& policy) {
-        const auto draw = unit(rng);
-        double cumulative = 0;
-        std::size_t last = 0;
-        for (std::size_t a = 0; a < policy.size(); ++a) {
-            if (policy[a] == 0) continue;
-            last = a;
-            cumulative += policy[a];
-            if (draw < cumulative) return a;
-        }
-        return last;
+        return riverbench::cfr::sample_action(policy.data(), policy.size(), unit(rng));
     }
 
     double visit_serial(const State& state, std::size_t first, std::size_t traverser,
@@ -2184,11 +2165,7 @@ private:
         };
         if (next.player != traverser) return follow(sample_action(random_, row.profile));
         std::vector<double> values(options.size());
-        double expected = 0;
-        for (std::size_t a = 0; a < options.size(); ++a) {
-            values[a] = follow(a);
-            expected += row.profile[a] * values[a];
-        }
+        const auto expected = riverbench::cfr::external_action_values(row.profile.data(), values.data(), values.size(), follow);
         if (!row.locked) {
             for (std::size_t a = 0; a < options.size(); ++a) row.regret[a] += values[a] - expected;
         }
@@ -2285,11 +2262,7 @@ private:
 
         if (next.player != traverser) return follow(sample_action(rng, policy));
         std::vector<double> values(options.size());
-        double expected = 0;
-        for (std::size_t a = 0; a < options.size(); ++a) {
-            values[a] = follow(a);
-            expected += policy[a] * values[a];
-        }
+        const auto expected = riverbench::cfr::external_action_values(policy.data(), values.data(), values.size(), follow);
         if (is_pending) {
             if (!ctx.pending_rows[id].locked) {
                 auto& delta = ctx.pending_rows[id].regret_delta;
@@ -2304,6 +2277,8 @@ private:
 
     Builder& game_;
     const SampleOptions& options_;
+    Algorithm algorithm_;
+    const riverbench::cfr::UpdateRule& update_;
     Abstraction abstraction_;
     std::mt19937_64 random_;
     std::vector<NodeLock> prepared_locks_;

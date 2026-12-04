@@ -1,12 +1,11 @@
 #include "game.hpp"
-#include "sampled_strategy.hpp"
 
 namespace riverbench::solver::impl::study {
 
-Game::Game(const Problem& problem, const SolveOptions& options, bool batch_preflop_cfr_plus)
+Game::Game(const Problem& problem, const SolveOptions& options)
     : problem(problem), options(options), n(problem.seats.size()),
       start(unsigned(street(problem.state.board.size()))),
-      batch_preflop_cfr_plus(batch_preflop_cfr_plus), dealer(problem) {
+      dealer(problem) {
     for (unsigned i = start + 1; i <= 3; ++i) {
         if (problem.sizing[i].bets.empty() || problem.sizing[i].max_raises == 0) break;
         final_street = i;
@@ -22,7 +21,7 @@ Game::Game(const Problem& problem, const SolveOptions& options, bool batch_prefl
         Hole hole{};
         for (std::size_t i = 0; i < lock.hand->size(); ++i) hole[i] = card(lock.hand->at(i));
         const auto key = problem.variant == Variant::nlhe ? std::min(x, y) * 52 + std::max(x, y)
-            : omaha_class(hole, hole_count(problem.variant));
+            : Dealer::omaha_combo(hole, hole_count(problem.variant));
         Policy values{};
         for (std::size_t i = 0; i < root.menu.size(); ++i) {
             require(same(lock.actions[i].action, root.menu[i]) && lock.actions[i].probability >= 0,
@@ -37,25 +36,27 @@ Game::Game(const Problem& problem, const SolveOptions& options, bool batch_prefl
 
     const auto actors = std::count_if(problem.seats.begin(), problem.seats.end(),
         [](const auto& seat) { return !seat.folded && seat.behind > 0; });
-    if (start > 0 && problem.variant == Variant::nlhe) {
-        if (actors >= 3 && start == final_street && std::holds_alternative<ChipEv>(problem.utility)) {
-            const auto pilot_deals = std::min<std::uint64_t>(65'536, options.budget.iterations * 4096);
-            continuation_keys = dealer.estimate_continuation_keys(problem, start, pilot_deals, options.budget.max_work);
-            if (!continuation_keys.empty()) {
-                work += pilot_deals;
-                continuation_coverage.emplace();
-            }
+    if (start > 0 && problem.variant == Variant::nlhe && actors >= 3 &&
+        start == final_street && std::holds_alternative<ChipEv>(problem.utility)) {
+        const auto pilot_deals = std::min<std::uint64_t>(65'536, options.budget.iterations * 4096);
+        continuation_keys = dealer.estimate_continuation_keys(problem, start, pilot_deals, options.budget.max_work);
+        if (!continuation_keys.empty()) {
+            work += pilot_deals;
+            continuation_coverage.emplace();
         }
-        batch_postflop_cfr_plus = options.algorithm == Algorithm::cfr_plus && (actors == 2 || !continuation_keys.empty());
+    }
+    if (problem.variant == Variant::nlhe && options.algorithm == Algorithm::cfr_plus) {
+        if (!start && actors >= 3) batch_size = 64;
+        if (start && (actors == 2 || !continuation_keys.empty())) batch_size = 32;
     }
 }
 
-void Game::sample_train(unsigned seat, Random& random, Random& averaging, double weight) {
+void Game::sample_train(unsigned seat, Random& random, Random& averaging, const cfr::SampledRounds& round) {
     const bool preflop_response = final_street == 0 && problem.variant == Variant::nlhe &&
         problem.state.raises_this_street > 0;
     const auto deal = dealer.draw(random, final_street, preflop_response);
-    accumulate_average(deal, averaging, weight);
-    train(0, seat, deal, random);
+    accumulate_average(deal, averaging, round.weight());
+    train(0, seat, deal, random, round);
 }
 
 std::size_t Game::add_node(Table board, History path, unsigned depth, ResponseSearch* search) {
@@ -163,13 +164,10 @@ Policy Game::seed_policy(const std::unordered_map<std::uint64_t, Info>& state, s
         std::fill_n(result.begin(), count, 1. / count);
         return result;
     }
-    double sum = 0;
-    for (unsigned a = 0; a < count; ++a)
-        sum += result[a] = std::max(0., average ? found->second.average[a] : found->second.regret[a]);
-    // The independent averaging walk can miss a trained continuation.
-    if (sum == 0 && average && id != 0 && !continuation_keys.empty() && found->second.updates)
-        for (unsigned a = 0; a < count; ++a) sum += result[a] = std::max(0.f, found->second.regret[a]);
-    for (unsigned a = 0; a < count; ++a) result[a] = sum > 0 ? result[a] / sum : 1. / count;
+    if (average)
+        cfr::regret_match(found->second.average.data(), result.data(), count);
+    else
+        cfr::regret_match(found->second.regret.data(), result.data(), count);
     return result;
 }
 
@@ -181,7 +179,7 @@ Info& Game::information(std::size_t id, int hand) {
 }
 
 void Game::accumulate_average(const Deal& deal, Random& random, double weight) {
-    AverageStrategyPath<max_seats> path(weight);
+    cfr::AverageStrategyPath path(weight);
     for (std::size_t id = 0; nodes[id].actor != max_seats;) {
         const auto& node = nodes[id];
         const auto count = node.menu.size();
@@ -196,60 +194,39 @@ void Game::accumulate_average(const Deal& deal, Random& random, double weight) {
             auto& average = information(id, hand).average;
             for (unsigned a = 0; a < count; ++a) average[a] += contribution * current[a];
         }
-        id = child(id, unsigned(path.step(node.actor, current, count, random.next())));
+        id = child(id, unsigned(path.step(node.actor, current.data(), count, random.next())));
     }
 }
 
-void Game::update_regrets(Info& info, const Node& node, const Policy& values, double expected) {
-    const auto visits = ++info.updates;
-    const auto count = node.children.size();
-    const bool batch_preflop = batch_preflop_cfr_plus && node.street == 0;
-    if ((!batch_preflop && !batch_postflop_cfr_plus) || visits <= 2) {
-        for (unsigned a = 0; a < count; ++a)
-            info.regret[a] = updated_sampled_regret(options.algorithm, info.regret[a], values[a] - expected, visits);
-        return;
-    }
-
-    // Keep the current policy fixed while signed deltas in a batch offset
-    // each other. Frequent early updates help sparsely visited decisions.
-    if (info.pending_index == 0) {
-        pending_regrets.emplace_back();
-        info.pending_index = static_cast<unsigned>(pending_regrets.size());
-    }
-    auto& pending = pending_regrets[info.pending_index - 1];
-    for (unsigned a = 0; a < count; ++a) pending[a] += float(values[a] - expected);
-
-    const unsigned batch_size = node.street > 0 ? 32 : 64;
-    const bool early_batch = visits < batch_size && (visits & (visits - 1)) == 0;
-    if (early_batch || visits % batch_size == 0) {
-        for (unsigned a = 0; a < count; ++a) {
-            info.regret[a] = updated_sampled_regret(options.algorithm, info.regret[a], pending[a], visits);
-            pending[a] = 0;
-        }
-    }
-}
-
-double Game::train(std::size_t id, unsigned seat, const Deal& deal, Random& random) {
+double Game::train(std::size_t id, unsigned seat, const Deal& deal, Random& random, const cfr::SampledRounds& round) {
     if (options.budget.max_work && ++work > *options.budget.max_work)
         fail(ErrorCode::budget_exceeded, "sampled Study training exceeds the work budget");
     const auto& node = nodes[id];
     if (node.actor == max_seats) return payoff(node, deal, seat);
-    if (node.children.size() == 1) return train(child(id, 0), seat, deal, random);
+    if (node.children.size() == 1) return train(child(id, 0), seat, deal, random, round);
     const auto hand = policy_hand(node, dealer.policy_key(deal, node.actor, node.street, start));
     if (const auto* lock = root_lock(id, hand))
-        return train(child(id, choose(node, *lock, random.next())), seat, deal, random);
+        return train(child(id, choose(node, *lock, random.next())), seat, deal, random, round);
     const auto current = policy(id, hand, false);
     const auto count = node.children.size();
-    if (seat != node.actor) return train(child(id, choose(node, current, random.next())), seat, deal, random);
+    if (seat != node.actor) return train(child(id, choose(node, current, random.next())), seat, deal, random, round);
 
     auto& info = information(id, hand);
     Policy values{};
-    double expected = 0;
-    for (unsigned a = 0; a < count; ++a) {
-        values[a] = train(child(id, a), seat, deal, random);
-        expected += current[a] * values[a];
+    const auto expected = cfr::external_action_values(current.data(), values.data(), count,
+        [&](std::size_t a) { return train(child(id, a), seat, deal, random, round); });
+    if (batch_size == 1 || (!start && node.street != 0)) {
+        round.add(info.regret.data(), values.data(), count, expected, info.last_update);
+    } else {
+        if (!info.batch_index) {
+            batches.emplace_back();
+            info.batch_index = static_cast<unsigned>(batches.size());
+        }
+        auto& batch = batches[info.batch_index - 1];
+        if (cfr::accumulate_plus_batch(batch.pending.data(), info.regret.data(), values.data(), count,
+                                       expected, ++batch.visits, batch_size))
+            info.last_update.iteration = round.iteration();
     }
-    update_regrets(info, node, values, expected);
     return expected;
 }
 

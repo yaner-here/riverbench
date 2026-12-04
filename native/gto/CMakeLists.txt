@@ -1,7 +1,13 @@
 cmake_minimum_required(VERSION 3.16)
 project(river_gto VERSION 1.5.7 LANGUAGES CXX)
+add_library(cfr_algorithms STATIC src/algorithms/rule.cpp src/algorithms/cfr.cpp
+  src/algorithms/cfr_plus.cpp src/algorithms/dcfr.cpp src/algorithms/mccfr.cpp)
+target_compile_features(cfr_algorithms PUBLIC cxx_std_17)
+target_include_directories(cfr_algorithms PUBLIC include)
+target_include_directories(cfr_algorithms INTERFACE "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/algorithms>")
 add_library(river_gto STATIC src/game.cpp src/solver.cpp src/sampled_preflop.cpp src/study/sampler.cpp
   src/study/dealer.cpp src/study/game.cpp src/study/evaluation.cpp)
+target_link_libraries(river_gto PUBLIC cfr_algorithms)
 target_compile_features(river_gto PUBLIC cxx_std_17)
 target_include_directories(river_gto PUBLIC include PRIVATE src)
 add_library(river_gto_input STATIC src/gto_input.cpp src/study/input.cpp src/study/solve.cpp)
@@ -12,7 +18,7 @@ if(EMSCRIPTEN)
   add_executable(river-gto-wasm src/wasm_api.cpp src/packed_tree_abi.cpp catalog/src/preflop_api.cpp)
   target_link_libraries(river-gto-wasm PRIVATE river_gto_input catalog_engine)
   set_target_properties(river-gto-wasm PROPERTIES OUTPUT_NAME river-gto SUFFIX ".wasm")
-  foreach(target river_gto river_gto_input river-gto-wasm)
+  foreach(target cfr_algorithms river_gto river_gto_input river-gto-wasm)
     target_compile_options(${target} PRIVATE -fwasm-exceptions -msimd128)
   endforeach()
   target_link_options(river-gto-wasm PRIVATE

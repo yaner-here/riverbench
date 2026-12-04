@@ -122,9 +122,7 @@ UtilityKind parse_utility_kind(std::string_view name) {
 }
 
 gto::Algorithm parse_algorithm_name(std::string_view name) {
-    if (name == "vanilla") return gto::Algorithm::vanilla;
-    if (name == "cfr_plus" || name == "cfr+") return gto::Algorithm::cfr_plus;
-    if (name == "dcfr") return gto::Algorithm::dcfr;
+    if (auto parsed = riverbench::cfr::parse(name)) return *parsed;
     throw std::invalid_argument("unknown CFR algorithm");
 }
 
@@ -344,7 +342,7 @@ struct LivePreflopSession {
     Chips chips_per_bb;
     double prize_pool;
     bool terminal_decision;
-    bool cfr_plus;
+    gto::Algorithm algorithm;
     std::uint64_t iterations;
     SampledSession trainer;
 };
@@ -390,7 +388,7 @@ std::uint32_t gto_sample_preflop_create(const char* model_text, std::uint32_t mo
         SampleOptions options;
         options.seed = seed;
         options.unbounded_search = true;
-        options.cfr_plus = model.options.algorithm != gto::Algorithm::vanilla;
+        options.algorithm = model.options.algorithm;
         options.initial_street_only = true;
         options.abstraction = config.variant == Variant::nlhe ? Abstraction::canonical_preflop : Abstraction::bucketed;
         options.buckets = 16;
@@ -399,7 +397,7 @@ std::uint32_t gto_sample_preflop_create(const char* model_text, std::uint32_t mo
                                                      [](const auto& seat) { return seat.range.empty(); });
         const auto id = g_next_session_id++;
         g_live_preflop_sessions.emplace(id, std::unique_ptr<LivePreflopSession>(new LivePreflopSession{
-            std::move(replay), model.chips_per_bb, model.prize_pool, terminal_decision, options.cfr_plus, 0,
+            std::move(replay), model.chips_per_bb, model.prize_pool, terminal_decision, options.algorithm, 0,
             SampledSession(std::move(config), options),
         }));
         return id;
@@ -436,7 +434,8 @@ int gto_sample_preflop_report(std::uint32_t id, std::uint32_t low, std::uint32_t
             << "{\"pot\":" << replay.pot << ",\"stack\":" << acting_seat.stack
             << ",\"allInTo\":" << (acting_seat.stack + acting_seat.street_committed)
             << ",\"terminalDecision\":" << (session.terminal_decision ? "true" : "false")
-            << ",\"algorithm\":" << (session.cfr_plus ? "\"sample\"" : "\"mccfr\"")
+            << ",\"algorithm\":" << (session.algorithm == gto::Algorithm::dcfr ? "\"dcfr\"" :
+                                     session.algorithm == gto::Algorithm::cfr_plus ? "\"sample\"" : "\"mccfr\"")
             << ",\"iterations\":" << session.iterations << ",\"evaluations\":" << evaluations
             << ",\"call\":" << std::min(acting_seat.stack, replay.current_bet - acting_seat.street_committed)
             << ",\"chipsPerBb\":" << session.chips_per_bb << ",\"liveSeats\":[";

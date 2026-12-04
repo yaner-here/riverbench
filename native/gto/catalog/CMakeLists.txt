@@ -25,6 +25,7 @@ add_library(catalog_engine STATIC
   src/profiles.cpp
   src/compact_river.cpp
 )
+target_link_libraries(catalog_engine PUBLIC cfr_algorithms)
 target_compile_features(catalog_engine PUBLIC cxx_std_17)
 target_include_directories(catalog_engine PUBLIC include)
 target_include_directories(catalog_engine SYSTEM PRIVATE "${exact_headers}")

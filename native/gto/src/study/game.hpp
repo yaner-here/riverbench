@@ -1,5 +1,6 @@
 #pragma once
 #include "dealer.hpp"
+#include "algorithms/mccfr.hpp"
 #include "sampled_response.hpp"
 #include <deque>
 
@@ -13,13 +14,15 @@ using Payoffs = std::array<double, max_seats>;
 struct Info {
     Weights regret{};
     Policy average{};
-    unsigned updates = 0;
-    unsigned pending_index = 0;
+    cfr::RegretStamp last_update;
+    unsigned batch_index = 0;
 };
+
+struct RegretBatch { Weights pending{}; unsigned visits = 0; };
 
 struct TrainingState {
     std::unordered_map<std::uint64_t, Info> infos;
-    std::deque<Weights> pending;
+    std::deque<RegretBatch> batches;
 };
 
 struct Node {
@@ -62,17 +65,18 @@ struct Evaluation {
 
 class Game {
 public:
-    Game(const Problem& problem, const SolveOptions& options, bool batch_preflop_cfr_plus);
+    Game(const Problem& problem, const SolveOptions& options);
 
     std::deque<Node> nodes;
     unsigned final_street = 0;
+    unsigned max_regret_batch() const { return batch_size; }
 
     std::optional<ContinuationCoverage> continuation_coverage;
     const TrainingState* peer = nullptr;
 
     void swap_training(TrainingState& other) {
         infos.swap(other.infos);
-        pending_regrets.swap(other.pending);
+        batches.swap(other.batches);
     }
 
     bool prepare_validation_tree();
@@ -81,10 +85,10 @@ public:
 
     void reset_policy() {
         infos.clear();
-        pending_regrets.clear();
+        batches.clear();
     }
 
-    void sample_train(unsigned seat, Random& random, Random& averaging, double weight);
+    void sample_train(unsigned seat, Random& random, Random& averaging, const cfr::SampledRounds& round);
 
     void sample_evaluate(Random& random, std::map<int, Evaluation>& output);
 
@@ -113,24 +117,26 @@ private:
     const Problem& problem;
     const SolveOptions& options;
     unsigned n, start;
-    bool batch_postflop_cfr_plus = false;
-    const bool batch_preflop_cfr_plus;
     Dealer dealer;
+    unsigned batch_size = 1;
+    std::deque<RegretBatch> batches;
     std::vector<Terminal> terminals;
     std::unordered_map<std::uint64_t, Info> infos;
-    std::deque<Weights> pending_regrets;
     std::unordered_map<int, Policy> locked;
 
     ContinuationKeys continuation_keys;
 
     int policy_hand(const Node& node, int hand) const {
-        if (node.depth == 0 || continuation_keys.empty()) return hand;
+        if (continuation_keys.empty()) return hand;
+        // A single-street abstraction must apply from this player's first
+        // decision onward. A locked concrete hand has its own row throughout.
+        if (node.actor == nodes.front().actor && locked.count(hand)) return hand;
         return continuation_keys[node.actor][hand];
     }
 
     const Policy* root_lock(std::size_t id, int hand) const {
         if (id != 0) return nullptr;
-        const auto lock = locked.find(problem.variant == Variant::nlhe ? hand : hand % 18);
+        const auto lock = locked.find(hand);
         return lock == locked.end() ? nullptr : &lock->second;
     }
     std::uint64_t work = 0;
@@ -190,9 +196,7 @@ private:
         const std::vector<WeightedDeal>& worlds, const std::vector<double>& reach);
 
     static unsigned choose(const Node& node, const Policy& policy, double draw) {
-        for (unsigned a = 0; a + 1 < node.children.size(); ++a)
-            if ((draw -= policy[a]) < 0) return a;
-        return unsigned(node.children.size() - 1);
+        return unsigned(cfr::sample_action(policy.data(), node.children.size(), draw));
     }
 
     const Node& response_node(std::size_t id, const ResponseSearch& search) const;
@@ -221,9 +225,8 @@ private:
 
     void accumulate_average(const Deal& deal, Random& random, double weight);
 
-    void update_regrets(Info& info, const Node& node, const Policy& values, double expected);
 
-    double train(std::size_t id, unsigned seat, const Deal& deal, Random& random);
+    double train(std::size_t id, unsigned seat, const Deal& deal, Random& random, const cfr::SampledRounds& round);
 };
 
 }

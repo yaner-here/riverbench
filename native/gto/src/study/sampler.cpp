@@ -1,6 +1,5 @@
 #include "sampler.hpp"
 #include "game.hpp"
-#include "sampled_strategy.hpp"
 
 namespace riverbench::solver::impl {
 using namespace study;
@@ -16,9 +15,7 @@ SampledSolveResult sample_study(const Problem& problem, const SolveOptions& opti
     std::vector<unsigned> players;
     for (unsigned s = 0; s < problem.seats.size(); ++s)
         if (!problem.seats[s].folded && problem.seats[s].behind > 0) players.push_back(s);
-    const bool batch_preflop_cfr_plus = variant == Variant::nlhe && problem.state.board.empty() &&
-        options.algorithm == Algorithm::cfr_plus && players.size() >= 3;
-    Game game(problem, options, batch_preflop_cfr_plus);
+    Game game(problem, options);
     const auto& root = game.nodes.front();
     std::array<std::map<int, Evaluation>, 2> runs;
     std::array<ResponseValidation, 2> validation;
@@ -36,13 +33,16 @@ SampledSolveResult sample_study(const Problem& problem, const SolveOptions& opti
         // the equal mixture at each information set, including unreached rows.
         Random train[] = {Random(seeds[0]), Random(seeds[1])};
         Random averaging[] = {Random(seeds[0] + 2000), Random(seeds[1] + 2000)};
+        cfr::SampledRounds clocks[] = {cfr::SampledRounds(options.algorithm), cfr::SampledRounds(options.algorithm)};
         std::size_t next_check = 4;
         const unsigned max_checks = 2 + unsigned(std::ceil(std::log2(double(rounds))));
         for (std::size_t r = 1; r <= rounds; ++r) {
             for (unsigned run = 0; run < 2; ++run) {
-                for (std::uint64_t i = (r - 1) * batch; i < r * batch; ++i)
-                    game.sample_train(players[i % players.size()], train[run], averaging[run],
-                        sampled_average_weight(options.algorithm, double(i + 1) / training));
+                for (std::uint64_t i = (r - 1) * batch; i < r * batch; ++i) {
+                    const auto player = i % players.size();
+                    if (player == 0) clocks[run].next();
+                    game.sample_train(players[player], train[run], averaging[run], clocks[run]);
+                }
                 game.swap_training(other);
             }
             if (progress) progress(unsigned(5 + 73 * r / rounds));
@@ -78,9 +78,11 @@ SampledSolveResult sample_study(const Problem& problem, const SolveOptions& opti
         } else {
             game.reset_policy();
             Random train(seeds[run]), averaging(seeds[run] + 2000);
+            cfr::SampledRounds clock(options.algorithm);
             for (std::uint64_t i = 0; i < training; ++i) {
-                const auto weight = sampled_average_weight(options.algorithm, double(i + 1) / training);
-                game.sample_train(players[i % players.size()], train, averaging, weight);
+                const auto player = i % players.size();
+                if (player == 0) clock.next();
+                game.sample_train(players[player], train, averaging, clock);
                 if (progress && i % batch == 0) progress(unsigned(5 + run * 47 + 37 * i / training));
             }
         }
@@ -134,6 +136,7 @@ SampledSolveResult sample_study(const Problem& problem, const SolveOptions& opti
         result.rows.push_back(std::move(row));
     }
     for (const double diff : drift) result.max_frequency_drift = std::max(result.max_frequency_drift, std::abs(diff));
+    result.max_regret_batch = game.max_regret_batch();
     return result;
 }
 }
