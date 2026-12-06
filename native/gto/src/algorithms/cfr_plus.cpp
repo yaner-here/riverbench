@@ -1,3 +1,17 @@
+/**
+ * @file cfr_plus.cpp
+ * @brief CFR+ for full-tree, heads-up compact, and external-sampling solves.
+ *
+ * make_cfr_plus() creates the exact engine, which alternates seat updates.
+ * After adding the new regret increment, it clamps the cumulative regret
+ * to zero if negative. The strategy average weights round t by t.
+ *
+ * cfr_plus_backend() selects the tree or sampling path. External sampling
+ * draws chance and opponent actions and visits all actions of the updating
+ * player. In selected NLHE spots it accumulates several sampled increments
+ * for an information set before clamping the cumulative regret.
+ */
+
 #include "internal.hpp"
 #include "session.hpp"
 #include "solver.hpp"

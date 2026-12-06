@@ -1,3 +1,18 @@
+/**
+ * @file dcfr.cpp
+ * @brief Discounted CFR with parameters (1.5, 0, 2).
+ *
+ * make_dcfr() creates the full-tree or heads-up compact engine. It updates
+ * simultaneously with up to two free decision makers and alternates with
+ * more. After each update in round t, nonnegative cumulative regrets are
+ * scaled by t^1.5 / (t^1.5 + 1) and negative regrets by 1/2. The strategy
+ * average weights round t by t^2.
+ *
+ * dcfr_backend() also supports external sampling. Sampled information sets
+ * store their last update round so the engine can apply missed discounts
+ * before adding a new sampled increment.
+ */
+
 #include "internal.hpp"
 #include "session.hpp"
 #include "solver.hpp"

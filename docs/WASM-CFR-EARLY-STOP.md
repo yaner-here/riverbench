@@ -23,14 +23,14 @@ CFR+ 的论文在部分小博弈中观察到平均策略的 exploitability 波�
 ## 首版 C++ 接入
 
 1. 在 `SolveOptions` 增加可选的目标 NashConv、最少迭代数与检查间隔。目标留空表示关闭质量早停。可先给试验版设为至少 20 轮、之后每 10 轮检查一次，仍以用户设置的最大轮数为上限。50 轮上限对应 20、30、40 和终局 50 的检查点。若最大轮数低于最少迭代数，则只做最终评估。这些数字是实验起点，默认目标仍应由试验决定。 [当前配置类型](../native/gto/include/gto.hpp#L106-L122)
-2. 将当前 `step(max_iterations)` 改为按检查点推进。在独立评估状态里读取平均策略，复用树、联合底牌和终局收益缓存，从信息集聚合反事实收益后再为响应者选择最优动作。当前 `finalize()` 会覆盖 `row.policy` 并写入 BR、reach 和动作 EV，`SolveSession::finalize()` 还会关闭训练会话。检查点应使用独立的评估缓冲，避免继续训练时带入这些状态。常规检查只产出指标和每席位差值，结束后再生成策略行。 [当前训练与结束路径](../native/gto/src/algorithms/cfr.cpp#L955) · [会话生命周期](../native/gto/src/solver.cpp#L47) · [最佳反应的按信息集计算](https://ijcai.org/proceedings/2011/54)
+2. 将当前 `step(max_iterations)` 改为按检查点推进。在独立评估状态里读取平均策略，复用树、联合底牌和终局收益缓存，从信息集聚合反事实收益后再为响应者选择最优动作。当前 `finalize()` 会覆盖 `row.policy` 并写入 BR、reach 和动作 EV，`SolveSession::finalize()` 还会关闭训练会话。检查点应使用独立的评估缓冲，避免继续训练时带入这些状态。常规检查只产出指标和每席位差值，结束后再生成策略行。 [当前训练与结束路径](../native/gto/src/algorithms/cfr.cpp#L971) · [会话生命周期](../native/gto/src/solver.cpp#L47) · [最佳反应的按信息集计算](https://ijcai.org/proceedings/2011/54)
 3. 当检查点数值有限且 `NashConv <= 目标`，返回该检查点的平均策略和实测质量。用 `target_reached`、`iteration_limit`、`time_limit` 等原因向调用方传递结果。重复计算同一策略的最终评估可以等评估状态安全复用后再省。若后续启用时间限制，使用单调时钟，记录建树、采样、训练和评估的用时，按安全点退出。保持已有明确失败状态，避免预算失败被显示成质量达标。 [当前 C++ 与 WASM 返回路径](../native/gto/src/wasm/api.cpp#L110)
 
 每次 NashConv 检查会增加一次策略遍历和最佳反应聚合。已有开源 DCFR 实现每 10 轮和预算末尾测一次 exploitability，可作为检查频率的试验起点。以 50 轮为例，20、30、40 是额外检查，50 轮沿用最终评估。最终是否省时取决于提前省下的训练时间和这些检查的成本。 [Postflop Solver 的停止循环](https://github.com/b-inary/postflop-solver/blob/main/src/solver.rs)
 
 ## 发牌采样与模型边界
 
-Study 全树在翻前和翻牌使用代表底牌、简化下注尺寸和后续过牌摊牌，每组兼容底牌通常从合法牌堆采样 32 次。C++ 用固定随机种子生成牌堆排列，为所有轮复用抽样得到的终局收益。在这套固定收益上求最佳反应，可以明确检验**该模型**是否达标。即便策略跨多个检查点都过线，证据也只覆盖同一套经验收益和抽象树。MCCFR 原论文证明的是特定采样机制下反事实更新的期望和遗憾界，无法直接替换这里对冻结样本及真实牌局的验证。 [Study 全树模型](../app/services/implementations/full-tree-plan.ts#L148-L187) · [C++ 牌堆与终局收益缓存](../native/gto/src/algorithms/cfr.cpp#L593) · [固定随机种子](../native/gto/src/algorithms/cfr.cpp#L599) · [MCCFR 原论文，第 3 节](https://proceedings.neurips.cc/paper_files/paper/2009/file/00411460f7c92d2124a67ea0f4cb5f85-Paper.pdf)
+Study 全树在翻前和翻牌使用代表底牌、简化下注尺寸和后续过牌摊牌，每组兼容底牌通常从合法牌堆采样 32 次。C++ 用固定随机种子生成牌堆排列，为所有轮复用抽样得到的终局收益。在这套固定收益上求最佳反应，可以明确检验**该模型**是否达标。即便策略跨多个检查点都过线，证据也只覆盖同一套经验收益和抽象树。MCCFR 原论文证明的是特定采样机制下反事实更新的期望和遗憾界，无法直接替换这里对冻结样本及真实牌局的验证。 [Study 全树模型](../app/services/implementations/full-tree-plan.ts#L148-L187) · [C++ 牌堆与终局收益缓存](../native/gto/src/algorithms/cfr.cpp#L609) · [固定随机种子](../native/gto/src/algorithms/cfr.cpp#L615) · [MCCFR 原论文，第 3 节](https://proceedings.neurips.cc/paper_files/paper/2009/file/00411460f7c92d2124a67ea0f4cb5f85-Paper.pdf)
 
 若要提高早停的可信度，可以对冻结的候选策略用更多独立牌堆种子确认，并用较宽底牌范围和更丰富下注树另做审计。近似最佳反应若只允许一部分合法偏离，最大偏离收益只覆盖这一部分；在样本上拟合 BR 后反复用同一批数据挑检查点，也会引入选择偏差。做离线确认时，将选择停止轮数所用的数据和最终审计数据分开。多个联合底牌复用了同一批随机排列，估算波动时宜以独立种子或整批独立发牌为单位。 [近似最佳反应与 NashConv](https://proceedings.neurips.cc/paper_files/paper/2017/file/3323fe11e9595c09af38fe67567a9394-Paper.pdf) · [自适应反复使用留出集的偏差](https://proceedings.neurips.cc/paper_files/paper/2015/file/bad5f33780c42f2588878a9d07405083-Paper.pdf)
 
