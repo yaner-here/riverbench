@@ -1,4 +1,4 @@
-#include "cfr/sampled_rounds.hpp"
+#include "cfr/rounds.hpp"
 #include "cfr/rule.hpp"
 
 #include <array>

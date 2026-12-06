@@ -1,7 +1,7 @@
-#include "solve_session.hpp"
+#include "session.hpp"
 #include "spot/input.hpp"
 #include "spot/solve.hpp"
-#include "wasm_result.hpp"
+#include "result.hpp"
 #include "internal.hpp"
 #include <cstdlib>
 

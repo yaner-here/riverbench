@@ -1,6 +1,6 @@
-#include "cfr/sampled_rounds.hpp"
+#include "cfr/rounds.hpp"
 #include "spot/dealer.hpp"
-#include "spot_solver.hpp"
+#include "solver.hpp"
 #include <deque>
 #include <random>
 

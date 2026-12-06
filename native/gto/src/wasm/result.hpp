@@ -1,5 +1,5 @@
 #pragma once
-#include "river_gto.hpp"
+#include "gto.hpp"
 #include <new>
 #include <stdexcept>
 #include <string>

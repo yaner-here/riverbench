@@ -12,7 +12,7 @@ river_test(spot-policy-backend "native;interface" "${Python3_EXECUTABLE}"
   "${CMAKE_CURRENT_SOURCE_DIR}/cli/policy_backend.py" "${CMAKE_COMMAND}" "${PROJECT_SOURCE_DIR}"
   "${CMAKE_GENERATOR}" "${CMAKE_CXX_COMPILER}" "${CMAKE_MAKE_PROGRAM}")
 
-add_executable(river-wasm-abi-test native/wasm_abi.cpp "${PROJECT_SOURCE_DIR}/src/wasm_api.cpp" "${PROJECT_SOURCE_DIR}/src/packed_tree_abi.cpp")
+add_executable(river-wasm-abi-test native/wasm_abi.cpp "${PROJECT_SOURCE_DIR}/src/wasm/api.cpp" "${PROJECT_SOURCE_DIR}/src/wasm/packed.cpp")
 target_link_libraries(river-wasm-abi-test PRIVATE river_gto_input cfr_algorithms)
 river_test(wasm-native-abi "native;interface" river-wasm-abi-test)
 add_executable(river-sampled-average native/sampled_average.cpp)
@@ -34,7 +34,7 @@ river_test(holdem-rank "native;rules" river-holdem-rank)
 add_executable(river-acceptance native/acceptance.cpp)
 target_link_libraries(river-acceptance PRIVATE river_gto)
 river_test(api-acceptance "native;interface;rules" river-acceptance)
-add_executable(river-all-combos native/all_river_combos.cpp)
+add_executable(river-all-combos native/river_combos.cpp)
 target_link_libraries(river-all-combos PRIVATE river_gto)
 river_test(coverage.six-max-all-river-combos "native;accuracy;coverage" river-all-combos)
 add_executable(river-math-cases native/math_cases.cpp)
@@ -100,8 +100,8 @@ endforeach()
 python_suite(river_lp "accuracy;lp;reference_math" cli/river_lp)
 set_tests_properties(river_lp PROPERTIES SKIP_RETURN_CODE 77)
 python_suite(public-aggregation "accuracy;interface" cli/public_aggregation)
-python_suite(solver-regressions "accuracy;rules" cli/solver_regression)
-add_executable(river-settlement-regressions native/settlement_regressions.cpp)
+python_suite(solver-regressions "accuracy;rules" cli/regression)
+add_executable(river-settlement-regressions native/settlement.cpp)
 target_link_libraries(river-settlement-regressions PRIVATE river_gto)
 river_test(exact-cash-rake "native;accuracy;rules" river-settlement-regressions)
 
@@ -216,7 +216,7 @@ python_suite(external.texassolver_gpu.pio_100bb "${preflop_table_labels};preflop
 
 foreach(algorithm IN ITEMS cfr cfr_plus dcfr)
   python_suite(preflop.action_mix.${algorithm} "accuracy;preflop;reference_math;reference_preflop_policy;${algorithm}"
-               scenarios/preflop_action_mix --algorithm ${algorithm})
+               scenarios/action_mix --algorithm ${algorithm})
   python_suite(preflop.grid169.${algorithm} "accuracy;preflop;reference_math;reference_preflop_policy;preflop_grid169;${algorithm}"
                scenarios/preflop_169 $<TARGET_FILE:river-preflop-oracle> --algorithm ${algorithm})
   foreach(spot IN ITEMS "straddle-defense-169" "five-bet-169")

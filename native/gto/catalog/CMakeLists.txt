@@ -18,12 +18,12 @@ endif()
 
 add_library(catalog_engine STATIC
   src/solver.cpp
-  src/exact_regret.cpp
+  src/exact.cpp
   src/cards.cpp
   src/abstraction.cpp
   src/poker.cpp
   src/profiles.cpp
-  src/compact_river.cpp
+  src/compact.cpp
 )
 target_link_libraries(catalog_engine PUBLIC cfr_algorithms)
 target_compile_features(catalog_engine PUBLIC cxx_std_17)

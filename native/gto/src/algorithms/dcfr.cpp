@@ -1,6 +1,6 @@
 #include "internal.hpp"
-#include "solve_session.hpp"
-#include "spot_solver.hpp"
+#include "session.hpp"
+#include "solver.hpp"
 #include <random>
 
 namespace riverbench::solver::impl {

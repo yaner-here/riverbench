@@ -1,6 +1,6 @@
 #include "spot/solve.hpp"
 #include "internal.hpp"
-#include "gto_input.hpp"
+#include "parse.hpp"
 #include <chrono>
 #include <cstdint>
 #include <ctime>

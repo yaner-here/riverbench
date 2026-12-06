@@ -7,7 +7,7 @@ set(RIVER_SPOT_BACKEND_SOURCE "" CACHE FILEPATH "Optional C++ source implementin
 add_library(river_gto STATIC src/game.cpp src/solver.cpp src/spot/backend.cpp)
 target_compile_features(river_gto PUBLIC cxx_std_17)
 target_include_directories(river_gto PUBLIC include PRIVATE src)
-add_library(river_gto_input STATIC src/gto_input.cpp src/spot/input.cpp src/spot/solve.cpp)
+add_library(river_gto_input STATIC src/parse.cpp src/spot/input.cpp src/spot/solve.cpp)
 target_include_directories(river_gto_input PUBLIC src)
 target_link_libraries(river_gto_input PUBLIC river_gto)
 
@@ -27,13 +27,13 @@ if(RIVER_SPOT_BACKEND_SOURCE)
 endif()
 
 if(EMSCRIPTEN)
-  add_executable(river-gto-wasm src/wasm_api.cpp)
+  add_executable(river-gto-wasm src/wasm/api.cpp)
   target_link_libraries(river-gto-wasm PRIVATE river_gto_input)
   set_target_properties(river-gto-wasm PROPERTIES OUTPUT_NAME river-gto SUFFIX ".wasm")
   set(exports _gto_engine_abi _gto_alloc _gto_free _gto_last_error _gto_output_data _gto_output_size
     _gto_rank_hand _gto_solve_full_tree)
   if(RIVER_ENABLE_CFR)
-    target_sources(river-gto-wasm PRIVATE src/packed_tree_abi.cpp catalog/src/preflop_api.cpp)
+    target_sources(river-gto-wasm PRIVATE src/wasm/packed.cpp catalog/src/preflop.cpp)
     target_link_libraries(river-gto-wasm PRIVATE catalog_engine cfr_algorithms)
     target_compile_options(cfr_algorithms PRIVATE -fwasm-exceptions -msimd128)
     list(APPEND exports _gto_solve_river_tree _gto_solve_public_tree

@@ -1,4 +1,4 @@
-#include "spot_solver.hpp"
+#include "solver.hpp"
 #include "internal.hpp"
 #include <new>
 

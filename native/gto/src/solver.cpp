@@ -1,5 +1,5 @@
 #include "internal.hpp"
-#include "solve_session.hpp"
+#include "session.hpp"
 
 namespace riverbench::solver::impl {
 namespace {

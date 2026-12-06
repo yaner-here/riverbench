@@ -1,4 +1,4 @@
-#include <gto/poker_sampled.hpp>
+#include <gto/sampled.hpp>
 
 #include <algorithm>
 #include <array>

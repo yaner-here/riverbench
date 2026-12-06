@@ -1,5 +1,5 @@
 #pragma once
-#include "spot_solver.hpp"
+#include "solver.hpp"
 #include <string_view>
 
 namespace riverbench::spot {

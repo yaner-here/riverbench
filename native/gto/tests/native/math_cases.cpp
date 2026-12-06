@@ -1,6 +1,6 @@
 // Native mathematical regression suite. Expected values are read directly from
 // the rational oracle. No solver CLI, Python, subprocess or generated fixtures.
-#include "gto_input.hpp"
+#include "parse.hpp"
 #include "oracle_json.hpp"
 #include <algorithm>
 #include <fstream>

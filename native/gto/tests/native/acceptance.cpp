@@ -1,5 +1,5 @@
 // Independent black-box acceptance. All poker calls use the published API.
-#include <river_gto.hpp>
+#include <gto.hpp>
 
 #include <algorithm>
 #include <cmath>

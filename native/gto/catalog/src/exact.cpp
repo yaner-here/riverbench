@@ -1,4 +1,4 @@
-#include "exact_regret.hpp"
+#include "exact.hpp"
 
 #define BOOST_MP_STANDALONE
 #include <boost/multiprecision/cpp_int.hpp>

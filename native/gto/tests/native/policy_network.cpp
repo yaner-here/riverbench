@@ -1,5 +1,5 @@
 // Fixed weights for a transport/dispatch test. This model makes no equilibrium claim.
-#include "spot_solver.hpp"
+#include "solver.hpp"
 #include <algorithm>
 #include <cmath>
 

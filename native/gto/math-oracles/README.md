@@ -17,7 +17,7 @@ python3 math-oracles/build_answers.py
 
 ```sh
 (cd build && ctest -L reference_preflop_policy --output-on-failure)
-python3 tests/scenarios/preflop_action_mix.py --refresh
+python3 tests/scenarios/action_mix.py --refresh
 ```
 
 运行测试只需要 Python 标准库。刷新证书需要 SciPy。

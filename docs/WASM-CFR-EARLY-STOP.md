@@ -22,9 +22,9 @@ CFR+ 的论文在部分小博弈中观察到平均策略的 exploitability 波�
 
 ## 首版 C++ 接入
 
-1. 在 `SolveOptions` 增加可选的目标 NashConv、最少迭代数与检查间隔。目标留空表示关闭质量早停。可先给试验版设为至少 20 轮、之后每 10 轮检查一次，仍以用户设置的最大轮数为上限。50 轮上限对应 20、30、40 和终局 50 的检查点。若最大轮数低于最少迭代数，则只做最终评估。这些数字是实验起点，默认目标仍应由试验决定。 [当前配置类型](../native/gto/include/river_gto.hpp#L106-L122)
+1. 在 `SolveOptions` 增加可选的目标 NashConv、最少迭代数与检查间隔。目标留空表示关闭质量早停。可先给试验版设为至少 20 轮、之后每 10 轮检查一次，仍以用户设置的最大轮数为上限。50 轮上限对应 20、30、40 和终局 50 的检查点。若最大轮数低于最少迭代数，则只做最终评估。这些数字是实验起点，默认目标仍应由试验决定。 [当前配置类型](../native/gto/include/gto.hpp#L106-L122)
 2. 将当前 `step(max_iterations)` 改为按检查点推进。在独立评估状态里读取平均策略，复用树、联合底牌和终局收益缓存，从信息集聚合反事实收益后再为响应者选择最优动作。当前 `finalize()` 会覆盖 `row.policy` 并写入 BR、reach 和动作 EV，`SolveSession::finalize()` 还会关闭训练会话。检查点应使用独立的评估缓冲，避免继续训练时带入这些状态。常规检查只产出指标和每席位差值，结束后再生成策略行。 [当前训练与结束路径](../native/gto/src/algorithms/cfr.cpp#L953) · [会话生命周期](../native/gto/src/solver.cpp#L47) · [最佳反应的按信息集计算](https://ijcai.org/proceedings/2011/54)
-3. 当检查点数值有限且 `NashConv <= 目标`，返回该检查点的平均策略和实测质量。用 `target_reached`、`iteration_limit`、`time_limit` 等原因向调用方传递结果。重复计算同一策略的最终评估可以等评估状态安全复用后再省。若后续启用时间限制，使用单调时钟，记录建树、采样、训练和评估的用时，按安全点退出。保持已有明确失败状态，避免预算失败被显示成质量达标。 [当前 C++ 与 WASM 返回路径](../native/gto/src/wasm_api.cpp#L525-L552)
+3. 当检查点数值有限且 `NashConv <= 目标`，返回该检查点的平均策略和实测质量。用 `target_reached`、`iteration_limit`、`time_limit` 等原因向调用方传递结果。重复计算同一策略的最终评估可以等评估状态安全复用后再省。若后续启用时间限制，使用单调时钟，记录建树、采样、训练和评估的用时，按安全点退出。保持已有明确失败状态，避免预算失败被显示成质量达标。 [当前 C++ 与 WASM 返回路径](../native/gto/src/wasm/api.cpp#L110)
 
 每次 NashConv 检查会增加一次策略遍历和最佳反应聚合。已有开源 DCFR 实现每 10 轮和预算末尾测一次 exploitability，可作为检查频率的试验起点。以 50 轮为例，20、30、40 是额外检查，50 轮沿用最终评估。最终是否省时取决于提前省下的训练时间和这些检查的成本。 [Postflop Solver 的停止循环](https://github.com/b-inary/postflop-solver/blob/main/src/solver.rs)
 

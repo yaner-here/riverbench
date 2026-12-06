@@ -1,6 +1,6 @@
 // Standalone native API test, separate from the 118 saved oracle cases.
 // From a six-max public replay, solve and check every physical SB river hand.
-#include "river_gto.hpp"
+#include "gto.hpp"
 
 #include <algorithm>
 #include <cmath>

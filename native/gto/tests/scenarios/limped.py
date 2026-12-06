@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from original_fixtures import fixture_path
+from fixtures import fixture_path
 from three_way_turn import run, solve_budget
 from sequence_oracle import Game
 from sequence_policy import exported_policy

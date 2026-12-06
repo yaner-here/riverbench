@@ -1,5 +1,5 @@
-#include "cfr_dynamics.hpp"
-#include "gto_input.hpp"
+#include "cfr/dynamics.hpp"
+#include "parse.hpp"
 #include "internal.hpp"
 #include <fstream>
 #include <iomanip>

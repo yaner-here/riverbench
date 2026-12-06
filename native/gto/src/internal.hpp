@@ -1,5 +1,5 @@
 #pragma once
-#include "../include/river_gto.hpp"
+#include "../include/gto.hpp"
 #include <algorithm>
 #include <cmath>
 #include <limits>

@@ -13,7 +13,7 @@ from policy_audit import audit
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE.parents[1] / "scenarios")]
 from answer_io import load_answer, save_answer
-from original_fixtures import fixture_path
+from fixtures import fixture_path
 
 REV = "02c8021ee1307c18aa1e76b772c6ae1451601bc6"
 UPSTREAM_ITERATIONS = 10001

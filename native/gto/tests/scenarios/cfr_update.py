@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 
 from cfr_trace import Game, ROOT, SequenceCfr, exported_policy
-from original_fixtures import fixture_path
+from fixtures import fixture_path
 
 ROUNDS = 4
 TOLERANCE = 1e-8

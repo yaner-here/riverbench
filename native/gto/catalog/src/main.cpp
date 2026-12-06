@@ -1,5 +1,5 @@
-#include <gto/compact_river.hpp>
-#include <gto/poker_sampled.hpp>
+#include <gto/compact.hpp>
+#include <gto/sampled.hpp>
 #include <gto/profiles.hpp>
 #include <gto/replay.hpp>
 

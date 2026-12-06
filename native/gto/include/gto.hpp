@@ -1,5 +1,5 @@
 #pragma once
-#include "river_algorithm.hpp"
+#include "algorithm.hpp"
 
 #include <array>
 #include <cstddef>

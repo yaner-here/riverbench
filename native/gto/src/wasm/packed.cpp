@@ -1,4 +1,4 @@
-#include "wasm_result.hpp"
+#include "result.hpp"
 #include "cfr/rule.hpp"
 #include <algorithm>
 #include <cstdint>

@@ -1,8 +1,8 @@
 #include <gto/solver.hpp>
 
-#include "exact_regret.hpp"
+#include "exact.hpp"
 #include "rule.hpp"
-#include "regret_bounds.hpp"
+#include "bounds.hpp"
 
 #include <algorithm>
 #include <cmath>

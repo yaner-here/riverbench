@@ -1,7 +1,7 @@
 #include "rule.hpp"
-#include <gto/compact_river.hpp>
+#include <gto/compact.hpp>
 
-#include "compact_river_model.hpp"
+#include "tree.hpp"
 
 #include <algorithm>
 #include <array>

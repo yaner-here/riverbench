@@ -1,9 +1,9 @@
 #include "sampling.hpp"
-#include <gto/poker_sampled.hpp>
+#include <gto/sampled.hpp>
 #include <gto/replay.hpp>
 
-#include "compact_river_model.hpp"
-#include "exact_regret.hpp"
+#include "tree.hpp"
+#include "exact.hpp"
 
 #include <algorithm>
 #include <charconv>

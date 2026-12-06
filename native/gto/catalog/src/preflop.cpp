@@ -1,6 +1,6 @@
 // Compatibility entry points for the catalog model and resumable preflop sampler.
-#include "../../src/wasm_result.hpp"
-#include <gto/poker_sampled.hpp>
+#include "wasm/result.hpp"
+#include <gto/sampled.hpp>
 #include <gto/profiles.hpp>
 #include <gto/replay.hpp>
 

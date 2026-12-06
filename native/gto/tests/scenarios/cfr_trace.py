@@ -12,7 +12,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from original_fixtures import fixture_path
+from fixtures import fixture_path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "math-oracles"))

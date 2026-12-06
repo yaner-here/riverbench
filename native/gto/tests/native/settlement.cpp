@@ -1,5 +1,5 @@
 // River payoffs with real chip denominations, unraked refunds and side pots.
-#include "river_gto.hpp"
+#include "gto.hpp"
 
 #include <cmath>
 #include <iostream>
