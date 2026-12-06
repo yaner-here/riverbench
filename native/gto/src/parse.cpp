@@ -1,6 +1,7 @@
 #include "parse.hpp"
 #include "internal.hpp"
 #include <charconv>
+#include <ranges>
 #include <cstring>
 #include <cstdlib>
 
@@ -65,7 +66,7 @@ Action action(const std::string& s){
     if(s=="fold")return {ActionKind::fold};
     if(s=="call")return {ActionKind::call};
     const std::string prefix="raise_to:";
-    if(s.rfind(prefix,0)==0)return {ActionKind::raise_to,number(s.substr(prefix.size()))};
+    if(s.starts_with(prefix))return {ActionKind::raise_to,number(s.substr(prefix.size()))};
     fail(ErrorCode::invalid_input,"invalid action "+s);return {};
 }
 Cards cards(const std::string& s){Cards c;require(s.size()%2==0,"invalid card list");for(size_t i=0;i<s.size();i+=2)c.push_back(s.substr(i,2));return c;}
@@ -102,12 +103,15 @@ Input read(std::istream& file){
     CashRake rake{};bool use_rake=false;Icm icm;Bounties bounty{};
     while(std::getline(file,raw)){
         ++line;auto comment=raw.find('#');if(comment!=std::string::npos)raw.resize(comment);
-        std::istringstream ss(raw);Tokens w;std::string tok;while(ss>>tok)w.push_back(tok);
+        std::istringstream ss(raw);
+        auto w = std::views::istream<std::string>(ss) | std::ranges::to<Tokens>();
         if(w.empty())continue;
         try{
             auto key=w[0];
             auto count=[&](size_t n){require(w.size()==n,"unexpected number of fields for "+key);};
-            auto list=[&](size_t start){std::vector<Size> v;for(size_t i=start;i<w.size();++i)v.push_back(size_(w[i]));return v;};
+            auto list = [&](size_t start) {
+                return w | std::views::drop(start) | std::views::transform(size_) | std::ranges::to<std::vector>();
+            };
             if(!header){count(1);require(key=="river-gto-v1","missing river-gto-v1 header");header=true;continue;}
             if(key!="hand")require(remaining==0,"missing hands before "+key);
             if(key=="variant"){

@@ -18,17 +18,13 @@
 #include "spot/solve.hpp"
 #include "spot/dealer.hpp"
 #include <deque>
+#include <ranges>
 #ifdef RIVER_CFR_DYNAMICS
 #include <functional>
 #endif
 
 namespace riverbench::solver::impl {
 namespace {
-
-struct Info {
-    Vec regret, average;
-    double own_reach = 1;
-};
 
 template<class Input, class Output>
 void regret_match(const Input* weights, Output* policy, std::size_t count) {
@@ -55,7 +51,10 @@ struct Node {
 struct Decision {
     int path,seat,hand; bool locked=false;
     std::vector<Action> actions;
-    Vec policy,delta; // Current policy and counterfactual advantages of this pass.
+    Vec policy = Vec(actions.size(), 1. / actions.size());
+    Vec delta = Vec(actions.size()); // Counterfactual advantages of the current pass.
+    Vec regret = Vec(actions.size()), average = Vec(actions.size());
+    double own_reach = 1;
     int own_parent=none, own_action=none;
 };
 struct EvaluationInfo {
@@ -71,7 +70,6 @@ struct EvaluationPass {
 };
 struct Last {int info=none,action=none;};
 struct Engine final : ExactSession {
-    std::vector<Info> state;
 #ifdef RIVER_CFR_DYNAMICS
     bool diagnostic_joint_profile = false;
     std::array<long double,10> joint_sum{};
@@ -99,12 +97,6 @@ struct Engine final : ExactSession {
     size_t iterations_completed=0,training_iterations=0;
     bool can_stop_between_rounds = false;
 
-    void add_training_row(std::size_t actions) {
-        state.push_back({Vec(actions), Vec(actions)});
-    }
-    void average_policy(std::size_t i, Vec& policy) const {
-        regret_match(state[i].average.data(), policy.data(), policy.size());
-    }
     void select_update_schedule() {
 #ifdef RIVER_CFR_DYNAMICS
         if (diagnostic_joint_profile) {
@@ -118,27 +110,25 @@ struct Engine final : ExactSession {
         can_stop_between_rounds = true;
     }
     void accumulate_average(double weight) {
-        for (std::size_t i = 0; i < infos.size(); ++i) {
-            auto& row = infos[i];
+        for (auto& row : infos) {
             if (updating_seat != none && updating_seat != row.seat) continue;
             if (row.own_parent != none) {
                 const auto& parent = infos[row.own_parent];
-                state[i].own_reach = state[row.own_parent].own_reach * parent.policy[row.own_action];
+                row.own_reach = parent.own_reach * parent.policy[row.own_action];
             }
             if (row.locked) continue;
-            for (std::size_t a = 0; a < row.actions.size(); ++a)
-                state[i].average[a] += weight * state[i].own_reach * row.policy[a];
+            for (auto [average, probability] : std::views::zip(row.average, row.policy))
+                average += weight * row.own_reach * probability;
         }
     }
     void update_policy() {
-        for (std::size_t i = 0; i < infos.size(); ++i) {
-            auto& row = infos[i];
+        for (auto& row : infos) {
             if (row.locked || (updating_seat != none && row.seat != updating_seat)) continue;
-            for (std::size_t a = 0; a < row.actions.size(); ++a) {
-                state[i].regret[a] += row.delta[a];
-                row.delta[a] = 0;
+            for (auto [regret, delta] : std::views::zip(row.regret, row.delta)) {
+                regret += delta;
+                delta = 0;
             }
-            regret_match(state[i].regret.data(), row.policy.data(), row.policy.size());
+            regret_match(row.regret.data(), row.policy.data(), row.policy.size());
         }
     }
     std::size_t step(std::size_t count) override {
@@ -185,7 +175,8 @@ struct Engine final : ExactSession {
 Engine::Engine(const Problem& problem,const SolveOptions& options,FullTreeProgress progress)
     : p(problem), o(options), n(p.seats.size()), meter{options.budget, progress},
       showdown(problem, options, meter), locks_used(p.locks.size()) {
-    for(auto& l:p.locks)lock_paths.push_back(history_key(l.history));
+    lock_paths = p.locks | std::views::transform([](const NodeLock& lock) { return history_key(lock.history); })
+                         | std::ranges::to<std::vector>();
 }
 
 History Engine::history(int path) const {
@@ -207,9 +198,7 @@ int Engine::info_for(int path,int seat,int hand,const std::vector<Action>& actio
     auto inserted=info_ids.emplace(std::make_tuple(path,seat,hand),int(infos.size()));
     if(!inserted.second)return inserted.first->second;
     auto count=actions.size();cells+=count;SolveWork::limit(cells,o.budget.max_policy_cells,"policy cells");
-    infos.push_back({path,seat,hand,false,actions,Vec(count,1./count),Vec(count)});
-    add_training_row(count);
-    auto& info=infos.back();
+    auto& info = infos.emplace_back(path, seat, hand, false, actions);
     if(!p.locks.empty()){
         auto hist=history_key(history(path));
         for(size_t k=0;k<p.locks.size();++k){
@@ -266,7 +255,7 @@ void Engine::add_evaluation_rows(EvaluationPass& evaluation) const {
         auto& row=evaluation.rows.emplace_back();
         row.policy=info.policy;
         if(!info.locked && !independent_policy_solved)
-            average_policy(evaluation.rows.size()-1, row.policy);
+            regret_match(info.average.data(), row.policy.data(), row.policy.size());
         row.br.resize(info.actions.size());
         if(evaluation.collect_strategy)row.action_ev.resize(info.actions.size());
     }
@@ -518,10 +507,10 @@ void Engine::record_independent_best_policy(){
         // First-pass counterfactual advantages differ by precisely the
         // action payoff differences times opponents' and chance reach.
         // All deals compatible with this hand/history have been visited.
-        const auto best=*std::max_element(row.delta.begin(),row.delta.end());
-        const auto ties=std::count(row.delta.begin(),row.delta.end(),best);
-        for(size_t a=0;a<row.actions.size();++a)
-            row.policy[a]=row.delta[a]==best?1./ties:0.;
+        const auto best=*std::ranges::max_element(row.delta);
+        const auto ties=std::ranges::count(row.delta, best);
+        for (auto [probability, delta] : std::views::zip(row.policy, row.delta))
+            probability = delta == best ? 1. / ties : 0.;
     }
     independent_policy_solved=true;
 }
@@ -625,7 +614,7 @@ static void cfr_dynamics(const Problem& p,const SolveOptions& o,const std::vecto
             const auto& info=engine.infos[i];
             const auto& row=profile.rows[i];
             point.rows.push_back({size_t(info.seat),engine.paths[info.path].depth,
-                                  row.parent_info,row.parent_action,engine.state[i].regret});
+                                  row.parent_info,row.parent_action,info.regret});
             if(dump_at==t){
                 StrategyRow item{{size_t(info.seat),engine.history(info.path),p.seats[info.seat].range[info.hand].cards},
                                  {},{},{},{}};
@@ -918,7 +907,7 @@ private:
         auto& index = node.children[action_index];
         if (index != unvisited) return index;
         index = expand(node, action_index, search);
-        if (std::ranges::find(node.children, unvisited) == node.children.end()) {
+        if (!std::ranges::contains(node.children, unvisited)) {
             node.unexpanded.reset();
             node.preflop_path = History{};
         }
@@ -1195,12 +1184,11 @@ ModelNashConv Game::measure(const std::vector<unsigned>& players, unsigned seed,
             worlds.push_back({dealer.draw(holdout, final_street), 1. / count});
     }
     ModelNashConv metric{0, worlds.size(), exhaustive, {}};
-    std::vector<double> weights;
-    for (const auto& world : worlds) weights.push_back(world.weight);
+    const auto weights = worlds | std::views::transform(&WeightedDeal::weight) | std::ranges::to<Vec>();
     for (auto seat : players) {
         const auto rows = response_values(0, seat, worlds, weights);
-        double gain = 0;
-        for (const auto& row : rows) gain += row.best - row.baseline;
+        const auto gains = rows | std::views::transform([](const ResponseValue& row) { return row.best - row.baseline; });
+        const double gain = std::ranges::fold_left(gains, 0., std::plus{});
         metric.value += std::max(0., gain);
     }
     // On independent Hold'em deals, the empirical best response dominates
@@ -1655,8 +1643,7 @@ static SampledSolveResult sample_spot(const Problem& problem, const SolveOptions
     }
     if (deployed_bound) result.response_upper_bound = deployed_bound;
     const Evaluation missing{};
-    std::set<int> seen;
-    for (const auto& run : runs) for (const auto& [key, row] : run) seen.insert(key);
+    const auto seen = runs | std::views::join | std::views::keys | std::ranges::to<std::set<int>>();
     Policy drift{};
     for (const auto key : seen) {
         const auto& x = runs[0].count(key) ? runs[0].at(key) : missing;

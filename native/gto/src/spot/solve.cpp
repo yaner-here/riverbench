@@ -3,6 +3,7 @@
 #include "parse.hpp"
 #include "internal.hpp"
 #include <iomanip>
+#include <ranges>
 
 namespace riverbench::spot {
 using namespace solver;
@@ -14,12 +15,10 @@ std::string action_label(Action action) {
 }
 
 template<class Range, class Write>
-void array(std::ostream& out, const Range& values, Write write) {
+void array(std::ostream& out, Range&& values, Write write) {
     out << '[';
-    bool sep = false;
-    for (const auto& value : values) {
-        if (sep) out << ',';
-        sep = true;
+    for (const auto [index, value] : std::views::enumerate(values)) {
+        if (index) out << ',';
         write(value);
     }
     out << ']';
@@ -31,9 +30,8 @@ const char* stop_reason_name(StopReason reason) {
 }
 
 void write_row(std::ostream& out, const StrategyRow& row, const std::string& root) {
-    std::vector<int> cards;
-    for (const auto& c : row.decision.hand) cards.push_back(card(c));
-    std::sort(cards.begin(), cards.end());
+    auto cards = row.decision.hand | std::views::transform(card) | std::ranges::to<std::vector>();
+    std::ranges::sort(cards);
     std::string id;
     for (const auto c : cards) id += std::to_string(c) + ',';
     id += '|' + root;
@@ -70,10 +68,8 @@ std::string compact_json(const Problem& p, const SolveResult& result) {
     const auto variant = p.variant == Variant::nlhe ? "nlhe" : p.variant == Variant::plo4 ? "plo4" : "plo5";
     std::vector<std::set<std::string>> supported(p.seats.size());
     for (const auto& row : result.strategy) supported[row.decision.seat].insert(hand_key(row.decision.hand));
-    std::vector<std::size_t> counts;
-    for (std::size_t i = 0; i < p.seats.size(); ++i) {
-        if (!p.seats[i].folded) counts.push_back(supported[i].size());
-    }
+    auto active = std::views::iota(size_t{0}, p.seats.size())
+                      | std::views::filter([&](size_t seat) { return !p.seats[seat].folded; });
     std::ostringstream out;
     out << std::setprecision(std::numeric_limits<double>::max_digits10)
         << "{\"engine\":\"cpp17\",\"schema\":\"river-gto-compact-" << street_name << "/v1\""
@@ -82,7 +78,7 @@ std::string compact_json(const Problem& p, const SolveResult& result) {
         << ",\"stop_reason\":" << std::quoted(stop_reason_name(result.stop_reason))
         << ",\"nodes\":" << result.nodes << ",\"public_nodes\":" << result.nodes
         << ",\"compatible_deals\":" << result.joint_hands << ",\"supported_hands\":";
-    array(out, counts, [&](auto value) { out << value; });
+    array(out, active, [&](size_t seat) { out << supported[seat].size(); });
     out << ",\"nash_conv\":" << result.evaluation.nash_conv
         << ",\"constrained_nash_conv\":" << result.evaluation.nash_conv
         << ",\"locked_information_sets\":" << p.locks.size() << ",\"expected_utilities\":";
@@ -167,14 +163,9 @@ std::string solve(std::string_view model_text, std::string_view trace, Progress 
         << ",\"chipsPerBb\":" << p.chips_per_bb
         << ",\"prizePool\":" << model.prize_pool << ",\"pot\":" << snapshot.pot << ",\"stack\":" << seat.behind
         << ",\"allInTo\":" << seat.behind + seat.street_committed
-        << ",\"call\":" << std::min(seat.behind, price_to_call(p, table(p)) - seat.street_committed) << ",\"rows\":[";
-    bool sep = false;
-    for (const auto& row : policy.rows) {
-        if (sep) out << ',';
-        sep = true;
-        write_row(out, row, root);
-    }
-    out << "]}";
+        << ",\"call\":" << std::min(seat.behind, price_to_call(p, table(p)) - seat.street_committed) << ",\"rows\":";
+    array(out, policy.rows, [&](const StrategyRow& row) { write_row(out, row, root); });
+    out << '}';
     return out.str();
 }
 }

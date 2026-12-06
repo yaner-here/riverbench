@@ -85,7 +85,7 @@ std::optional<std::vector<Size>> optional_sizes(Tokens& in, std::string_view lab
 }
 
 Action parse_action(const std::string& name) {
-    return input::action(name.rfind("raise:", 0) == 0 ? "raise_to:" + name.substr(6) : name);
+    return input::action(name.starts_with("raise:") ? "raise_to:" + name.substr(6) : name);
 }
 
 Cards numbered_cards(const std::string& token) {
@@ -103,13 +103,13 @@ Cards numbered_cards(const std::string& token) {
 History browser_history(std::string path, const Problem& problem) {
     if (path == "-") path.clear();
     const auto root = root_history(problem);
-    require(path.compare(0, root.size(), root) == 0, "history does not start on the root board");
+    require(path.starts_with(root), "history does not start on the root board");
     std::istringstream in(path.substr(root.size()));
     History history;
     std::string entry;
     while (std::getline(in, entry, '/')) {
         if (entry.empty()) continue;
-        if (entry.rfind("board,", 0) == 0) {
+        if (entry.starts_with("board,")) {
             history.emplace_back(DealCards{numbered_cards(entry.substr(6))});
         } else {
             const auto delim = entry.find('=');
@@ -126,7 +126,7 @@ void read_lock(Tokens& in, Problem& problem) {
     lock.seat = in.count(9);
     const auto hand = in.word();
     if (hand != "*") {
-        lock.hand = hand.find(',') == std::string::npos ? input::cards(hand) : numbered_cards(hand);
+        lock.hand = !hand.contains(',') ? input::cards(hand) : numbered_cards(hand);
     }
     lock.history = browser_history(in.word(), problem);
     auto t = table(problem);

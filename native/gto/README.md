@@ -6,7 +6,7 @@
 
 ## CFR 算法实现
 
-每种算法在自己的 `.cpp` 中维护训练状态、遍历顺序和更新公式。三种精确求解器各自实现博弈树、收益计算和策略评估。每个信息集先对动作的正累积遗憾值归一化。全部非正时使用均匀策略。全树平均策略按玩家自己的到达概率加权，节点锁定的策略同样参与后续到达概率计算。
+每种算法在自己的 `.cpp` 中维护训练状态、遍历顺序和更新公式。三种精确求解器各自实现博弈树和策略评估，发牌与摊牌收益由 `spot/dealer.cpp` 提供。每个信息集先对动作的正累积遗憾值归一化。全部非正时使用均匀策略。全树平均策略按玩家自己的到达概率加权，节点锁定的策略同样参与后续到达概率计算。
 
 | 实现 | 一轮结束时的更新 | 平均策略的轮次权重 |
 | --- | --- | --- |
@@ -37,7 +37,7 @@ CFR、CFR+ 和 DCFR 各自在其实现文件中提供外部采样模式。外部
 
 CLI 和浏览器 WASM 都以 C++23 编译。结果 JSON 中的 `engine: "cpp17"` 是已有前端、缓存和外部调用方依赖的协议标识。
 
-需要 C++23 编译器、CMake 3.20 或更高版本，以及 Python 3.9 或更高版本。要运行独立线性规划对拍，先在 CMake 使用的 Python 环境中安装 NumPy 和 SciPy。缺少任一依赖时，CTest 将这项标为 Skipped。以下命令可在 Linux、macOS 和 Windows PowerShell 中执行。
+需要支持显式对象形参、`std::views::zip` 和 `std::ranges::to` 的 C++23 工具链（已验证 GCC 14.2 和 Emscripten 7.0.3）、CMake 3.20 或更高版本，以及 Python 3.9 或更高版本。要运行独立线性规划对拍，先在 CMake 使用的 Python 环境中安装 NumPy 和 SciPy。缺少任一依赖时，CTest 将这项标为 Skipped。以下命令可在 Linux、macOS 和 Windows PowerShell 中执行。
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release

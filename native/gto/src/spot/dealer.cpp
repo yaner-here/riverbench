@@ -1,6 +1,7 @@
 #include "dealer.hpp"
 #include <bit>
 #include <span>
+#include <ranges>
 
 namespace riverbench::solver::impl::sampled_spot {
 
@@ -287,7 +288,7 @@ ContinuationKeys Dealer::estimate_continuation_keys(const Problem& problem, unsi
     }
 
     ContinuationKeys keys(n);
-    for (auto& hands : keys) std::iota(hands.begin(), hands.end(), 0);
+    for (auto& hands : keys) std::ranges::iota(hands, 0);
     for (auto seat : broad) {
         for (int hand = 0; hand < exact_hand_keys; ++hand) {
             const auto& tally = tallies[seat][hand];
@@ -318,37 +319,37 @@ std::vector<WeightedDeal> Dealer::enumerate(std::size_t limit, unsigned final_st
     Deal deal;
     std::vector<long double> log_weights;
     Cards board = original_board;
-    auto boards = [&](auto&& self, Mask used, long double log_weight) -> void {
+    auto boards = [&, dealer = this](this auto&& self, Mask used, long double log_weight) -> void {
         if (board.size() == 5) {
-            rank_board(deal, board, final_street);
+            dealer->rank_board(deal, board, final_street);
             worlds.push_back({deal, 0});
             log_weights.push_back(log_weight);
             return;
         }
         for (int c = 0; c < 52; ++c) if (!(used & (Mask{1} << c))) {
             board.push_back(code(c));
-            self(self, used | (Mask{1} << c), log_weight);
+            self(used | (Mask{1} << c), log_weight);
             board.pop_back();
         }
     };
-    auto hands = [&](auto&& self, std::size_t i, Mask used, long double log_weight) -> void {
-        if (i == weighted.size()) { boards(boards, used, log_weight); return; }
-        const auto seat = weighted[i];
-        for (const auto& hand : ranges[seat]) {
+    auto hands = [&, dealer = this](this auto&& self, std::size_t i, Mask used, long double log_weight) -> void {
+        if (i == dealer->weighted.size()) { boards(used, log_weight); return; }
+        const auto seat = dealer->weighted[i];
+        for (const auto& hand : dealer->ranges[seat]) {
             if (hand.used & used) continue;
             deal.hands[seat] = hand;
-            self(self, i + 1, used | hand.used, log_weight + std::log(static_cast<long double>(hand.weight)));
+            self(i + 1, used | hand.used, log_weight + std::log(static_cast<long double>(hand.weight)));
         }
     };
-    hands(hands, 0, blocked, 0);
+    hands(0, blocked, 0);
     if (worlds.empty()) fail(ErrorCode::no_legal_deal, "no compatible validation deals");
-    const auto largest = *std::max_element(log_weights.begin(), log_weights.end());
+    const auto largest = std::ranges::max(log_weights);
     long double total = 0;
     for (auto& weight : log_weights) {
         weight = std::exp(weight - largest);
         total += weight;
     }
-    for (std::size_t i = 0; i < worlds.size(); ++i) worlds[i].weight = double(log_weights[i] / total);
+    for (auto [world, weight] : std::views::zip(worlds, log_weights)) world.weight = double(weight / total);
     return worlds;
 }
 
@@ -378,8 +379,7 @@ void Dealer::rank_board(Deal& dealt, const Cards& board, unsigned final_strategy
 
 std::size_t Dealer::weighted_index(const std::vector<Holding>& range, Random& random) {
     const auto pick = random.next() * range.back().cumulative;
-    return std::upper_bound(range.begin(), range.end(), pick,
-        [](long double weight, const Holding& entry) { return weight < entry.cumulative; }) - range.begin();
+    return std::ranges::upper_bound(range, pick, {}, &Holding::cumulative) - range.begin();
 }
 
 // Small ranges can be conditioned exactly once, including legal tuples of
@@ -394,21 +394,21 @@ std::vector<Dealer::PrivateTuple> Dealer::enumerate_private_tuples() const {
     }
     std::array<std::size_t, max_seats> hands{};
     long double largest = -std::numeric_limits<long double>::infinity();
-    auto visit = [&](auto&& self, std::size_t i, Mask used, long double log_weight) -> void {
-        if (i == weighted.size()) {
+    auto visit = [&, dealer = this](this auto&& self, std::size_t i, Mask used, long double log_weight) -> void {
+        if (i == dealer->weighted.size()) {
             tuples.push_back({hands, log_weight});
             largest = std::max(largest, log_weight);
             return;
         }
-        auto seat = weighted[i];
-        for (std::size_t h = 0; h < ranges[seat].size(); ++h) {
-            const auto& hand = ranges[seat][h];
+        auto seat = dealer->weighted[i];
+        for (std::size_t h = 0; h < dealer->ranges[seat].size(); ++h) {
+            const auto& hand = dealer->ranges[seat][h];
             if (hand.used & used) continue;
             hands[seat] = h;
-            self(self, i + 1, used | hand.used, log_weight + std::log(static_cast<long double>(hand.weight)));
+            self(i + 1, used | hand.used, log_weight + std::log(static_cast<long double>(hand.weight)));
         }
     };
-    visit(visit, 0, blocked, 0);
+    visit(0, blocked, 0);
     if (tuples.empty()) fail(ErrorCode::no_legal_deal, "no jointly compatible hand ranges");
     long double total = 0;
     for (auto& tuple : tuples) {
@@ -420,8 +420,7 @@ std::vector<Dealer::PrivateTuple> Dealer::enumerate_private_tuples() const {
 
 Mask Dealer::draw_tuple(Deal& dealt, Random& random, const std::vector<PrivateTuple>& tuples) const {
     const auto pick = random.next() * tuples.back().cumulative;
-    const auto it = std::upper_bound(tuples.begin(), tuples.end(), pick,
-        [](long double value, const PrivateTuple& tuple) { return value < tuple.cumulative; });
+    const auto it = std::ranges::upper_bound(tuples, pick, {}, &PrivateTuple::cumulative);
     Mask used = 0;
     for (auto seat : weighted) {
         dealt.hands[seat] = ranges[seat][it->hands[seat]];
@@ -654,10 +653,8 @@ Showdown::RankOrders Showdown::rank_orders(const std::vector<BoardRanks>& boards
     }
     std::sort(keys.begin(),keys.end());
     RankOrders orders;
-    for(Mask key:keys){
-        if(orders.empty()||orders.back().first!=key)orders.emplace_back(key,1);
-        else ++orders.back().second;
-    }
+    for (auto group : keys | std::views::chunk_by(std::equal_to{}))
+        orders.emplace_back(group.front(), group.size());
     return orders;
 }
 
@@ -771,15 +768,15 @@ void Showdown::prepare_exact_showdown_values(){
             if(meter.progress&&(draws%4096==0))
                 meter.report(SolveWork::tree_ready,SolveWork::payoffs_ready,finished+draws,total_boards);
         };
-        auto visit=[&](auto&& self,size_t start,size_t left,Mask board_suits)->void{
+        auto visit = [&, variant = p.variant](this auto&& self, size_t start, size_t left, Mask board_suits) -> void {
             if(!left){record(board_suits);return;}
             for(size_t i=start;i+left<=available.size();++i){
                 const int c=available[i];
-                if(p.variant!=Variant::nlhe)board[5-left]=code(c);
-                self(self,i+1,left-1,board_suits|suit_bit(c));
+                if(variant!=Variant::nlhe)board[5-left]=code(c);
+                self(i+1,left-1,board_suits|suit_bit(c));
             }
         };
-        visit(visit,0,size_t(missing),suit_bits(p.state.board));
+        visit(0,size_t(missing),suit_bits(p.state.board));
         drain();
         for(size_t id:contested){
             auto dest=showdown_values[id].by_world.begin()+w*n;

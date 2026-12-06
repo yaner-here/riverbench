@@ -223,13 +223,13 @@ private:
 
 void for_each_runout(Mask eligible, int count, auto&& visit_cards){
     Cards cards;
-    auto visit=[&](auto&& self,int start,int left,Mask added)->void{
+    auto visit=[&](this auto&& self,int start,int left,Mask added)->void{
         if(left==0){visit_cards(cards,added);return;}
         for(int i=start;i<=52-left;++i)if(eligible&(Mask{1}<<i)){
-            cards.push_back(code(i));self(self,i+1,left-1,added|(Mask{1}<<i));cards.pop_back();
+            cards.push_back(code(i));self(i+1,left-1,added|(Mask{1}<<i));cards.pop_back();
         }
     };
-    visit(visit,0,count,0);
+    visit(0,count,0);
 }
 
 }

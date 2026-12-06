@@ -1,6 +1,8 @@
 #include "result.hpp"
 #include <algorithm>
 #include <cstdint>
+#include <ranges>
+#include <span>
 #include <vector>
 
 namespace {
@@ -54,7 +56,7 @@ struct DecisionRows {
     }
 
     void update_regrets() {
-        for (std::size_t k = 0; k < reg.size(); ++k) reg[k] = finish_regret(reg[k] + delta[k]);
+        for (auto [regret, change] : std::views::zip(reg, delta)) regret = finish_regret(regret + change);
     }
 
     void write_average(double* out, const std::uint8_t* mask = nullptr, const double* frozen = nullptr) {
@@ -62,6 +64,68 @@ struct DecisionRows {
         std::ranges::copy(p, out + cell_off);
     }
 };
+
+// The response chooses one action per private hand after summing over compatible deals.
+double packed_best_response(const auto& nodes, std::size_t root, const std::int32_t* children,
+                            std::span<const double> weights, const std::int32_t* hands, int target,
+                            const auto& terminal_value, const auto& probability,
+                            const std::uint8_t* locked = nullptr) {
+    const auto pairs = std::views::iota(std::size_t{0}, weights.size());
+    const auto indices = std::views::iota(std::size_t{0}, nodes.size());
+    const auto count = weights.size();
+    std::vector<double> reach(nodes.size() * count), values(nodes.size() * count);
+    for (auto m : pairs) reach[root * count + m] = 1.;
+    for (auto i : indices | std::views::drop(root)) {
+        const auto& n = nodes[i];
+        if (n.terminal()) continue;
+        for (auto m : pairs) {
+            for (std::size_t k = 0; k < n.nk; ++k) {
+                const auto child = children[n.child_off + k];
+                const double p = n.decision_actor() == target ? 1. : probability(n, m, k);
+                reach[child * count + m] = reach[i * count + m] * p;
+            }
+        }
+    }
+
+    const double sign = target == 0 ? 1. : -1.;
+    for (auto i : indices | std::views::reverse) {
+        const auto& n = nodes[i];
+        if (n.terminal()) {
+            for (auto m : pairs) values[i * count + m] = sign * terminal_value(n, m);
+            continue;
+        }
+        auto child_value = [&](std::size_t m, std::size_t k) {
+            return values[children[n.child_off + k] * count + m];
+        };
+        const bool responds = n.decision_actor() == target;
+        std::vector<std::size_t> best;
+        if (responds) {
+            std::vector<double> gains(n.H * n.nk);
+            for (auto m : pairs) {
+                const auto offset = hands[m] * n.nk;
+                const double w = weights[m] * reach[i * count + m];
+                for (std::size_t k = 0; k < n.nk; ++k) gains[offset + k] += w * child_value(m, k);
+            }
+            best.reserve(n.H);
+            for (std::size_t h = 0; h < n.H; ++h) {
+                auto row = std::span(gains).subspan(h * n.nk, n.nk);
+                best.push_back(std::ranges::max_element(row) - row.begin());
+            }
+        }
+        for (auto m : pairs) {
+            if (responds && !(locked && locked[n.hand_off + hands[m]])) {
+                values[i * count + m] = child_value(m, best[hands[m]]);
+            } else {
+                double value = 0.;
+                for (std::size_t k = 0; k < n.nk; ++k) value += probability(n, m, k) * child_value(m, k);
+                values[i * count + m] = value;
+            }
+        }
+    }
+    double total = 0.;
+    for (auto m : pairs) total += weights[m] * values[root * count + m];
+    return total;
+}
 
 } // namespace
 
@@ -92,6 +156,8 @@ extern "C" std::int32_t gto_solve_river_tree(
     return riverbench::wasm_result::checked([&] {
         struct RNode : DecisionRows {
             int actor = -1;
+            bool terminal() const { return actor < 0; }
+            int decision_actor() const { return actor; }
             int term_kind = 0;
             int winner = 0;
             double inv0 = 0.0;
@@ -211,77 +277,18 @@ extern "C" std::int32_t gto_solve_river_tree(
             }
         }
 
-        auto best_response = [&](int target, bool constrained) -> double {
-            const std::size_t M = num_pairs;
-            std::vector<double> vs(num_nodes * M, 0.0), opp_r(num_nodes * M, 0.0);
-            for (std::size_t m = 0; m < M; ++m) opp_r[root_idx * M + m] = 1.0;
-            for (std::uint32_t ni = root_idx; ni < num_nodes; ++ni) {
-                const auto& n = nodes[ni];
-                if (n.actor < 0) continue;
-                for (std::size_t m = 0; m < M; ++m) {
-                    const double reach = opp_r[ni * M + m];
-                    const std::size_t st = static_cast<std::size_t>(n.actor == 0 ? pair_aa[m] : pair_bb[m]) * n.nk;
-                    for (std::size_t k = 0; k < n.nk; ++k) {
-                        const int child = node_children[n.child_off + k];
-                        opp_r[static_cast<std::size_t>(child) * M + m] = reach * (n.actor == target ? 1.0 : n.p[st + k]);
-                    }
-                }
-            }
-            const double sign = target == 0 ? 1.0 : -1.0;
-            for (std::uint32_t r = num_nodes; r > 0; --r) {
-                const std::uint32_t ni = r - 1;
-                const auto& n = nodes[ni];
-                if (n.actor < 0) {
-                    for (std::size_t m = 0; m < M; ++m) vs[ni * M + m] = sign * terminal_val(n, pair_ds[m]);
-                    continue;
-                }
-                if (n.actor != target) {
-                    for (std::size_t m = 0; m < M; ++m) {
-                        const std::size_t st = static_cast<std::size_t>(n.actor == 0 ? pair_aa[m] : pair_bb[m]) * n.nk;
-                        double v = 0.0;
-                        for (std::size_t k = 0; k < n.nk; ++k) {
-                            v += n.p[st + k] * vs[static_cast<std::size_t>(node_children[n.child_off + k]) * M + m];
-                        }
-                        vs[ni * M + m] = v;
-                    }
-                    continue;
-                }
-                std::vector<double> cf(n.H * n.nk, 0.0);
-                std::vector<std::size_t> pick(n.H, 0);
-                for (std::size_t m = 0; m < M; ++m) {
-                    const int h = target == 0 ? pair_aa[m] : pair_bb[m];
-                    const double w = pair_ww[m] * opp_r[ni * M + m];
-                    for (std::size_t k = 0; k < n.nk; ++k) {
-                        cf[static_cast<std::size_t>(h) * n.nk + k] += w * vs[static_cast<std::size_t>(node_children[n.child_off + k]) * M + m];
-                    }
-                }
-                for (std::size_t h = 0; h < n.H; ++h) {
-                    for (std::size_t k = 1; k < n.nk; ++k) {
-                        if (cf[h * n.nk + k] > cf[h * n.nk + pick[h]]) pick[h] = k;
-                    }
-                }
-                for (std::size_t m = 0; m < M; ++m) {
-                    const int h = target == 0 ? pair_aa[m] : pair_bb[m];
-                    if (constrained && frozen_mask[n.hand_off + h]) {
-                        double v = 0.0;
-                        const std::size_t base = static_cast<std::size_t>(h) * n.nk;
-                        for (std::size_t k = 0; k < n.nk; ++k) {
-                            v += frozen_probs[n.cell_off + base + k] * vs[static_cast<std::size_t>(node_children[n.child_off + k]) * M + m];
-                        }
-                        vs[ni * M + m] = v;
-                    } else {
-                        vs[ni * M + m] = vs[static_cast<std::size_t>(node_children[n.child_off + pick[h]]) * M + m];
-                    }
-                }
-            }
-            double total = 0.0;
-            for (std::size_t m = 0; m < M; ++m) total += pair_ww[m] * vs[root_idx * M + m];
-            return total;
+        auto best_response = [&](int target, bool constrained) {
+            auto probability = [&](const RNode& n, std::size_t m, std::size_t k) {
+                return n.p[(n.actor == 0 ? pair_aa[m] : pair_bb[m]) * n.nk + k];
+            };
+            return packed_best_response(nodes, root_idx, node_children, {pair_ww, num_pairs},
+                target == 0 ? pair_aa : pair_bb, target,
+                [&](const RNode& n, std::size_t m) { return terminal_val(n, pair_ds[m]); },
+                probability, constrained ? frozen_mask : nullptr);
         };
 
         const double nash_conv = std::max(0.0, best_response(0, false) + best_response(1, false));
-        bool any_frozen = false;
-        for (std::size_t h = 0; h < total_hands; ++h) if (frozen_mask[h]) { any_frozen = true; break; }
+        const bool any_frozen = std::ranges::any_of(std::span(frozen_mask, total_hands), std::identity{});
         const double constrained_nash_conv = any_frozen
             ? std::max(0.0, best_response(0, true) + best_response(1, true))
             : nash_conv;
@@ -327,6 +334,8 @@ extern "C" std::int32_t gto_solve_public_tree(
             int actor = 0;
             std::size_t child_off = 0;
             std::size_t aux_idx = 0;
+            bool terminal() const { return kind == 0; }
+            int decision_actor() const { return kind == 1 ? -1 : actor; }
         };
 
         std::vector<PNode> nodes(num_nodes);
@@ -479,67 +488,13 @@ extern "C" std::int32_t gto_solve_public_tree(
             }
         }
 
-        auto best_response = [&](int target) -> double {
-            std::vector<double> v(num_nodes * M, 0.0), cf_r(num_nodes * M, 0.0);
-            for (std::size_t m = 0; m < M; ++m) cf_r[root_idx * M + m] = 1.0;
-            for (std::uint32_t ni = root_idx; ni < num_nodes; ++ni) {
-                const auto& n = nodes[ni];
-                if (n.kind == 0) continue;
-                for (std::size_t m = 0; m < M; ++m) {
-                    const double r = cf_r[ni * M + m];
-                    const std::size_t st = static_cast<std::size_t>(n.actor == 0 ? pair_aa[m] : pair_bb[m]) * n.nk;
-                    for (std::size_t k = 0; k < n.nk; ++k) {
-                        const int child = node_children[n.child_off + k];
-                        cf_r[static_cast<std::size_t>(child) * M + m] =
-                            r * (n.kind == 1 ? q_prob(m, n, k) : (n.actor == target ? 1.0 : n.p[st + k]));
-                    }
-                }
-            }
-            const double sign = target == 0 ? 1.0 : -1.0;
-            for (std::uint32_t r = num_nodes; r > 0; --r) {
-                const std::uint32_t ni = r - 1;
-                const auto& n = nodes[ni];
-                const std::size_t base = static_cast<std::size_t>(ni) * M;
-                if (n.kind == 0) {
-                    for (std::size_t m = 0; m < M; ++m) v[base + m] = sign * term_val(n, m);
-                    continue;
-                }
-                if (n.kind == 1 || n.actor != target) {
-                    for (std::size_t m = 0; m < M; ++m) {
-                        const std::size_t st = static_cast<std::size_t>(n.actor == 0 ? pair_aa[m] : pair_bb[m]) * n.nk;
-                        double q = 0.0;
-                        for (std::size_t k = 0; k < n.nk; ++k) {
-                            const int child = node_children[n.child_off + k];
-                            q += (n.kind == 1 ? q_prob(m, n, k) : n.p[st + k]) * v[static_cast<std::size_t>(child) * M + m];
-                        }
-                        v[base + m] = q;
-                    }
-                } else {
-                    std::vector<double> values(n.H * n.nk, 0.0);
-                    std::vector<std::size_t> chosen(n.H, 0);
-                    for (std::size_t m = 0; m < M; ++m) {
-                        const int h = target == 0 ? pair_aa[m] : pair_bb[m];
-                        const double weight = pair_ww[m] * cf_r[base + m];
-                        for (std::size_t k = 0; k < n.nk; ++k) {
-                            const int child = node_children[n.child_off + k];
-                            values[static_cast<std::size_t>(h) * n.nk + k] += weight * v[static_cast<std::size_t>(child) * M + m];
-                        }
-                    }
-                    for (std::size_t h = 0; h < n.H; ++h) {
-                        for (std::size_t k = 1; k < n.nk; ++k) {
-                            if (values[h * n.nk + k] > values[h * n.nk + chosen[h]]) chosen[h] = k;
-                        }
-                    }
-                    for (std::size_t m = 0; m < M; ++m) {
-                        const int h = target == 0 ? pair_aa[m] : pair_bb[m];
-                        const int child = node_children[n.child_off + chosen[h]];
-                        v[base + m] = v[static_cast<std::size_t>(child) * M + m];
-                    }
-                }
-            }
-            double total = 0.0;
-            for (std::size_t m = 0; m < M; ++m) total += pair_ww[m] * v[root_idx * M + m];
-            return total;
+        auto best_response = [&](int target) {
+            auto probability = [&](const PNode& n, std::size_t m, std::size_t k) {
+                if (n.kind == 1) return q_prob(m, n, k);
+                return n.p[(n.actor == 0 ? pair_aa[m] : pair_bb[m]) * n.nk + k];
+            };
+            return packed_best_response(nodes, root_idx, node_children, {pair_ww, num_pairs},
+                target == 0 ? pair_aa : pair_bb, target, term_val, probability);
         };
 
         out_scalars[0] = oop_value;
