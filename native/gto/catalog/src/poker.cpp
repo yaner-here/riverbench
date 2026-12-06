@@ -1,4 +1,3 @@
-#include "sampling.hpp"
 #include <gto/sampled.hpp>
 #include <gto/replay.hpp>
 
@@ -20,11 +19,99 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 
 namespace gto::poker {
 namespace {
+
+// Apply to the signed sum of old regret and all counterfactual increments
+// for one round. The factors are computed once, outside the action loops.
+struct Round {
+    double positive = 1;
+    double negative = 1;
+    double average_weight = 1;
+
+    template<class Value>
+    Value finish(Value regret) const {
+        if (regret < 0 && negative == 0) return Value{0};
+        return static_cast<Value>(regret * (regret >= 0 ? positive : negative));
+    }
+};
+
+struct UpdateRule {
+    Round (*round)(double iteration);
+    double (*weight_through)(double iterations);
+};
+
+const UpdateRule vanilla{
+    [](double) -> Round { return {}; },
+    [](double t) { return t; }
+};
+
+// Regret matching+ clips after the round. Linear averaging uses delay zero.
+const UpdateRule plus{
+    [](double t) -> Round { return {1, 0, t}; },
+    [](double t) { return t * (t + 1) / 2; }
+};
+
+// DCFR(1.5, 0, 2). Accumulating t^2 times the realization plan is
+// equivalent, after normalization, to discounting past strategy sums.
+const UpdateRule discounted{
+    [](double t) -> Round {
+        const double power = t * std::sqrt(t);
+        return {power / (power + 1), .5, t * t};
+    },
+    [](double t) { return t * (t + 1) * (2 * t + 1) / 6; }
+};
+
+const UpdateRule& rule(Algorithm algorithm) {
+    switch (algorithm) {
+    case Algorithm::cfr: return vanilla;
+    case Algorithm::cfr_plus: return plus;
+    case Algorithm::dcfr: return discounted;
+    }
+    throw std::invalid_argument("unknown CFR regret update rule");
+}
+
+// Float storage still accumulates in double, while exact-regret backends
+// retain long-double precision. Input and output may be the same row.
+template<class Input, class Output>
+void regret_match(const Input* weights, Output* policy, std::size_t count) {
+    using Sum = std::common_type_t<Input, double>;
+    Sum total = 0;
+    for (std::size_t a = 0; a < count; ++a) total += std::max(Input{0}, weights[a]);
+    for (std::size_t a = 0; a < count; ++a)
+        policy[a] = static_cast<Output>(total > 0 ? std::max(Input{0}, weights[a]) / total : 1. / count);
+}
+
+std::size_t action_from_draw(const double* policy, std::size_t count, double draw) {
+    std::size_t last_positive = 0;
+    for (std::size_t a = 0; a < count; ++a) {
+        if (policy[a] <= 0) continue;
+        last_positive = a;
+        if ((draw -= policy[a]) < 0) break;
+    }
+    return last_positive;
+}
+
+using ChildValue = double (*)(void*, std::size_t);
+inline double external_action_values(const double* policy, double* values, std::size_t count,
+                                     void* context, ChildValue visit) {
+    double expected = 0;
+    for (std::size_t a = 0; a < count; ++a) {
+        values[a] = visit(context, a);
+        expected += policy[a] * values[a];
+    }
+    return expected;
+}
+
+template<class Visit>
+double external_action_values(const double* policy, double* values, std::size_t count, Visit visit) {
+    return external_action_values(policy, values, count, &visit,
+        [](void* ctx, std::size_t a) { return (*static_cast<Visit*>(ctx))(a); });
+}
 
 constexpr Chips maximum_table_chips = 1'000'000'000'000LL;
 constexpr std::size_t absent = std::numeric_limits<std::size_t>::max();
@@ -1261,7 +1348,7 @@ public:
     SampledTrainer(Builder& game, const SampleOptions& options)
         : game_(game), options_(options),
           algorithm_(options.cfr_plus && options.algorithm == Algorithm::vanilla ? Algorithm::cfr_plus : options.algorithm),
-          update_(riverbench::cfr::rule(algorithm_)), abstraction_(options.abstraction), random_(options.seed),
+          update_(rule(algorithm_)), abstraction_(options.abstraction), random_(options.seed),
           recall_(game.config_.seats.size(), {absent, absent}) {
         if (options_.iterations == 0 || options_.threads == 0 || options_.max_information_sets == 0 ||
             (!options_.uniform_private_ranges && options_.max_deal_attempts == 0)) {
@@ -1922,7 +2009,7 @@ private:
         work_ += amount;
     }
 
-    void finish_round(const riverbench::cfr::Round& round, double average_weight) {
+    void finish_round(const Round& round, double average_weight) {
         for (auto& row : rows_) {
             charge();
             if (!row.locked)
@@ -1939,7 +2026,7 @@ private:
     }
 
     static void normalize(const std::vector<double>& weights, std::vector<double>& out) {
-        riverbench::cfr::regret_match(weights.data(), out.data(), weights.size());
+        regret_match(weights.data(), out.data(), weights.size());
     }
 
     static double unit(std::mt19937_64& rng) { return static_cast<double>(rng() >> 11) * 0x1.0p-53; }
@@ -2122,7 +2209,7 @@ private:
     }
 
     static std::size_t sample_action(std::mt19937_64& rng, const std::vector<double>& policy) {
-        return riverbench::cfr::sample_action(policy.data(), policy.size(), unit(rng));
+        return action_from_draw(policy.data(), policy.size(), unit(rng));
     }
 
     double visit_serial(const State& state, std::size_t first, std::size_t traverser,
@@ -2165,7 +2252,7 @@ private:
         };
         if (next.player != traverser) return follow(sample_action(random_, row.profile));
         std::vector<double> values(options.size());
-        const auto expected = riverbench::cfr::external_action_values(row.profile.data(), values.data(), values.size(), follow);
+        const auto expected = external_action_values(row.profile.data(), values.data(), values.size(), follow);
         if (!row.locked) {
             for (std::size_t a = 0; a < options.size(); ++a) row.regret[a] += values[a] - expected;
         }
@@ -2262,7 +2349,7 @@ private:
 
         if (next.player != traverser) return follow(sample_action(rng, policy));
         std::vector<double> values(options.size());
-        const auto expected = riverbench::cfr::external_action_values(policy.data(), values.data(), values.size(), follow);
+        const auto expected = external_action_values(policy.data(), values.data(), values.size(), follow);
         if (is_pending) {
             if (!ctx.pending_rows[id].locked) {
                 auto& delta = ctx.pending_rows[id].regret_delta;
@@ -2278,7 +2365,7 @@ private:
     Builder& game_;
     const SampleOptions& options_;
     Algorithm algorithm_;
-    const riverbench::cfr::UpdateRule& update_;
+    const UpdateRule& update_;
     Abstraction abstraction_;
     std::mt19937_64 random_;
     std::vector<NodeLock> prepared_locks_;

@@ -1,4 +1,3 @@
-#include "rule.hpp"
 #include <gto/compact.hpp>
 
 #include "tree.hpp"
@@ -16,11 +15,49 @@
 #include <optional>
 #include <stdexcept>
 #include <thread>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 
 namespace gto::poker {
 namespace {
+
+// Apply to the signed sum of old regret and all counterfactual increments
+// for one round. The factors are computed once, outside the action loops.
+struct Round {
+    double positive = 1;
+    double negative = 1;
+    double average_weight = 1;
+
+    template<class Value>
+    Value finish(Value regret) const {
+        if (regret < 0 && negative == 0) return Value{0};
+        return static_cast<Value>(regret * (regret >= 0 ? positive : negative));
+    }
+};
+
+Round round_for(Algorithm algorithm, double t) {
+    switch (algorithm) {
+    case Algorithm::cfr: return {};
+    case Algorithm::cfr_plus: return {1, 0, t};
+    case Algorithm::dcfr: {
+        const double power = t * std::sqrt(t);
+        return {power / (power + 1), .5, t * t};
+    }
+    }
+    throw std::invalid_argument("unknown CFR regret update rule");
+}
+
+// Float storage still accumulates in double, while exact-regret backends
+// retain long-double precision. Input and output may be the same row.
+template<class Input, class Output>
+void regret_match(const Input* weights, Output* policy, std::size_t count) {
+    using Sum = std::common_type_t<Input, double>;
+    Sum total = 0;
+    for (std::size_t a = 0; a < count; ++a) total += std::max(Input{0}, weights[a]);
+    for (std::size_t a = 0; a < count; ++a)
+        policy[a] = static_cast<Output>(total > 0 ? std::max(Input{0}, weights[a]) / total : 1. / count);
+}
 
 using detail::CompactChanceKind;
 using detail::fixed_board_key;
@@ -408,14 +445,14 @@ struct Policy {
                 if (!locked_hands.empty() && locked_hands[h])
                     std::copy_n(locked_probs.data() + begin, actions, destination.data() + begin);
                 else
-                    riverbench::cfr::regret_match(source.data() + begin, destination.data() + begin, actions);
+                    regret_match(source.data() + begin, destination.data() + begin, actions);
             }
         };
         if (single_precision) fill(use_average ? average_f : regrets_f, current_f);
         else fill(use_average ? average : regrets, current);
     }
 
-    void post_iteration(const riverbench::cfr::Round& round) {
+    void post_iteration(const Round& round) {
         if (actions == 0) return;
         const auto update = [&](auto& storage) {
             for (std::size_t h = 0; h < storage.size() / actions; ++h) {
@@ -474,7 +511,7 @@ public:
         const bool river_parallel_players = (tree_.board_size == 5 && pool_.lanes() >= 2);
         const std::size_t target = std::min(options_.iterations, completed_iterations_ + batch_iterations);
         while (completed_iterations_ < target) {
-            round_ = riverbench::cfr::rule(options_.algorithm).round(++completed_iterations_);
+            round_ = round_for(options_.algorithm, ++completed_iterations_);
             refresh(false);
             if (river_parallel_players) {
                 std::array<std::size_t, 2> lane_work{0, 0};
@@ -1103,7 +1140,7 @@ private:
     std::size_t work_ = 0;
     std::size_t locked_info_sets_ = 0;
     std::size_t completed_iterations_ = 0;
-    riverbench::cfr::Round round_;
+    Round round_;
     bool finalized_ = false;
     long double normalization_ = 0;
 };

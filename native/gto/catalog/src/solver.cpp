@@ -1,7 +1,6 @@
 #include <gto/solver.hpp>
 
 #include "exact.hpp"
-#include "rule.hpp"
 #include "bounds.hpp"
 
 #include <algorithm>
@@ -15,10 +14,48 @@
 #include <numeric>
 #include <stdexcept>
 #include <thread>
+#include <type_traits>
 #include <utility>
 
 namespace gto {
 namespace {
+
+// Apply to the signed sum of old regret and all counterfactual increments
+// for one round. The factors are computed once, outside the action loops.
+struct Round {
+    double positive = 1;
+    double negative = 1;
+    double average_weight = 1;
+
+    template<class Value>
+    Value finish(Value regret) const {
+        if (regret < 0 && negative == 0) return Value{0};
+        return static_cast<Value>(regret * (regret >= 0 ? positive : negative));
+    }
+};
+
+Round round_for(Algorithm algorithm, double t) {
+    switch (algorithm) {
+    case Algorithm::cfr: return {};
+    case Algorithm::cfr_plus: return {1, 0, t};
+    case Algorithm::dcfr: {
+        const double power = t * std::sqrt(t);
+        return {power / (power + 1), .5, t * t};
+    }
+    }
+    throw std::invalid_argument("unknown CFR regret update rule");
+}
+
+// Float storage still accumulates in double, while exact-regret backends
+// retain long-double precision. Input and output may be the same row.
+template<class Input, class Output>
+void regret_match(const Input* weights, Output* policy, std::size_t count) {
+    using Sum = std::common_type_t<Input, double>;
+    Sum total = 0;
+    for (std::size_t a = 0; a < count; ++a) total += std::max(Input{0}, weights[a]);
+    for (std::size_t a = 0; a < count; ++a)
+        policy[a] = static_cast<Output>(total > 0 ? std::max(Input{0}, weights[a]) / total : 1. / count);
+}
 
 constexpr auto missing = std::numeric_limits<std::size_t>::max();
 constexpr double probability_tolerance = 1e-9;
@@ -282,7 +319,7 @@ std::vector<std::vector<Value>> zero_profile(const Tree& tree) {
 
 template<class Value>
 void normalize(const std::vector<Value>& weights, std::vector<double>& out) {
-    riverbench::cfr::regret_match(weights.data(), out.data(), weights.size());
+    regret_match(weights.data(), out.data(), weights.size());
 }
 
 LockedTable parse_locks(const Tree& tree, const std::vector<InformationSetLock>& locks, std::size_t& count) {
@@ -440,7 +477,7 @@ struct CfrPass {
     }
 };
 
-void post_iteration_regrets(Regrets& regrets, const LockedTable& locks, const riverbench::cfr::Round& round) {
+void post_iteration_regrets(Regrets& regrets, const LockedTable& locks, const Round& round) {
     if (round.positive == 1 && round.negative == 1) return;
     for (std::size_t g = 0; g < regrets.size(); ++g) {
         if (locks[g]) continue;
@@ -691,7 +728,7 @@ SolveResult detail::solve_with_deal_weights(const Game& game, const SolveOptions
         PlayerWorkers training_workers(training_lanes, active_players.size());
         std::vector<std::vector<RegretBounds>> scratch(training_lanes, std::vector<RegretBounds>(game.nodes.size()));
         for (std::size_t iteration = 0; iteration < options.iterations; ++iteration) {
-            const auto round = riverbench::cfr::rule(options.algorithm).round(iteration + 1);
+            const auto round = round_for(options.algorithm, iteration + 1);
             for (std::size_t group = 0; group < profile.size(); ++group) {
                 if (locks[group]) profile[group] = *locks[group];
                 else normalize(regret[group], profile[group]);

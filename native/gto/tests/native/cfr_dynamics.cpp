@@ -1,4 +1,4 @@
-#include "algorithms/dynamics.hpp"
+#include "algorithms/cfr.cpp"
 #include "parse.hpp"
 #include "internal.hpp"
 #include <fstream>

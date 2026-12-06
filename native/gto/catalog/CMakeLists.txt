@@ -25,9 +25,8 @@ add_library(catalog_engine STATIC
   src/profiles.cpp
   src/compact.cpp
 )
-target_link_libraries(catalog_engine PUBLIC cfr_algorithms)
 target_compile_features(catalog_engine PUBLIC cxx_std_17)
-target_include_directories(catalog_engine PUBLIC include)
+target_include_directories(catalog_engine PUBLIC include "${CMAKE_CURRENT_SOURCE_DIR}/../include")
 target_include_directories(catalog_engine SYSTEM PRIVATE "${exact_headers}")
 if(NOT EMSCRIPTEN)
   target_link_libraries(catalog_engine PUBLIC Threads::Threads)

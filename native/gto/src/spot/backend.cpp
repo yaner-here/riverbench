@@ -6,10 +6,9 @@ namespace riverbench::spot {
 using namespace solver;
 
 #ifdef RIVER_ENABLE_CFR
-Backend cfr_backend(SolveOptions options);
-Backend cfr_plus_backend(SolveOptions options);
-Backend dcfr_backend(SolveOptions options);
-Backend mccfr_backend(SolveOptions options, bool opening);
+Backend cfr_backend(SolveOptions options, SamplingMode sampling);
+Backend cfr_plus_backend(SolveOptions options, SamplingMode sampling);
+Backend dcfr_backend(SolveOptions options, SamplingMode sampling);
 #endif
 
 namespace {
@@ -50,15 +49,15 @@ Backend select(std::string_view name, SolveOptions options, SamplingMode samplin
     if (sampling != SamplingMode::none && name != "mccfr")
         throw Error{ErrorCode::invalid_input, "sampling mode requires the mccfr backend"};
 #ifdef RIVER_ENABLE_CFR
-    if (name == "mccfr") {
-        return mccfr_backend(options, sampling == SamplingMode::opening);
-    }
-    if (const auto algorithm = parse_algorithm(name)) {
+    const auto algorithm = name == "mccfr" ? std::optional<Algorithm>{options.algorithm} : parse_algorithm(name);
+    if (name == "mccfr" && sampling == SamplingMode::none) sampling = SamplingMode::general;
+    if (algorithm) {
         switch (*algorithm) {
-        case Algorithm::cfr: return cfr_backend(options);
-        case Algorithm::cfr_plus: return cfr_plus_backend(options);
-        case Algorithm::dcfr: return dcfr_backend(options);
+        case Algorithm::cfr: return cfr_backend(options, sampling);
+        case Algorithm::cfr_plus: return cfr_plus_backend(options, sampling);
+        case Algorithm::dcfr: return dcfr_backend(options, sampling);
         }
+        throw Error{ErrorCode::invalid_input, "unknown MCCFR update rule"};
     }
 #endif
 #ifdef RIVER_CUSTOM_SPOT_BACKEND

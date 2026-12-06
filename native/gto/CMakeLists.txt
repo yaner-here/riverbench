@@ -12,12 +12,9 @@ target_include_directories(river_gto_input PUBLIC src)
 target_link_libraries(river_gto_input PUBLIC river_gto)
 
 if(RIVER_ENABLE_CFR)
-  add_library(cfr_algorithms STATIC src/algorithms/rule.cpp src/algorithms/sampling.cpp)
-  target_compile_features(cfr_algorithms PUBLIC cxx_std_17)
-  target_include_directories(cfr_algorithms PUBLIC include INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/src/algorithms")
   target_sources(river_gto PRIVATE
     src/spot/dealer.cpp
-    src/algorithms/cfr.cpp src/algorithms/cfr_plus.cpp src/algorithms/dcfr.cpp src/algorithms/mccfr.cpp)
+    src/algorithms/cfr.cpp src/algorithms/cfr_plus.cpp src/algorithms/dcfr.cpp)
   target_compile_definitions(river_gto PRIVATE RIVER_ENABLE_CFR)
   add_subdirectory(catalog EXCLUDE_FROM_ALL)
 endif()
@@ -34,8 +31,7 @@ if(EMSCRIPTEN)
     _gto_rank_hand _gto_solve_full_tree)
   if(RIVER_ENABLE_CFR)
     target_sources(river-gto-wasm PRIVATE src/wasm/packed.cpp catalog/src/preflop.cpp)
-    target_link_libraries(river-gto-wasm PRIVATE catalog_engine cfr_algorithms)
-    target_compile_options(cfr_algorithms PRIVATE -fwasm-exceptions -msimd128)
+    target_link_libraries(river-gto-wasm PRIVATE catalog_engine)
     list(APPEND exports _gto_solve_river_tree _gto_solve_public_tree
       _gto_compact_create _gto_compact_step _gto_compact_is_done _gto_compact_finalize _gto_compact_destroy
       _gto_sample_preflop _gto_sample_preflop_create _gto_sample_preflop_step _gto_sample_preflop_report _gto_sample_preflop_destroy)
