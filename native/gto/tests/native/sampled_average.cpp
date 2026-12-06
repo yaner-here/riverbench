@@ -1,5 +1,5 @@
-#include "cfr/rounds.hpp"
-#include "cfr/rule.hpp"
+#include "algorithms/rounds.hpp"
+#include "algorithms/rule.hpp"
 
 #include <array>
 #include <cmath>

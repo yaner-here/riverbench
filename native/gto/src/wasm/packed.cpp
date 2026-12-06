@@ -1,5 +1,5 @@
 #include "result.hpp"
-#include "cfr/rule.hpp"
+#include "algorithms/rule.hpp"
 #include <algorithm>
 #include <cstdint>
 #include <vector>

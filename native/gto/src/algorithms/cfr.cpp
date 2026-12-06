@@ -3,7 +3,7 @@
 #include "solver.hpp"
 #include <random>
 #ifdef RIVER_CFR_DYNAMICS
-#include "cfr/dynamics.hpp"
+#include "dynamics.hpp"
 #endif
 
 namespace riverbench::solver::impl {

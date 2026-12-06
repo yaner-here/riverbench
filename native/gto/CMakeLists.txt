@@ -12,9 +12,9 @@ target_include_directories(river_gto_input PUBLIC src)
 target_link_libraries(river_gto_input PUBLIC river_gto)
 
 if(RIVER_ENABLE_CFR)
-  add_library(cfr_algorithms STATIC src/cfr/rule.cpp src/cfr/sampling.cpp)
+  add_library(cfr_algorithms STATIC src/algorithms/rule.cpp src/algorithms/sampling.cpp)
   target_compile_features(cfr_algorithms PUBLIC cxx_std_17)
-  target_include_directories(cfr_algorithms PUBLIC include INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/src/cfr")
+  target_include_directories(cfr_algorithms PUBLIC include INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/src/algorithms")
   target_sources(river_gto PRIVATE
     src/spot/dealer.cpp
     src/algorithms/cfr.cpp src/algorithms/cfr_plus.cpp src/algorithms/dcfr.cpp src/algorithms/mccfr.cpp)
