@@ -1,4 +1,4 @@
-#include "solver.hpp"
+#include "spot/solve.hpp"
 #include "internal.hpp"
 #include <new>
 
@@ -6,6 +6,38 @@ namespace riverbench::spot {
 using namespace solver;
 
 #ifdef RIVER_ENABLE_CFR
+Backend exact_backend(const SolveOptions& options, impl::ExactFactory& create) {
+    return [options, &create](const Problem& problem, Progress progress) {
+        auto session = create(problem, options, false, progress);
+        session->step(options.budget.iterations);
+        auto solved = session->finalize();
+        Policy policy;
+        for (auto& row : solved.strategy)
+            if (row.decision.seat == problem.state.actor && row.decision.history.empty())
+                policy.rows.push_back(std::move(row));
+        policy.nash_conv = solved.evaluation.nash_conv;
+        policy.stop_reason = solved.stop_reason;
+        policy.iterations = solved.iterations_completed;
+        policy.nodes = solved.nodes;
+        policy.joint_hands = solved.joint_hands;
+        if (options.algorithm != Algorithm::cfr_plus) policy.cfr_update = solved.cfr_update;
+        return policy;
+    };
+}
+
+Policy SampledSolveResult::into_policy(const SolveOptions& options, bool opening_model) && {
+    Policy policy;
+    policy.rows = std::move(rows);
+    policy.nodes = nodes;
+    policy.iterations = completed_rounds ? completed_rounds : options.budget.iterations;
+    policy.stop_reason = target_reached ? StopReason::target_reached : StopReason::iteration_limit;
+    if (model_nash_conv && model_nash_conv->exhaustive) policy.nash_conv = model_nash_conv->value;
+    opening = opening_model;
+    update_rule = algorithm_name(options.algorithm, "vanilla");
+    policy.sampling.emplace(std::move(static_cast<SamplingEvidence&>(*this)));
+    return policy;
+}
+
 Backend cfr_backend(SolveOptions options, SamplingMode sampling);
 Backend cfr_plus_backend(SolveOptions options, SamplingMode sampling);
 Backend dcfr_backend(SolveOptions options, SamplingMode sampling);

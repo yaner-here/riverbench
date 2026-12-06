@@ -279,7 +279,7 @@ function finalizeInstance(instance: WebAssembly.Instance): GtoWasmExports {
   const exports = instance.exports as unknown as GtoWasmExports
   exports._initialize?.()
   if (exports.gto_engine_abi?.() !== 0x43505018) {
-    throw new Error('C++17 GTO WASM version mismatch. Refresh the page.')
+    throw new Error('C++23 GTO WASM version mismatch. Refresh the page.')
   }
   cachedExports = exports
   return exports
@@ -537,7 +537,7 @@ export function createCompactWasmSession(
       if (trace) trace.outputJson = jsonText
       const result = JSON.parse(jsonText) as CompactSolveOutput
       if (result.engine !== 'cpp17' || !Object.hasOwn(WASM_STOP_LABELS, result.stop_reason)) {
-        throw new Error('Invalid C++17 WASM solve result')
+        throw new Error('Invalid C++23 WASM solve result')
       }
       return result
     },

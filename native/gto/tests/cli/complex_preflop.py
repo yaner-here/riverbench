@@ -1,6 +1,6 @@
 """Verify the six-seat squeeze against exhaustive, independent 52-card enumeration.
 
-Run python3 tests/cli/complex_preflop.py build/river-gto; only a C++17 compiler
+Run python3 tests/cli/complex_preflop.py build/river-gto; only a C++23 compiler
 and standard Python are required. Fixed hole cards include known folded cards.
 """
 import json
@@ -52,7 +52,7 @@ def root_actions(result):
 def compile_reference():
     with tempfile.TemporaryDirectory() as tmp:
         exe = Path(tmp) / "oracle"
-        subprocess.run([*shlex.split(os.environ.get("CXX","c++")), "-std=c++17", "-O2",
+        subprocess.run([*shlex.split(os.environ.get("CXX","c++")), "-std=c++23", "-O2",
                         str(ROOT / "tests/native/complex_preflop_oracle.cpp"), "-o", exe], check=True)
         return subprocess.check_output([exe], text=True)
 

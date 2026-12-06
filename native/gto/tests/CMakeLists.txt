@@ -48,7 +48,7 @@ python_suite(cfr-iteration-policies "accuracy;mathematics" cli/cfr_iteration_pol
              "${CMAKE_CURRENT_SOURCE_DIR}/examples/river/river-lp-blockers.spot.gto")
 
 add_executable(river-preflop-oracle native/complex_preflop_oracle.cpp)
-target_compile_features(river-preflop-oracle PRIVATE cxx_std_17)
+target_compile_features(river-preflop-oracle PRIVATE cxx_std_23)
 python_suite(complex-preflop "accuracy;preflop" cli/complex_preflop $<TARGET_FILE:river-preflop-oracle>)
 python_suite(exact_checkdown "accuracy;preflop" cli/exact_checkdown $<TARGET_FILE:river-preflop-oracle>)
 python_suite(public_bench "accuracy;published;reference_published" cli/public_bench)

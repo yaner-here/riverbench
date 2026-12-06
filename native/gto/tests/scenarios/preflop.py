@@ -174,7 +174,7 @@ def full_deck_counts(ranges, oracle):
         if oracle is None:
             oracle = Path(tmp) / "rank-oracle"
             source = Path(__file__).resolve().parents[1] / "native" / "complex_preflop_oracle.cpp"
-            subprocess.run([*shlex.split(os.getenv("CXX","c++")),"-O2","-std=c++17",source,"-o",oracle],check=True)
+            subprocess.run([*shlex.split(os.getenv("CXX","c++")),"-O2","-std=c++23",source,"-o",oracle],check=True)
         text = subprocess.check_output([oracle,"--heads-up"],input=request,text=True,timeout=120)
     counts = {}
     for row in text.splitlines():

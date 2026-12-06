@@ -48,6 +48,30 @@ struct Deal {
 constexpr int exact_hand_keys = 52 * 52;
 using ContinuationKeys = std::vector<std::array<int, exact_hand_keys>>;
 
+using Payoffs = std::array<double, max_seats>;
+struct Terminal {
+    explicit Terminal(Table state);
+    Mask payoff_key(const RankBySeat& ranks) const;
+    Payoffs payout(const Problem& problem, const RankBySeat& ranks) const;
+    std::pair<double,double> payout_bounds(const Problem& problem, unsigned seat) const;
+    double payoff(const Problem& problem, const Deal& deal, unsigned seat);
+    std::unordered_map<Mask, Payoffs> cache;
+
+private:
+    Table table;
+    unsigned live_mask = 0;
+    bool single_winner_set = true;
+};
+
+constexpr std::size_t opening_seats = 6;
+struct OpeningDeal {
+    std::array<unsigned, opening_seats> hands{};
+    std::array<int, opening_seats> ranks{};
+};
+unsigned holdem_class(unsigned a, unsigned b);
+OpeningDeal draw_opening(Random& random);
+void validate_opening(const Problem& problem);
+
 struct WeightedDeal {
     Deal deal;
     double weight;
@@ -119,5 +143,93 @@ private:
     std::array<std::vector<Holding>, max_seats> ranges;
     std::vector<unsigned> weighted, uniform, alive;
 };
+
+}
+
+namespace riverbench::solver::impl {
+
+struct SolveWork {
+    const Budget& budget;
+    void (*progress)(unsigned);
+    std::uint64_t count = 0;
+    static constexpr unsigned model_ready=1, deals_ready=5, tree_ready=10, samples_ready=25, payoffs_ready=35;
+    unsigned last_percent = model_ready;
+
+    static void limit(std::uint64_t value, std::optional<std::uint64_t> maximum, const char* name) {
+        if (maximum && value > *maximum) fail(ErrorCode::budget_exceeded, std::string(name) + " budget exceeded");
+    }
+    void tick() { limit(++count, budget.max_work, "work"); }
+    void report(unsigned start, unsigned end, double completed, double total);
+};
+
+struct PrivateDeal {
+    std::array<int,10> hands{};
+    Mask holes = 0;
+    long double log_weight = 0;
+    double prior = 0;
+};
+
+// Legal private deals, their runouts, and chip or prize payouts for terminal tables.
+class Showdown {
+public:
+    Showdown(const Problem& problem, const SolveOptions& options, SolveWork& meter);
+    const Mask deck, root_board;
+    std::vector<PrivateDeal> worlds;
+    Cards fixed_checkdown;
+
+    bool integrated_checkdown() const { return o.checkdown_samples || o.checkdown_exact; }
+    bool can_collapse_checkdown() const;
+    void prepare_deals();
+    std::optional<int> terminal(const Table& table);
+    void prepare_checkdown();
+    void prepare_river_payoffs(size_t passes, size_t nodes);
+    void populate_river_world(size_t w);
+    void finish_river_pass() { cold_river_showdowns.clear(); }
+    std::array<double,10> payoff(int table_id,int wi);
+    double equity(int wi,Mask board,int seat);
+    std::uint64_t final_equity_work_bound() const;
+
+private:
+    using BoardRanks = std::array<int,10>;
+    using RankOrders = std::vector<std::pair<Mask,std::size_t>>;
+    struct ShowdownValues {
+        std::array<double,10> uncontested{};
+        std::vector<double> by_world;
+    };
+    const Problem& p;
+    const SolveOptions& o;
+    SolveWork& meter;
+    const size_t n;
+    std::array<double,11> deal_candidates{};
+    double checked_deals = 0;
+    std::vector<Table> terminal_tables;
+    std::vector<ShowdownValues> showdown_values;
+    std::vector<size_t> cold_river_showdowns;
+    std::unordered_map<std::string,int> rank_cache;
+    std::map<std::pair<int,int>,std::array<double,10>> payoff_cache;
+    std::map<std::tuple<int,Mask,int>,double> equity_cache;
+
+    void report_checked_deals(double count);
+    void enumerate(size_t seat,PrivateDeal& w,Mask board);
+    void find_fixed_checkdown();
+    int hand_rank(int seat,int hand,const Cards& b);
+    std::array<int,4> canonical_suits(const PrivateDeal& world) const;
+    std::vector<BoardRanks> sample_boards(const PrivateDeal& world,
+                                        const std::vector<std::array<int,52>>& shuffled_decks);
+    RankOrders rank_orders(const std::vector<BoardRanks>& boards,Mask live_seats) const;
+    void prepare_exact_showdown_values();
+    void prepare_showdown_values();
+};
+
+void for_each_runout(Mask eligible, int count, auto&& visit_cards){
+    Cards cards;
+    auto visit=[&](auto&& self,int start,int left,Mask added)->void{
+        if(left==0){visit_cards(cards,added);return;}
+        for(int i=start;i<=52-left;++i)if(eligible&(Mask{1}<<i)){
+            cards.push_back(code(i));self(self,i+1,left-1,added|(Mask{1}<<i));cards.pop_back();
+        }
+    };
+    visit(visit,0,count,0);
+}
 
 }

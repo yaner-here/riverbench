@@ -495,7 +495,7 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
     expect(strict.rows).toEqual(disabled.rows)
   })
 
-  test('C++17 Compact WASM advances the same bounded turn solve in batches', () => {
+  test('C++23 Compact WASM advances the same bounded turn solve in batches', () => {
     const model = readFileSync(new URL('../../../native/gto/tests/examples/turn/turn-two-rivers.spot.gto', import.meta.url), 'utf8')
       .replace(/^(limits \d+ \d+ \d+ )\d+/m, (_, limits: string) => `${limits}0`)
     const wasm = getGtoWasmSync()

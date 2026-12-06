@@ -10,6 +10,7 @@ using riverbench::solver::impl::sampling::AverageStrategyPath;
 // the lazy sparse update with a dense loop through 13 signed/zero increments.
 bool sparse_dcfr_matches_dense() {
     using namespace riverbench::solver::impl::sampling;
+    using riverbench::solver::impl::regret_match;
     SampledRounds rounds;
     RegretStamp last;
     std::array<float, 3> sparse{};

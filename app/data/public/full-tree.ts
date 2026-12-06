@@ -109,7 +109,7 @@ export function solveFullTree(plan: FullTreePlan, wasm: GtoWasmExports, onProgre
     Boolean(result.sampledPreflop) !== Boolean(plan.sampledOpening) ||
     Boolean(result.sampledStudy) !== Boolean(plan.sampledStudy) ||
     !Object.hasOwn(WASM_STOP_LABELS, result.stopReason)) {
-    throw new Error('C++17 WASM 没有返回当前模型的根节点策略。')
+    throw new Error('C++23 WASM 没有返回当前模型的根节点策略。')
   }
   return result as FullTreeResult
 }
@@ -150,7 +150,7 @@ export function solveSpotPolicy(plan: SpotPolicyPlan, wasm: SpotWasmExports, onP
     const result = JSON.parse(outputJson) as Omit<SpotPolicyResult, 'elapsedMs'>
     if (result.engine !== 'cpp17' || result.algorithm !== plan.backend || !Array.isArray(result.rows) || !result.rows.length ||
       !(result.stopReason === 'completed' || Object.hasOwn(WASM_STOP_LABELS, result.stopReason))) {
-      throw new Error('C++17 WASM 没有返回当前模型的根节点策略。')
+      throw new Error('C++23 WASM 没有返回当前模型的根节点策略。')
     }
     const suitMap = plan.canonicalSuitToOriginal
     if (suitMap) {

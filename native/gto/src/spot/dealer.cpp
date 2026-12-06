@@ -1,6 +1,112 @@
 #include "dealer.hpp"
+#include <bit>
+#include <span>
 
 namespace riverbench::solver::impl::sampled_spot {
+
+Terminal::Terminal(Table state) : table(std::move(state)) {
+    std::optional<Chips> paid;
+    for (unsigned seat = 0; seat < table.seats.size(); ++seat) {
+        const auto& player = table.seats[seat];
+        if (player.folded) continue;
+        const auto amount = player.committed - player.dead_committed;
+        if (paid && *paid != amount) single_winner_set = false;
+        paid = amount;
+        live_mask |= 1u << seat;
+    }
+}
+
+Mask Terminal::payoff_key(const RankBySeat& ranks) const {
+    const auto n = table.seats.size();
+    Mask key = 0;
+    if (single_winner_set) {
+        int best = -1;
+        for (unsigned s = 0; s < n; ++s) if (live_mask & (1u << s)) {
+            if (ranks[s] > best) { key = 0; best = ranks[s]; }
+            if (ranks[s] == best) key |= Mask{1} << s;
+        }
+    } else {
+        for (unsigned s = 0; s < n; ++s) if (live_mask & (1u << s)) {
+            unsigned beaten = 0;
+            for (unsigned q = 0; q < n; ++q)
+                if ((live_mask & (1u << q)) && ranks[q] < ranks[s]) ++beaten;
+            key |= Mask{beaten} << (s * 4);
+        }
+    }
+    return key;
+}
+
+Payoffs Terminal::payout(const Problem& problem, const RankBySeat& ranks) const {
+    const auto n = table.seats.size();
+    const Ranks actual(ranks.begin(), ranks.begin() + n);
+    const bool showdown = std::popcount(live_mask) > 1;
+    const auto result = settle(problem, table, actual, showdown);
+    Payoffs values{};
+    std::copy_n(result.begin(), n, values.begin());
+    return values;
+}
+
+std::pair<double,double> Terminal::payout_bounds(const Problem& problem, unsigned seat) const {
+    // Cash utility is monotone in a seat's own rank, including side pots.
+    RankBySeat ranks;
+    ranks.fill(1);
+    ranks[seat] = 0;
+    const auto low = payout(problem, ranks)[seat];
+    ranks[seat] = 2;
+    return {low, payout(problem, ranks)[seat]};
+}
+
+double Terminal::payoff(const Problem& problem, const Deal& deal, unsigned seat) {
+    const auto value = [&](const RankBySeat& ranks) {
+        auto [it, inserted] = cache.try_emplace(payoff_key(ranks));
+        if (inserted) it->second = payout(problem, ranks);
+        return it->second[seat];
+    };
+    double sum = value(deal.ranks[3]);
+    if (deal.extra_count == 0 || std::popcount(live_mask) <= 1) return sum;
+    for (unsigned i = 0; i < deal.extra_count; ++i) sum += value(deal.extra_showdowns[i]);
+    return sum / (1 + deal.extra_count);
+}
+
+unsigned holdem_class(unsigned a, unsigned b) {
+    const auto high = std::max(a, b) / 4;
+    const auto low = std::min(a, b) / 4;
+    return a % 4 == b % 4 ? high * 13 + low : low * 13 + high;
+}
+
+OpeningDeal draw_opening(Random& random) {
+    std::array<unsigned, 52> deck;
+    std::ranges::iota(deck, 0u);
+    for (unsigned i = 0; i < 2 * opening_seats + 5; ++i)
+        std::swap(deck[i], deck[i + random.index(52 - i)]);
+
+    Mask board = 0;
+    for (unsigned i = 2 * opening_seats; i < 2 * opening_seats + 5; ++i) board |= suit_bit(deck[i]);
+    OpeningDeal deal;
+    for (unsigned seat = 0; seat < opening_seats; ++seat) {
+        const auto a = deck[2 * seat], b = deck[2 * seat + 1];
+        deal.hands[seat] = holdem_class(a, b);
+        deal.ranks[seat] = holdem_rank(board | suit_bit(a) | suit_bit(b));
+    }
+    return deal;
+}
+
+void validate_opening(const Problem& problem) {
+    validate(problem);
+    require(problem.variant == Variant::nlhe && problem.state.board.empty() && problem.state.actor &&
+        problem.state.raises_this_street == 0 && problem.runout_deck.empty() && problem.seats.size() == opening_seats &&
+        std::holds_alternative<ChipEv>(problem.utility) && problem.locks.empty(), "unsupported sampled opening model");
+    const auto stack = problem.seats.front().behind + problem.seats.front().committed;
+    for (const auto& seat : problem.seats)
+        require(!seat.folded && seat.range.empty() && seat.behind + seat.committed == stack &&
+            !seat.last_acted_price && !seat.dead_committed && seat.committed == seat.street_committed,
+            "sampled opening requires uniform ranges and equal starting stacks");
+    for (std::size_t street = 1; street < problem.sizing.size(); ++street) {
+        const auto& sizing = problem.sizing[street];
+        require(sizing.bets.empty() && sizing.raises.empty() && !sizing.oop_bets && !sizing.ip_bets &&
+            !sizing.oop_raises && !sizing.ip_raises, "sampled opening requires checkdown after preflop");
+    }
+}
 
 int omaha_class(const Hole& hand, int count) {
     std::array<int, 13> faces{};
@@ -341,6 +447,472 @@ Mask Dealer::draw_group(Deal& dealt, Random& random, std::size_t begin, std::siz
         const auto right = draw_group(dealt, random, mid, end, work);
         if (!(left & right)) return left | right;
     }
+}
+
+}
+
+namespace riverbench::solver::impl {
+
+void SolveWork::report(unsigned start,unsigned end,double completed,double total){
+    const auto percent=std::min(99u,start+unsigned((end-start)*completed/total));
+    if(percent>last_percent){
+        last_percent=percent;
+        progress(percent);
+    }
+}
+
+Showdown::Showdown(const Problem& problem, const SolveOptions& options, SolveWork& meter)
+    : deck(problem.runout_deck.empty() ? (Mask{1} << 52) - 1 : mask(problem.runout_deck)),
+      root_board(mask(problem.state.board)), p(problem), o(options), meter(meter), n(problem.seats.size()) {}
+
+void Showdown::prepare_deals() {
+    find_fixed_checkdown();
+    if(meter.progress){
+        deal_candidates[n]=1;
+        for(size_t seat=n;seat>0;--seat){
+            deal_candidates[seat-1]=deal_candidates[seat]*std::max(size_t(1),p.seats[seat-1].range.size());
+        }
+    }
+    PrivateDeal w;enumerate(0,w,root_board);
+    if(worlds.empty())fail(ErrorCode::no_legal_deal,"no compatible hole cards and runout");
+    long double largest=worlds.front().log_weight,total=0;
+    for(auto& x:worlds)largest=std::max(largest,x.log_weight);
+    for(auto& x:worlds)total+=std::exp(x.log_weight-largest);
+    for(auto& x:worlds)x.prior=double(std::exp(x.log_weight-largest)/total);
+}
+
+std::optional<int> Showdown::terminal(const Table& table) {
+    if (table.s.actor) return {};
+    const bool contested = live(table) > 1;
+    if (contested && table.s.board.size() < 5 && fixed_checkdown.empty() && !integrated_checkdown()) return {};
+    auto& board = terminal_tables.emplace_back(table).s.board;
+    if (contested) board.insert(board.end(), fixed_checkdown.begin(), fixed_checkdown.end());
+    return int(terminal_tables.size() - 1);
+}
+
+void Showdown::prepare_checkdown() {
+    if (o.checkdown_exact) prepare_exact_showdown_values();
+    else if (o.checkdown_samples) prepare_showdown_values();
+}
+
+void Showdown::report_checked_deals(double count){
+    checked_deals+=count;
+    meter.report(SolveWork::model_ready,SolveWork::deals_ready,checked_deals,deal_candidates[0]);
+}
+
+void Showdown::enumerate(size_t seat,PrivateDeal& w,Mask board){
+    meter.tick();
+    if(seat==n){
+        const int remaining = std::popcount(deck & ~(w.holes | board));
+        if(remaining>=int(5-p.state.board.size())){
+            SolveWork::limit(worlds.size()+1,o.budget.max_joint_hands,"joint hands");
+            worlds.push_back(w);
+        }
+        if(meter.progress)report_checked_deals(1);
+        return;
+    }
+    auto& range=p.seats[seat].range;
+    if(range.empty()){w.hands[seat]=-1;enumerate(seat+1,w,board);return;}
+    for(size_t k=0;k<range.size();++k){
+        Mask bits=mask(range[k].cards);
+        if(bits&(w.holes|board)){
+            // One blocker rules out every continuation of this partial deal.
+            if(meter.progress)report_checked_deals(deal_candidates[seat+1]);
+            continue;
+        }
+        auto saved=w.log_weight;
+        w.hands[seat]=int(k);w.holes|=bits;w.log_weight+=std::log(static_cast<long double>(range[k].weight));
+        enumerate(seat+1,w,board);
+        w.holes^=bits;w.log_weight=saved;
+    }
+}
+
+bool Showdown::can_collapse_checkdown() const {
+    if(!o.initial_street_only)return false;
+    for(const auto& lock:p.locks){
+        if(!o.checkdown_exact&&o.mode==Mode::full_tree)return false;
+        for(const auto& step:lock.history)if(std::holds_alternative<DealCards>(step))return false;
+    }
+    const auto next_street=street(p.state.board.size())+1;
+    for(int st=next_street;st<=3;++st){
+        const auto& sizing=p.sizing[st];
+        if(sizing.max_raises==0)continue;
+        if(!sizing.bets.empty()||(sizing.oop_bets&&!sizing.oop_bets->empty())||
+           (sizing.ip_bets&&!sizing.ip_bets->empty()))return false;
+    }
+    return true;
+}
+
+void Showdown::find_fixed_checkdown(){
+    if(!can_collapse_checkdown()||p.runout_deck.empty()||integrated_checkdown())return;
+    Cards runout;
+    for(const auto& c:p.runout_deck)if(!(root_board&(Mask{1}<<card(c))))runout.push_back(c);
+    // Every compatible private deal leaves this entire runout available.
+    // With no future wagers there are no decisions to report past this street.
+    if(runout.size()==5-p.state.board.size())fixed_checkdown=std::move(runout);
+}
+
+int Showdown::hand_rank(int seat,int hand,const Cards& b){
+    std::string key=std::to_string(seat)+":"+std::to_string(hand)+":"+hand_key(b);
+    auto v=rank_cache.emplace(key,0);
+    if(v.second)v.first->second=rank(p.variant,b,p.seats[seat].range[hand].cards);
+    return v.first->second;
+}
+
+std::array<double,10> Showdown::payoff(int table_id,int wi){
+    if(!showdown_values.empty()){
+        const auto& cached=showdown_values[table_id];
+        if(cached.by_world.empty())return cached.uncontested;
+        std::array<double,10> value{};
+        std::copy_n(cached.by_world.begin()+size_t(wi)*n,n,value.begin());
+        return value;
+    }
+    auto it=payoff_cache.emplace(std::make_pair(table_id,wi),std::array<double,10>{});
+    if(it.second){
+        auto& t=terminal_tables[table_id];Ranks r(n);
+        if(live(t)>1)for(size_t s=0;s<n;++s)if(!t.seats[s].folded)r[s]=hand_rank(int(s),worlds[wi].hands[s],t.s.board);
+        auto v=settle(p,t,r);
+        std::copy(v.begin(),v.end(),it.first->second.begin());
+    }
+    return it.first->second;
+}
+
+// Name suits by the ranks visible in each part of this private deal.
+// Suits with identical signatures are interchangeable at showdown.
+
+std::array<int,4> Showdown::canonical_suits(const PrivateDeal& world) const {
+    std::array<std::array<unsigned,12>,4> signature{};
+    auto record=[&](Mask cards,size_t field){
+        for(int id=0;id<52;++id)if(cards&(Mask{1}<<id))
+            signature[id%4][field]|=1u<<(id/4);
+    };
+    record(deck,0);
+    record(root_board,1);
+    for(size_t seat=0;seat<n;++seat)if(world.hands[seat]!=-1)
+        record(mask(p.seats[seat].range[world.hands[seat]].cards),2+seat);
+    std::array<int,4> order{0,1,2,3};
+    std::sort(order.begin(),order.end(),[&](int a,int b){return signature[a]<signature[b];});
+    return order;
+}
+
+std::vector<Showdown::BoardRanks> Showdown::sample_boards(const PrivateDeal& world,
+                                    const std::vector<std::array<int,52>>& shuffled_decks){
+    const Mask eligible=deck&~(root_board|world.holes);
+    const int missing=5-int(p.state.board.size());
+    const auto available = std::popcount(eligible);
+    std::size_t board_count=1;
+    for(int k=0;k<missing;++k)board_count=board_count*(available-k)/(k+1);
+    std::vector<BoardRanks> ranks;
+    auto record=[&](const Cards& extra){
+        meter.tick();
+        auto board=p.state.board;
+        board.insert(board.end(),extra.begin(),extra.end());
+        BoardRanks values{};
+        for(size_t seat=0;seat<n;++seat)if(!p.seats[seat].folded)
+            values[seat]=hand_rank(int(seat),world.hands[seat],board);
+        ranks.push_back(values);
+    };
+    if(board_count<=o.checkdown_samples){
+        for_each_runout(eligible,missing,[&](const Cards& extra,Mask){record(extra);});
+    }else{
+        // For any compatible hole-card deal, the first legal cards of a
+        // uniform deck permutation give a uniform draw without replacement.
+        const auto suits=canonical_suits(world);
+        for(const auto& order:shuffled_decks){
+            Cards extra;
+            for(const int canonical:order){
+                const int card_id=(canonical/4)*4+suits[canonical%4];
+                if(!(eligible&(Mask{1}<<card_id)))continue;
+                extra.push_back(code(card_id));
+                if(int(extra.size())==missing)break;
+            }
+            record(extra);
+        }
+    }
+    return ranks;
+}
+
+// Encode the rank order of the live seats in four bits per seat, keeping ties.
+static Mask showdown_order(std::span<size_t> seats, const std::array<int,10>& ranks) {
+    std::ranges::sort(seats, {}, [&](size_t seat) { return ranks[seat]; });
+    Mask key = 0, ordinal = 0;
+    for (size_t i = 0; i < seats.size(); ++i) {
+        if (i && ranks[seats[i]] != ranks[seats[i-1]]) ++ordinal;
+        key |= ordinal << (4 * seats[i]);
+    }
+    return key;
+}
+
+Showdown::RankOrders Showdown::rank_orders(const std::vector<BoardRanks>& boards,Mask live_seats) const {
+    std::array<size_t,10> seats{};
+    size_t active=0;
+    for(size_t s=0;s<n;++s)if(live_seats&(Mask{1}<<s))seats[active++]=s;
+    std::vector<Mask> keys;
+    keys.reserve(boards.size());
+    for(const auto& ranks:boards){
+        keys.push_back(showdown_order(std::span(seats).first(active), ranks));
+    }
+    std::sort(keys.begin(),keys.end());
+    RankOrders orders;
+    for(Mask key:keys){
+        if(orders.empty()||orders.back().first!=key)orders.emplace_back(key,1);
+        else ++orders.back().second;
+    }
+    return orders;
+}
+
+void Showdown::prepare_river_payoffs(size_t passes, size_t nodes){
+    // Private hands affect showdown ranks, never the legal river betting
+    // tree. Keep one payout per terminal/world and pay uncontested pots once.
+    const size_t contested=std::count_if(terminal_tables.begin(),terminal_tables.end(),
+        [](const Table& t){return live(t)>1;});
+    // Use the existing lazy cache if the dense table exceeds 32 MiB,
+    // or if the work budget does not cover even one round and its report.
+    constexpr size_t max_bytes=32u<<20;
+    if(terminal_tables.size()>max_bytes/sizeof(ShowdownValues))return;
+    size_t room=max_bytes-terminal_tables.size()*sizeof(ShowdownValues);
+    if(contested>room/sizeof(size_t))return;
+    room-=contested*sizeof(size_t);
+    if(contested>room/sizeof(double)/n/worlds.size())return;
+    if(o.budget.max_work){
+        const auto remaining=*o.budget.max_work-meter.count;
+        if(remaining/passes/worlds.size()<nodes)return;
+    }
+    showdown_values.resize(terminal_tables.size());
+    cold_river_showdowns.reserve(contested);
+    for(size_t id=0;id<terminal_tables.size();++id){
+        auto& values=showdown_values[id];
+        if(live(terminal_tables[id])==1){
+            const auto ev=settle(p,terminal_tables[id],Ranks(n));
+            std::copy(ev.begin(),ev.end(),values.uncontested.begin());
+        }else{
+            values.by_world.resize(worlds.size()*n);
+            cold_river_showdowns.push_back(id);
+        }
+    }
+}
+
+void Showdown::populate_river_world(size_t w){
+    if (cold_river_showdowns.empty()) return;
+    // The first traversal visits and charges each terminal once. Settle
+    // this world's contested terminals together to reuse the hand ranks.
+    Ranks ranks(n);
+    for(size_t s=0;s<n;++s)if(!p.seats[s].folded)
+        ranks[s]=hand_rank(int(s),worlds[w].hands[s],p.state.board);
+    for(size_t id:cold_river_showdowns){
+        const auto ev=settle(p,terminal_tables[id],ranks);
+        std::copy(ev.begin(),ev.end(),showdown_values[id].by_world.begin()+w*n);
+    }
+}
+
+void Showdown::prepare_exact_showdown_values(){
+    showdown_values.resize(terminal_tables.size());
+    std::vector<size_t> contested;
+    for(size_t id=0;id<terminal_tables.size();++id){
+        const auto& table=terminal_tables[id];
+        if(live(table)==1){
+            const auto ev=settle(p,table,Ranks(n));
+            std::copy(ev.begin(),ev.end(),showdown_values[id].uncontested.begin());
+        }else contested.push_back(id);
+    }
+    if(contested.empty())return;
+    if(contested.size()>25'000'000/n/worlds.size())
+        fail(ErrorCode::budget_exceeded,"exact checkdown payoff memory budget exceeded");
+    const int missing=5-int(p.state.board.size());
+    std::uint64_t total_boards=0;
+    for(const auto& world:worlds){
+        const auto available = std::popcount(deck & ~(world.holes | root_board));
+        std::uint64_t combinations=1;
+        for(int k=1;k<=missing;++k)combinations=combinations*(available+1-k)/k;
+        total_boards+=combinations;
+    }
+    if(o.budget.max_work&&total_boards>*o.budget.max_work-meter.count)
+        fail(ErrorCode::budget_exceeded,"work budget cannot enumerate all exact checkdown runouts");
+    for(size_t id:contested)showdown_values[id].by_world.resize(n*worlds.size());
+    std::vector<size_t> active;
+    for(size_t seat=0;seat<n;++seat)if(!p.seats[seat].folded)active.push_back(seat);
+    std::uint64_t finished=0;
+    for(size_t w=0;w<worlds.size();++w){
+        const auto& world=worlds[w];
+        Cards board=p.state.board;
+        board.resize(5);
+        std::uint64_t draws=0;
+        // Only order and ties determine all pot winners. Cap the count
+        // table independently of runout count, and drain it when full.
+        std::unordered_map<Mask,unsigned> histogram;
+        auto drain=[&]{
+            Ranks order(n);
+            for(const auto& [key,count]:histogram){
+                for(size_t s:active)order[s]=int((key>>(4*s))&15);
+                for(size_t id:contested){
+                    meter.tick();
+                    const auto payoff=settle(p,terminal_tables[id],order,true);
+                    auto dest=showdown_values[id].by_world.begin()+w*n;
+                    for(size_t s=0;s<n;++s)dest[s]+=count*payoff[s];
+                }
+            }
+            histogram.clear();
+        };
+        std::array<Mask,10> hands{};
+        for(size_t s:active)hands[s]=suit_bits(p.seats[s].range[world.hands[s]].cards);
+        std::vector<int> available;
+        const Mask eligible=deck&~(root_board|world.holes);
+        for(int c=0;c<52;++c)if(eligible&(Mask{1}<<c))available.push_back(c);
+        auto record=[&](Mask board_suits){
+            meter.tick();
+            BoardRanks values{};
+            for(size_t s:active){
+                values[s]=p.variant==Variant::nlhe?holdem_rank(hands[s]|board_suits):
+                    rank(p.variant,board,p.seats[s].range[world.hands[s]].cards);
+            }
+            ++histogram[showdown_order(active, values)];
+            if(histogram.size()==4096)drain();
+            ++draws;
+            if(meter.progress&&(draws%4096==0))
+                meter.report(SolveWork::tree_ready,SolveWork::payoffs_ready,finished+draws,total_boards);
+        };
+        auto visit=[&](auto&& self,size_t start,size_t left,Mask board_suits)->void{
+            if(!left){record(board_suits);return;}
+            for(size_t i=start;i+left<=available.size();++i){
+                const int c=available[i];
+                if(p.variant!=Variant::nlhe)board[5-left]=code(c);
+                self(self,i+1,left-1,board_suits|suit_bit(c));
+            }
+        };
+        visit(visit,0,size_t(missing),suit_bits(p.state.board));
+        drain();
+        for(size_t id:contested){
+            auto dest=showdown_values[id].by_world.begin()+w*n;
+            for(size_t s=0;s<n;++s)dest[s]/=double(draws);
+        }
+        finished+=draws;
+        if(meter.progress)meter.report(SolveWork::tree_ready,SolveWork::payoffs_ready,finished,total_boards);
+    }
+}
+
+void Showdown::prepare_showdown_values(){
+    sampled_spot::Random random(0x52495645);
+    std::vector<std::array<int,52>> shuffled_decks(o.checkdown_samples);
+    for(auto& order:shuffled_decks){
+        std::ranges::iota(order, 0);
+        // Reuse the permutations across worlds for consistent chance samples.
+        for(size_t i=0;i+1<order.size();++i)
+            std::swap(order[i], order[i + random.index(unsigned(order.size() - i))]);
+    }
+    std::vector<std::vector<BoardRanks>> boards;
+    boards.reserve(worlds.size());
+    for(const auto& world:worlds){
+        boards.push_back(sample_boards(world,shuffled_decks));
+        // Compact preflop reporting uses the same blocker-aware boards as the payoffs.
+        // Enumerating all five-card completions here would defeat the sampling budget.
+        if(o.mode==Mode::compact&&p.state.board.empty()){
+            size_t first=0;
+            while(p.seats[first].folded)++first;
+            size_t second=first+1;
+            while(p.seats[second].folded)++second;
+            double wins=0;
+            for(const auto& ranks:boards.back())
+                wins+=ranks[first]==ranks[second]?.5:double(ranks[first]>ranks[second]);
+            const auto share=wins/boards.back().size();
+            equity_cache[{int(boards.size()-1),root_board,int(first)}]=share;
+            equity_cache[{int(boards.size()-1),root_board,int(second)}]=1-share;
+        }
+        if(meter.progress)meter.report(SolveWork::tree_ready,SolveWork::samples_ready,boards.size(),worlds.size());
+    }
+    // Reuse winning/tied order counts for every terminal with the same
+    // surviving seats. Chip and prize settlement still use the exact pot rules.
+    std::map<Mask,std::vector<RankOrders>> by_live_seats;
+    showdown_values.resize(terminal_tables.size());
+    size_t payoff_cells=0;
+    for(size_t id=0;id<terminal_tables.size();++id){
+        const auto& table=terminal_tables[id];
+        auto& values=showdown_values[id];
+        if(live(table)==1){
+            const auto ev=settle(p,table,Ranks(n));
+            std::copy(ev.begin(),ev.end(),values.uncontested.begin());
+            if(meter.progress)meter.report(SolveWork::samples_ready,SolveWork::payoffs_ready,id+1,terminal_tables.size());
+            continue;
+        }
+        payoff_cells+=n*worlds.size();
+        SolveWork::limit(payoff_cells,25'000'000,"showdown memory");
+        Mask live_seats=0;
+        for(size_t s=0;s<n;++s)if(!table.seats[s].folded)live_seats|=Mask{1}<<s;
+        auto [entry,inserted]=by_live_seats.try_emplace(live_seats);
+        if(inserted){
+            entry->second.reserve(worlds.size());
+            for(const auto& draws:boards)entry->second.push_back(rank_orders(draws,live_seats));
+        }
+        values.by_world.resize(n*worlds.size());
+        std::unordered_map<Mask,Vec> outcomes;
+        for(size_t w=0;w<worlds.size();++w){
+            meter.tick();
+            auto dest=values.by_world.begin()+w*n;
+            for(const auto& [order,count]:entry->second[w]){
+                auto [outcome,new_order]=outcomes.try_emplace(order);
+                if(new_order){
+                    Ranks ranks(n);
+                    for(size_t s=0;s<n;++s)ranks[s]=int((order>>(4*s))&15);
+                    outcome->second=settle(p,table,ranks,true);
+                }
+                for(size_t s=0;s<n;++s)dest[s]+=outcome->second[s]*double(count);
+            }
+            for(size_t s=0;s<n;++s)dest[s]/=double(boards[w].size());
+            if(meter.progress){
+                const double settled=double(id)+double(w+1)/worlds.size();
+                meter.report(SolveWork::samples_ready,SolveWork::payoffs_ready,settled,terminal_tables.size());
+            }
+        }
+    }
+}
+
+double Showdown::equity(int wi,Mask board,int seat){
+    auto v=equity_cache.emplace(std::make_tuple(wi,board,seat),0.);
+    if(!v.second)return v.first->second;
+    size_t other=0;while(other==size_t(seat)||p.seats[other].folded)++other;
+    if (p.variant == Variant::nlhe && p.state.board.size() >= 3) {
+        Mask shown = 0;
+        unsigned visible = 0;
+        for (int c = 0; c < 52; ++c) if (board & (Mask{1} << c)) {
+            shown |= suit_bit(c);
+            ++visible;
+        }
+        const auto hero = shown | suit_bits(p.seats[seat].range[worlds[wi].hands[seat]].cards);
+        const auto opponent = shown | suit_bits(p.seats[other].range[worlds[wi].hands[other]].cards);
+        const Mask eligible = deck & ~(board | worlds[wi].holes);
+        double wins = 0, draws = 0;
+        auto record = [&](Mask extra) {
+            const auto a = holdem_rank(hero | extra), b = holdem_rank(opponent | extra);
+            wins += a == b ? .5 : double(a > b);
+            ++draws;
+            meter.tick();
+        };
+        if (visible == 5) record(0);
+        else for (int a = 0; a < 52; ++a) if (eligible & (Mask{1} << a)) {
+            if (visible == 4) record(suit_bit(a));
+            else for (int b = a + 1; b < 52; ++b)
+                if (eligible & (Mask{1} << b)) record(suit_bit(a) | suit_bit(b));
+        }
+        return v.first->second = wins / draws;
+    }
+    Cards shown;for(int c=0;c<52;++c)if(board&(Mask{1}<<c))shown.push_back(code(c));
+    double total=0,weight=0;
+    for_each_runout(deck&~(board|worlds[wi].holes),5-int(shown.size()),[&](const Cards& extra,Mask){
+        meter.tick();auto b=shown;b.insert(b.end(),extra.begin(),extra.end());
+        int a=hand_rank(seat,worlds[wi].hands[seat],b),z=hand_rank(int(other),worlds[wi].hands[other],b);
+        total+=a==z?.5:double(a>z);++weight;
+    });
+    return v.first->second=total/weight;
+}
+
+std::uint64_t Showdown::final_equity_work_bound() const {
+    if(o.mode!=Mode::compact||(p.state.board.empty()&&o.checkdown_samples))return 0;
+    const int missing=5-int(p.state.board.size());
+    const auto available = std::popcount(deck & ~root_board);
+    std::uint64_t completions=1;
+    for(int i=0;i<missing;++i)completions=completions*(available-i)/(i+1);
+    // Each complete board can contribute to equity at each subset of its new cards, for both live seats.
+    const auto prefixes=o.initial_street_only?1u:1u<<missing;
+    return std::uint64_t{2}*worlds.size()*completions*prefixes;
 }
 
 }

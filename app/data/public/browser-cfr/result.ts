@@ -20,7 +20,7 @@ export function assembleFromCompactOutput(
 
   // Align actions with CompactSolver's actual legal root edges so action codes & probs match 1:1
   const templateRow = rootRows[0]
-  if (!templateRow) throw new Error('C++17 WASM 没有返回当前决策点的策略。')
+  if (!templateRow) throw new Error('C++23 WASM 没有返回当前决策点的策略。')
   {
     const mappedActions: SpotAction[] = templateRow.actions.map((actStr) => {
       const target = actStr.startsWith('raise:') ? Number(actStr.slice(6)) : null

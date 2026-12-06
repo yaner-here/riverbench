@@ -14,11 +14,9 @@
  */
 
 #include "internal.hpp"
-#include "session.hpp"
-#include "solver.hpp"
+#include "spot/solve.hpp"
 #include "spot/dealer.hpp"
 #include <deque>
-#include <random>
 
 namespace riverbench::solver::impl {
 namespace {
@@ -28,21 +26,18 @@ struct Info {
     double own_reach = 1;
 };
 
-void normalize(const Vec& weights, Vec& policy) {
-    double total = 0;
-    for (double w : weights) total += std::max(0., w);
-    for (std::size_t a = 0; a < weights.size(); ++a)
-        policy[a] = total > 0 ? std::max(0., weights[a]) / total : 1. / weights.size();
+template<class Input, class Output>
+void regret_match(const Input* weights, Output* policy, std::size_t count) {
+    using Sum = std::common_type_t<Input, double>;
+    Sum total = 0;
+    for (std::size_t a = 0; a < count; ++a) total += std::max(Input{0}, weights[a]);
+    for (std::size_t a = 0; a < count; ++a)
+        policy[a] = static_cast<Output>(total > 0 ? std::max(Input{0}, weights[a]) / total : 1. / count);
 }
 
 using Values = std::array<double,10>;
-using BoardRanks = std::array<int,10>;
-using RankOrders = std::vector<std::pair<Mask,std::size_t>>;
 constexpr int none=-1;
 constexpr size_t early_stop_first_round=20, early_stop_interval=10;
-// Allocate the bar by phase. Within each phase, advance only for completed work.
-constexpr unsigned model_ready=1, deals_ready=5, tree_ready=10, samples_ready=25, payoffs_ready=35;
-struct World { std::array<int,10> hands{}; Mask holes=0; long double log_weight=0; double prior=0; int root=none; };
 struct Path { int parent; std::variant<PlayedAction,DealCards> step; size_t depth; };
 struct Edge { int child; Mask cards=0; };
 struct Node {
@@ -71,46 +66,29 @@ struct EvaluationPass {
     Evaluation result{};
 };
 struct Last {int info=none,action=none;};
-struct ShowdownValues {
-    Values uncontested{};
-    std::vector<double> by_world;
-};
-
 struct Engine final : ExactSession {
     std::vector<Info> state;
 
     const Problem& p;
     const SolveOptions& o;
     size_t n,cells=0;
-    std::uint64_t work=0;
+    SolveWork meter;
+    Showdown showdown;
     std::vector<int> training_seats;
     CfrUpdate cfr_update=CfrUpdate::simultaneous;
     int updating_seat=none;
-    std::vector<World> worlds;
+    std::vector<int> roots;
     std::vector<Node> nodes;
-    std::vector<Table> terminal_tables;
-    std::vector<ShowdownValues> showdown_values;
-    std::vector<size_t> cold_river_showdowns;
     bool independent_policy_solved=false;
     std::optional<EvaluationPass> final_checkpoint;
     std::vector<Path> paths{{none,DealCards{},0}};
     std::map<std::pair<int,std::string>,int> path_ids;
     std::vector<Decision> infos;
     std::map<std::tuple<int,int,int>,int> info_ids;
-    std::unordered_map<std::string,int> rank_cache;
-    std::map<std::pair<int,int>,Values> payoff_cache;
-    std::map<std::tuple<int,Mask,int>,double> equity_cache;
     std::vector<bool> locks_used;
     std::vector<std::string> lock_paths;
-    Mask deck,root_board;
-    Cards fixed_checkdown;
     StopReason stop_reason=StopReason::iteration_limit;
     bool allow_bounded_preflop;
-    FullTreeProgress on_progress;
-    unsigned last_percent=model_ready;
-    std::array<double,11> deal_candidates{};
-    double checked_deals=0;
-
     size_t iterations_completed=0,training_iterations=0;
     bool can_stop_between_rounds = false;
 
@@ -118,7 +96,7 @@ struct Engine final : ExactSession {
         state.push_back({Vec(actions), Vec(actions)});
     }
     void average_policy(std::size_t i, Vec& policy) const {
-        normalize(state[i].average, policy);
+        regret_match(state[i].average.data(), policy.data(), policy.size());
     }
     void select_update_schedule() {
         collect_training_seats();
@@ -151,13 +129,13 @@ struct Engine final : ExactSession {
                 state[i].regret[a] = total * (total >= 0 ? positive : .5);
                 row.delta[a] = 0;
             }
-            normalize(state[i].regret, row.policy);
+            regret_match(state[i].regret.data(), row.policy.data(), row.policy.size());
         }
     }
     std::size_t step(std::size_t count) override {
         const auto target = iterations_completed + std::min(count, training_iterations - iterations_completed);
         while (iterations_completed < target && !done()) {
-            const auto before = work;
+            const auto before = meter.count;
             // DCFR(1.5, 0, 2) discounts signed regrets and weights average policies by t².
             const double t = double(iterations_completed + 1);
             const double power = t * std::sqrt(t);
@@ -173,100 +151,36 @@ struct Engine final : ExactSession {
             }
             updating_seat = none;
             ++iterations_completed;
-            if (on_progress) report_pass_progress(0);
-            check_target(work - before);
+            if (meter.progress) report_pass_progress(0);
+            check_target(meter.count - before);
         }
         return iterations_completed;
     }
 
     bool done() const override { return iterations_completed == training_iterations; }
     Engine(const Problem& problem,const SolveOptions& options,bool bounded_preflop,FullTreeProgress progress);
-    static void limit(std::uint64_t value,std::optional<std::uint64_t> b,const char* which);
-    void tick();
-    void report_progress(unsigned start,unsigned end,double completed,double total);
-    void report_checked_deals(double count);
-    void enumerate(size_t seat,World& w,Mask board);
     History history(int path) const;
     int extend(int parent,const std::variant<PlayedAction,DealCards>& step);
     int info_for(int path,int seat,int hand,const std::vector<Action>& actions);
-    template<class F> void combinations(Mask eligible,int count,F&& f);
     int build(const Table& t,int path,int world,History& h);
-    int hand_rank(int seat,int hand,const Cards& b);
-    Values payoff(int table_id,int wi);
-    std::array<int,4> canonical_suits(const World& world) const;
-    std::vector<BoardRanks> sample_boards(const World& world,
-                                        const std::vector<std::array<int,52>>& shuffled_decks);
-    RankOrders rank_orders(const std::vector<BoardRanks>& boards,Mask live_seats) const;
-    void prepare_river_payoffs();
-    void populate_river_world(size_t w);
-    void prepare_exact_showdown_values();
-    void prepare_showdown_values();
-    double equity(int wi,Mask board,int seat);
     void add_evaluation_rows(EvaluationPass& evaluation) const;
     Values traverse(int id,int wi,double chance,Values& reach,std::array<Last,10>& last,EvaluationPass* evaluation);
     void report_pass_progress(size_t completed_worlds);
     Values pass(EvaluationPass* evaluation=nullptr);
-    bool integrated_checkdown() const;
-    bool can_collapse_checkdown() const;
-    void find_fixed_checkdown();
     bool has_free_choice(const Node& node) const;
     void collect_training_seats();
     void prepare();
-    std::uint64_t final_equity_work_bound() const;
     void check_target(std::uint64_t iteration_work);
     void record_independent_best_policy();
     EvaluationPass evaluate(bool collect_strategy);
     SolveResult finalize() override;
 };
 
-Engine::Engine(const Problem& problem,const SolveOptions& options,bool bounded_preflop,FullTreeProgress progress):p(problem),o(options),n(p.seats.size()),locks_used(p.locks.size()),deck(p.runout_deck.empty()?(Mask{1}<<52)-1:mask(p.runout_deck)),root_board(mask(p.state.board)),allow_bounded_preflop(bounded_preflop),on_progress(progress){
+Engine::Engine(const Problem& problem,const SolveOptions& options,bool bounded_preflop,FullTreeProgress progress)
+    : p(problem), o(options), n(p.seats.size()), meter{options.budget, progress},
+      showdown(problem, options, meter), locks_used(p.locks.size()),
+      allow_bounded_preflop(bounded_preflop) {
     for(auto& l:p.locks)lock_paths.push_back(history_key(l.history));
-}
-
-void Engine::limit(std::uint64_t value,std::optional<std::uint64_t> b,const char* which){
-    if(b && value>*b)fail(ErrorCode::budget_exceeded,std::string(which)+" budget exceeded");
-}
-
-void Engine::tick(){limit(++work,o.budget.max_work,"work");}
-
-void Engine::report_progress(unsigned start,unsigned end,double completed,double total){
-    const auto percent=std::min(99u,start+unsigned((end-start)*completed/total));
-    if(percent>last_percent){
-        last_percent=percent;
-        on_progress(percent);
-    }
-}
-
-void Engine::report_checked_deals(double count){
-    checked_deals+=count;
-    report_progress(model_ready,deals_ready,checked_deals,deal_candidates[0]);
-}
-
-void Engine::enumerate(size_t seat,World& w,Mask board){
-    tick();
-    if(seat==n){
-        int remaining=0;for(Mask m=deck&~(w.holes|board);m;m&=m-1)++remaining;
-        if(remaining>=int(5-p.state.board.size())){
-            limit(worlds.size()+1,o.budget.max_joint_hands,"joint hands");
-            worlds.push_back(w);
-        }
-        if(on_progress)report_checked_deals(1);
-        return;
-    }
-    auto& range=p.seats[seat].range;
-    if(range.empty()){w.hands[seat]=none;enumerate(seat+1,w,board);return;}
-    for(size_t k=0;k<range.size();++k){
-        Mask bits=mask(range[k].cards);
-        if(bits&(w.holes|board)){
-            // One blocker rules out every continuation of this partial deal.
-            if(on_progress)report_checked_deals(deal_candidates[seat+1]);
-            continue;
-        }
-        auto saved=w.log_weight;
-        w.hands[seat]=int(k);w.holes|=bits;w.log_weight+=std::log(static_cast<long double>(range[k].weight));
-        enumerate(seat+1,w,board);
-        w.holes^=bits;w.log_weight=saved;
-    }
 }
 
 History Engine::history(int path) const {
@@ -287,7 +201,7 @@ int Engine::extend(int parent,const std::variant<PlayedAction,DealCards>& step){
 int Engine::info_for(int path,int seat,int hand,const std::vector<Action>& actions){
     auto inserted=info_ids.emplace(std::make_tuple(path,seat,hand),int(infos.size()));
     if(!inserted.second)return inserted.first->second;
-    auto count=actions.size();cells+=count;limit(cells,o.budget.max_policy_cells,"policy cells");
+    auto count=actions.size();cells+=count;SolveWork::limit(cells,o.budget.max_policy_cells,"policy cells");
     infos.push_back({path,seat,hand,false,actions,Vec(count,1./count),Vec(count)});
     add_training_row(count);
     auto& info=infos.back();
@@ -310,31 +224,12 @@ int Engine::info_for(int path,int seat,int hand,const std::vector<Action>& actio
     return inserted.first->second;
 }
 
-template<class F> void Engine::combinations(Mask eligible,int count,F&& f){
-    Cards cards;
-    auto visit=[&](auto&& self,int start,int left,Mask added)->void{
-        if(left==0){f(cards,added);return;}
-        for(int i=start;i<=52-left;++i)if(eligible&(Mask{1}<<i)){
-            cards.push_back(code(i));self(self,i+1,left-1,added|(Mask{1}<<i));cards.pop_back();
-        }
-    };
-    visit(visit,0,count,0);
-}
-
 int Engine::build(const Table& t,int path,int world,History& h){
-    tick();limit(h.size(),o.budget.max_depth,"depth");limit(nodes.size()+1,o.budget.max_nodes,"nodes");
+    meter.tick();SolveWork::limit(h.size(),o.budget.max_depth,"depth");SolveWork::limit(nodes.size()+1,o.budget.max_nodes,"nodes");
     int id=int(nodes.size());nodes.emplace_back();nodes[id].path=path;nodes[id].board=mask(t.s.board);
-    if(!t.s.actor){
-        const bool showdown=live(t)>1;
-        if(!showdown||t.s.board.size()==5||!fixed_checkdown.empty()||integrated_checkdown()){
-            nodes[id].table_id=int(terminal_tables.size());
-            terminal_tables.push_back(t);
-            if(showdown){
-                auto& board=terminal_tables.back().s.board;
-                board.insert(board.end(),fixed_checkdown.begin(),fixed_checkdown.end());
-            }
-            return id;
-        }
+    if (auto terminal = showdown.terminal(t)) {
+        nodes[id].table_id = *terminal;
+        return id;
     }
     auto branch=[&](Table& child,const auto& step,Mask bits){
         int next_path=extend(path,step);
@@ -345,378 +240,19 @@ int Engine::build(const Table& t,int path,int world,History& h){
     if(t.s.actor){
         int actor=int(*t.s.actor);nodes[id].kind=Node::choice;nodes[id].actor=actor;
         auto menu=actions(p,t,h);nodes[id].actions=menu;
-        if(world!=none)nodes[id].info=info_for(path,actor,worlds[world].hands[actor],menu);
+        if(world!=none)nodes[id].info=info_for(path,actor,showdown.worlds[world].hands[actor],menu);
         else nodes[id].by_hand.resize(p.seats[actor].range.size(),none);
         for(auto a:menu){Table child=t;act(p,child,a);branch(child,PlayedAction{size_t(actor),a},0);}
     }else{
         nodes[id].kind=Node::chance;
-        Mask eligible=deck&~nodes[id].board;
-        if(world!=none)eligible&=~worlds[world].holes;
-        combinations(eligible,t.s.board.empty()?3:1,[&](const Cards& cards,Mask added){
-            if(world==none&&std::none_of(worlds.begin(),worlds.end(),[&](auto& w){return !(w.holes&(nodes[id].board|added));}))return;
+        Mask eligible=showdown.deck&~nodes[id].board;
+        if(world!=none)eligible&=~showdown.worlds[world].holes;
+        for_each_runout(eligible,t.s.board.empty()?3:1,[&](const Cards& cards,Mask added){
+            if(world==none&&std::none_of(showdown.worlds.begin(),showdown.worlds.end(),[&](auto& w){return !(w.holes&(nodes[id].board|added));}))return;
             Table child=t;deal(p,child,cards);branch(child,DealCards{cards},added);
         });
     }
     return id;
-}
-
-int Engine::hand_rank(int seat,int hand,const Cards& b){
-    std::string key=std::to_string(seat)+":"+std::to_string(hand)+":"+hand_key(b);
-    auto v=rank_cache.emplace(key,0);
-    if(v.second)v.first->second=rank(p.variant,b,p.seats[seat].range[hand].cards);
-    return v.first->second;
-}
-
-Values Engine::payoff(int table_id,int wi){
-    if(!showdown_values.empty()){
-        const auto& cached=showdown_values[table_id];
-        if(cached.by_world.empty())return cached.uncontested;
-        Values value{};
-        std::copy_n(cached.by_world.begin()+size_t(wi)*n,n,value.begin());
-        return value;
-    }
-    auto it=payoff_cache.emplace(std::make_pair(table_id,wi),Values{});
-    if(it.second){
-        auto& t=terminal_tables[table_id];Ranks r(n);
-        if(live(t)>1)for(size_t s=0;s<n;++s)if(!t.seats[s].folded)r[s]=hand_rank(int(s),worlds[wi].hands[s],t.s.board);
-        auto v=settle(p,t,r);
-        std::copy(v.begin(),v.end(),it.first->second.begin());
-    }
-    return it.first->second;
-}
-
-// Name suits by the ranks visible in each part of this private deal.
-// Suits with identical signatures are interchangeable at showdown.
-
-std::array<int,4> Engine::canonical_suits(const World& world) const {
-    std::array<std::array<unsigned,12>,4> signature{};
-    auto record=[&](Mask cards,size_t field){
-        for(int id=0;id<52;++id)if(cards&(Mask{1}<<id))
-            signature[id%4][field]|=1u<<(id/4);
-    };
-    record(deck,0);
-    record(root_board,1);
-    for(size_t seat=0;seat<n;++seat)if(world.hands[seat]!=none)
-        record(mask(p.seats[seat].range[world.hands[seat]].cards),2+seat);
-    std::array<int,4> order{0,1,2,3};
-    std::sort(order.begin(),order.end(),[&](int a,int b){return signature[a]<signature[b];});
-    return order;
-}
-
-std::vector<BoardRanks> Engine::sample_boards(const World& world,
-                                    const std::vector<std::array<int,52>>& shuffled_decks){
-    const Mask eligible=deck&~(root_board|world.holes);
-    const int missing=5-int(p.state.board.size());
-    std::size_t available=0;
-    for(Mask m=eligible;m;m&=m-1)++available;
-    std::size_t board_count=1;
-    for(int k=0;k<missing;++k)board_count=board_count*(available-k)/(k+1);
-    std::vector<BoardRanks> ranks;
-    auto record=[&](const Cards& extra){
-        tick();
-        auto board=p.state.board;
-        board.insert(board.end(),extra.begin(),extra.end());
-        BoardRanks values{};
-        for(size_t seat=0;seat<n;++seat)if(!p.seats[seat].folded)
-            values[seat]=hand_rank(int(seat),world.hands[seat],board);
-        ranks.push_back(values);
-    };
-    if(board_count<=o.checkdown_samples){
-        combinations(eligible,missing,[&](const Cards& extra,Mask){record(extra);});
-    }else{
-        // For any compatible hole-card deal, the first legal cards of a
-        // uniform deck permutation give a uniform draw without replacement.
-        const auto suits=canonical_suits(world);
-        for(const auto& order:shuffled_decks){
-            Cards extra;
-            for(const int canonical:order){
-                const int card_id=(canonical/4)*4+suits[canonical%4];
-                if(!(eligible&(Mask{1}<<card_id)))continue;
-                extra.push_back(code(card_id));
-                if(int(extra.size())==missing)break;
-            }
-            record(extra);
-        }
-    }
-    return ranks;
-}
-
-RankOrders Engine::rank_orders(const std::vector<BoardRanks>& boards,Mask live_seats) const {
-    std::array<size_t,10> seats{};
-    size_t active=0;
-    for(size_t s=0;s<n;++s)if(live_seats&(Mask{1}<<s))seats[active++]=s;
-    std::vector<Mask> keys;
-    keys.reserve(boards.size());
-    for(const auto& ranks:boards){
-        std::sort(seats.begin(),seats.begin()+active,[&](auto a,auto b){return ranks[a]<ranks[b];});
-        Mask key=0, ordinal=0;
-        for(size_t i=0;i<active;++i){
-            if(i&&ranks[seats[i]]!=ranks[seats[i-1]])++ordinal;
-            key|=ordinal<<(4*seats[i]);
-        }
-        keys.push_back(key);
-    }
-    std::sort(keys.begin(),keys.end());
-    RankOrders orders;
-    for(Mask key:keys){
-        if(orders.empty()||orders.back().first!=key)orders.emplace_back(key,1);
-        else ++orders.back().second;
-    }
-    return orders;
-}
-
-void Engine::prepare_river_payoffs(){
-    // Private hands affect showdown ranks, never the legal river betting
-    // tree. Keep one payout per terminal/world and pay uncontested pots once.
-    const size_t contested=std::count_if(terminal_tables.begin(),terminal_tables.end(),
-        [](const Table& t){return live(t)>1;});
-    // Use the existing lazy cache if the dense table exceeds 32 MiB,
-    // or if the work budget does not cover even one round and its report.
-    constexpr size_t max_bytes=32u<<20;
-    if(terminal_tables.size()>max_bytes/sizeof(ShowdownValues))return;
-    size_t room=max_bytes-terminal_tables.size()*sizeof(ShowdownValues);
-    if(contested>room/sizeof(size_t))return;
-    room-=contested*sizeof(size_t);
-    if(contested>room/sizeof(double)/n/worlds.size())return;
-    if(o.budget.max_work){
-        const auto remaining=*o.budget.max_work-work;
-        if(remaining/(training_seats.size()+1)/worlds.size()<nodes.size())return;
-    }
-    showdown_values.resize(terminal_tables.size());
-    cold_river_showdowns.reserve(contested);
-    for(size_t id=0;id<terminal_tables.size();++id){
-        auto& values=showdown_values[id];
-        if(live(terminal_tables[id])==1){
-            const auto ev=settle(p,terminal_tables[id],Ranks(n));
-            std::copy(ev.begin(),ev.end(),values.uncontested.begin());
-        }else{
-            values.by_world.resize(worlds.size()*n);
-            cold_river_showdowns.push_back(id);
-        }
-    }
-}
-
-void Engine::populate_river_world(size_t w){
-    // The first traversal visits and charges each terminal once. Settle
-    // this world's contested terminals together to reuse the hand ranks.
-    Ranks ranks(n);
-    for(size_t s=0;s<n;++s)if(!p.seats[s].folded)
-        ranks[s]=hand_rank(int(s),worlds[w].hands[s],p.state.board);
-    for(size_t id:cold_river_showdowns){
-        const auto ev=settle(p,terminal_tables[id],ranks);
-        std::copy(ev.begin(),ev.end(),showdown_values[id].by_world.begin()+w*n);
-    }
-}
-
-void Engine::prepare_exact_showdown_values(){
-    showdown_values.resize(terminal_tables.size());
-    std::vector<size_t> contested;
-    for(size_t id=0;id<terminal_tables.size();++id){
-        const auto& table=terminal_tables[id];
-        if(live(table)==1){
-            const auto ev=settle(p,table,Ranks(n));
-            std::copy(ev.begin(),ev.end(),showdown_values[id].uncontested.begin());
-        }else contested.push_back(id);
-    }
-    if(contested.empty())return;
-    if(contested.size()>25'000'000/n/worlds.size())
-        fail(ErrorCode::budget_exceeded,"exact checkdown payoff memory budget exceeded");
-    const int missing=5-int(p.state.board.size());
-    std::uint64_t total_boards=0;
-    for(const auto& world:worlds){
-        unsigned available=0;
-        for(Mask m=deck&~(world.holes|root_board);m;m&=m-1)++available;
-        std::uint64_t combinations=1;
-        for(int k=1;k<=missing;++k)combinations=combinations*(available+1-k)/k;
-        total_boards+=combinations;
-    }
-    if(o.budget.max_work&&total_boards>*o.budget.max_work-work)
-        fail(ErrorCode::budget_exceeded,"work budget cannot enumerate all exact checkdown runouts");
-    for(size_t id:contested)showdown_values[id].by_world.resize(n*worlds.size());
-    std::vector<size_t> active;
-    for(size_t seat=0;seat<n;++seat)if(!p.seats[seat].folded)active.push_back(seat);
-    std::uint64_t finished=0;
-    for(size_t w=0;w<worlds.size();++w){
-        const auto& world=worlds[w];
-        Cards board=p.state.board;
-        board.resize(5);
-        std::uint64_t draws=0;
-        // Only order and ties determine all pot winners. Cap the count
-        // table independently of runout count, and drain it when full.
-        std::unordered_map<Mask,unsigned> histogram;
-        auto drain=[&]{
-            Ranks order(n);
-            for(const auto& [key,count]:histogram){
-                for(size_t s:active)order[s]=int((key>>(4*s))&15);
-                for(size_t id:contested){
-                    tick();
-                    const auto payoff=settle(p,terminal_tables[id],order,true);
-                    auto dest=showdown_values[id].by_world.begin()+w*n;
-                    for(size_t s=0;s<n;++s)dest[s]+=count*payoff[s];
-                }
-            }
-            histogram.clear();
-        };
-        std::array<Mask,10> hands{};
-        for(size_t s:active)hands[s]=suit_bits(p.seats[s].range[world.hands[s]].cards);
-        std::vector<int> available;
-        const Mask eligible=deck&~(root_board|world.holes);
-        for(int c=0;c<52;++c)if(eligible&(Mask{1}<<c))available.push_back(c);
-        auto record=[&](Mask board_suits){
-            tick();
-            BoardRanks values{};
-            for(size_t s:active){
-                values[s]=p.variant==Variant::nlhe?holdem_rank(hands[s]|board_suits):
-                    rank(p.variant,board,p.seats[s].range[world.hands[s]].cards);
-            }
-            std::sort(active.begin(),active.end(),[&](size_t a,size_t b){return values[a]<values[b];});
-            Mask key=0,ordinal=0;
-            for(size_t i=0;i<active.size();++i){
-                if(i&&values[active[i]]!=values[active[i-1]])++ordinal;
-                key|=ordinal<<(4*active[i]);
-            }
-            ++histogram[key];
-            if(histogram.size()==4096)drain();
-            ++draws;
-            if(on_progress&&(draws%4096==0))
-                report_progress(tree_ready,payoffs_ready,finished+draws,total_boards);
-        };
-        auto visit=[&](auto&& self,size_t start,size_t left,Mask board_suits)->void{
-            if(!left){record(board_suits);return;}
-            for(size_t i=start;i+left<=available.size();++i){
-                const int c=available[i];
-                if(p.variant!=Variant::nlhe)board[5-left]=code(c);
-                self(self,i+1,left-1,board_suits|suit_bit(c));
-            }
-        };
-        visit(visit,0,size_t(missing),suit_bits(p.state.board));
-        drain();
-        for(size_t id:contested){
-            auto dest=showdown_values[id].by_world.begin()+w*n;
-            for(size_t s=0;s<n;++s)dest[s]/=double(draws);
-        }
-        finished+=draws;
-        if(on_progress)report_progress(tree_ready,payoffs_ready,finished,total_boards);
-    }
-}
-
-void Engine::prepare_showdown_values(){
-    std::mt19937 random(0x52495645);
-    std::vector<std::array<int,52>> shuffled_decks(o.checkdown_samples);
-    for(auto& order:shuffled_decks){
-        std::iota(order.begin(),order.end(),0);
-        // Reuse the permutations across worlds for consistent chance samples.
-        for(size_t i=0;i+1<order.size();++i){
-            const auto bound=std::uint32_t(order.size()-i);
-            const auto reject=std::uint32_t(0-bound)%bound;
-            std::uint32_t draw;
-            do { draw=random(); } while(draw<reject);
-            std::swap(order[i],order[i+draw%bound]);
-        }
-    }
-    std::vector<std::vector<BoardRanks>> boards;
-    boards.reserve(worlds.size());
-    for(const auto& world:worlds){
-        boards.push_back(sample_boards(world,shuffled_decks));
-        // Compact preflop reporting uses the same blocker-aware boards as the payoffs.
-        // Enumerating all five-card completions here would defeat the sampling budget.
-        if(o.mode==Mode::compact&&p.state.board.empty()){
-            size_t first=0;
-            while(p.seats[first].folded)++first;
-            size_t second=first+1;
-            while(p.seats[second].folded)++second;
-            double wins=0;
-            for(const auto& ranks:boards.back())
-                wins+=ranks[first]==ranks[second]?.5:double(ranks[first]>ranks[second]);
-            const auto share=wins/boards.back().size();
-            equity_cache[{int(boards.size()-1),root_board,int(first)}]=share;
-            equity_cache[{int(boards.size()-1),root_board,int(second)}]=1-share;
-        }
-        if(on_progress)report_progress(tree_ready,samples_ready,boards.size(),worlds.size());
-    }
-    // Reuse winning/tied order counts for every terminal with the same
-    // surviving seats. Chip and prize settlement still use the exact pot rules.
-    std::map<Mask,std::vector<RankOrders>> by_live_seats;
-    showdown_values.resize(terminal_tables.size());
-    size_t payoff_cells=0;
-    for(size_t id=0;id<terminal_tables.size();++id){
-        const auto& table=terminal_tables[id];
-        auto& values=showdown_values[id];
-        if(live(table)==1){
-            const auto ev=settle(p,table,Ranks(n));
-            std::copy(ev.begin(),ev.end(),values.uncontested.begin());
-            if(on_progress)report_progress(samples_ready,payoffs_ready,id+1,terminal_tables.size());
-            continue;
-        }
-        payoff_cells+=n*worlds.size();
-        limit(payoff_cells,25'000'000,"showdown memory");
-        Mask live_seats=0;
-        for(size_t s=0;s<n;++s)if(!table.seats[s].folded)live_seats|=Mask{1}<<s;
-        auto [entry,inserted]=by_live_seats.try_emplace(live_seats);
-        if(inserted){
-            entry->second.reserve(worlds.size());
-            for(const auto& draws:boards)entry->second.push_back(rank_orders(draws,live_seats));
-        }
-        values.by_world.resize(n*worlds.size());
-        std::unordered_map<Mask,Vec> outcomes;
-        for(size_t w=0;w<worlds.size();++w){
-            tick();
-            auto dest=values.by_world.begin()+w*n;
-            for(const auto& [order,count]:entry->second[w]){
-                auto [outcome,new_order]=outcomes.try_emplace(order);
-                if(new_order){
-                    Ranks ranks(n);
-                    for(size_t s=0;s<n;++s)ranks[s]=int((order>>(4*s))&15);
-                    outcome->second=settle(p,table,ranks,true);
-                }
-                for(size_t s=0;s<n;++s)dest[s]+=outcome->second[s]*double(count);
-            }
-            for(size_t s=0;s<n;++s)dest[s]/=double(boards[w].size());
-            if(on_progress){
-                const double settled=double(id)+double(w+1)/worlds.size();
-                report_progress(samples_ready,payoffs_ready,settled,terminal_tables.size());
-            }
-        }
-    }
-}
-
-double Engine::equity(int wi,Mask board,int seat){
-    auto v=equity_cache.emplace(std::make_tuple(wi,board,seat),0.);
-    if(!v.second)return v.first->second;
-    size_t other=0;while(other==size_t(seat)||p.seats[other].folded)++other;
-    if (p.variant == Variant::nlhe && p.state.board.size() >= 3) {
-        Mask shown = 0;
-        unsigned visible = 0;
-        for (int c = 0; c < 52; ++c) if (board & (Mask{1} << c)) {
-            shown |= suit_bit(c);
-            ++visible;
-        }
-        const auto hero = shown | suit_bits(p.seats[seat].range[worlds[wi].hands[seat]].cards);
-        const auto opponent = shown | suit_bits(p.seats[other].range[worlds[wi].hands[other]].cards);
-        const Mask eligible = deck & ~(board | worlds[wi].holes);
-        double wins = 0, draws = 0;
-        auto record = [&](Mask extra) {
-            const auto a = holdem_rank(hero | extra), b = holdem_rank(opponent | extra);
-            wins += a == b ? .5 : double(a > b);
-            ++draws;
-            tick();
-        };
-        if (visible == 5) record(0);
-        else for (int a = 0; a < 52; ++a) if (eligible & (Mask{1} << a)) {
-            if (visible == 4) record(suit_bit(a));
-            else for (int b = a + 1; b < 52; ++b)
-                if (eligible & (Mask{1} << b)) record(suit_bit(a) | suit_bit(b));
-        }
-        return v.first->second = wins / draws;
-    }
-    Cards shown;for(int c=0;c<52;++c)if(board&(Mask{1}<<c))shown.push_back(code(c));
-    double total=0,weight=0;
-    combinations(deck&~(board|worlds[wi].holes),5-int(shown.size()),[&](const Cards& extra,Mask){
-        tick();auto b=shown;b.insert(b.end(),extra.begin(),extra.end());
-        int a=hand_rank(seat,worlds[wi].hands[seat],b),z=hand_rank(int(other),worlds[wi].hands[other],b);
-        total+=a==z?.5:double(a>z);++weight;
-    });
-    return v.first->second=total/weight;
 }
 
 void Engine::add_evaluation_rows(EvaluationPass& evaluation) const {
@@ -735,10 +271,10 @@ void Engine::add_evaluation_rows(EvaluationPass& evaluation) const {
 // sequence is free, including actions assigned zero by its current policy.
 
 Values Engine::traverse(int id,int wi,double chance,Values& reach,std::array<Last,10>& last,EvaluationPass* evaluation){
-    tick();
+    meter.tick();
     auto& node=nodes[id];
     if(node.kind==Node::terminal){
-        auto v=payoff(node.table_id,wi);
+        auto v=showdown.payoff(node.table_id,wi);
         if(evaluation){
             for(size_t s=0;s<n;++s){
                 double weight=chance;
@@ -752,8 +288,8 @@ Values Engine::traverse(int id,int wi,double chance,Values& reach,std::array<Las
     Values v{};
     if(node.kind==Node::chance){
         size_t count=0;
-        for(auto& e:node.edges)if(!(worlds[wi].holes&e.cards))++count;
-        for(auto& e:node.edges)if(!(worlds[wi].holes&e.cards)){
+        for(auto& e:node.edges)if(!(showdown.worlds[wi].holes&e.cards))++count;
+        for(auto& e:node.edges)if(!(showdown.worlds[wi].holes&e.cards)){
             auto child=traverse(e.child,wi,chance/count,reach,last,evaluation);
             if(updating_seat!=none)v[updating_seat]+=child[updating_seat]/count;
             else for(size_t s=0;s<n;++s)v[s]+=child[s]/count;
@@ -762,8 +298,8 @@ Values Engine::traverse(int id,int wi,double chance,Values& reach,std::array<Las
     }
     int s=node.actor,info=node.info;
     if(info==none){
-        int& slot=node.by_hand[worlds[wi].hands[s]];
-        if(slot==none)slot=info_for(node.path,s,worlds[wi].hands[s],node.actions);
+        int& slot=node.by_hand[showdown.worlds[wi].hands[s]];
+        if(slot==none)slot=info_for(node.path,s,showdown.worlds[wi].hands[s],node.actions);
         info=slot;
     }
     auto old=last[s];double own=reach[s],cf=chance;
@@ -775,7 +311,7 @@ Values Engine::traverse(int id,int wi,double chance,Values& reach,std::array<Las
         row.parent_info=old.info;row.parent_action=old.action;
         if(evaluation->collect_strategy){
             row.cf+=cf;row.reach+=cf*own;
-            if(o.mode==Mode::compact&&cf*own>0&&(!o.initial_street_only||node.board==root_board))row.equity+=cf*own*equity(wi,node.board,s);
+            if(o.mode==Mode::compact&&cf*own>0&&(!o.initial_street_only||node.board==showdown.root_board))row.equity+=cf*own*showdown.equity(wi,node.board,s);
         }
     }
     const bool update=!evaluation&&!independent_policy_solved&&!infos[info].locked&&(updating_seat==none||updating_seat==s);
@@ -808,48 +344,21 @@ Values Engine::traverse(int id,int wi,double chance,Values& reach,std::array<Las
 
 void Engine::report_pass_progress(size_t completed_worlds){
     // Each pass visits every compatible deal. Include the final evaluation pass.
-    const double completed=double(iterations_completed)*worlds.size()+completed_worlds;
-    const double total=(double(training_iterations)+1)*worlds.size();
-    report_progress(integrated_checkdown()?payoffs_ready:tree_ready,100,completed,total);
+    const double completed=double(iterations_completed)*showdown.worlds.size()+completed_worlds;
+    const double total=(double(training_iterations)+1)*showdown.worlds.size();
+    meter.report(showdown.integrated_checkdown()?SolveWork::payoffs_ready:SolveWork::tree_ready,100,completed,total);
 }
 
 Values Engine::pass(EvaluationPass* evaluation){
     Values value{},reach;reach.fill(1);std::array<Last,10> last{};
-    for(size_t w=0;w<worlds.size();++w){
-        if(!cold_river_showdowns.empty())populate_river_world(w);
-        auto child=traverse(worlds[w].root,int(w),worlds[w].prior,reach,last,evaluation);
-        if(evaluation)for(size_t s=0;s<n;++s)value[s]+=worlds[w].prior*child[s];
-        if(on_progress&&(!evaluation||evaluation->collect_strategy)&&w+1<worlds.size())report_pass_progress(w+1);
+    for(size_t w=0;w<showdown.worlds.size();++w){
+        showdown.populate_river_world(w);
+        auto child=traverse(roots[w],int(w),showdown.worlds[w].prior,reach,last,evaluation);
+        if(evaluation)for(size_t s=0;s<n;++s)value[s]+=showdown.worlds[w].prior*child[s];
+        if(meter.progress&&(!evaluation||evaluation->collect_strategy)&&w+1<showdown.worlds.size())report_pass_progress(w+1);
     }
-    cold_river_showdowns.clear();
+    showdown.finish_river_pass();
     return value;
-}
-
-bool Engine::integrated_checkdown() const {return o.checkdown_samples||o.checkdown_exact;}
-
-bool Engine::can_collapse_checkdown() const {
-    if(!o.initial_street_only)return false;
-    for(const auto& lock:p.locks){
-        if(!o.checkdown_exact&&o.mode==Mode::full_tree)return false;
-        for(const auto& step:lock.history)if(std::holds_alternative<DealCards>(step))return false;
-    }
-    const auto next_street=street(p.state.board.size())+1;
-    for(int st=next_street;st<=3;++st){
-        const auto& sizing=p.sizing[st];
-        if(sizing.max_raises==0)continue;
-        if(!sizing.bets.empty()||(sizing.oop_bets&&!sizing.oop_bets->empty())||
-           (sizing.ip_bets&&!sizing.ip_bets->empty()))return false;
-    }
-    return true;
-}
-
-void Engine::find_fixed_checkdown(){
-    if(!can_collapse_checkdown()||p.runout_deck.empty()||integrated_checkdown())return;
-    Cards runout;
-    for(const auto& c:p.runout_deck)if(!(root_board&(Mask{1}<<card(c))))runout.push_back(c);
-    // Every compatible private deal leaves this entire runout available.
-    // With no future wagers there are no decisions to report past this street.
-    if(runout.size()==5-p.state.board.size())fixed_checkdown=std::move(runout);
 }
 
 bool Engine::has_free_choice(const Node& node) const {
@@ -867,8 +376,8 @@ bool Engine::has_free_choice(const Node& node) const {
     }
     if(locked_hands.empty())return true;
     const auto& range=p.seats[node.actor].range;
-    return std::any_of(worlds.begin(),worlds.end(),[&](const World& world){
-        return !locked_hands.count(hand_key(range[world.hands[node.actor]].cards));
+    return std::any_of(showdown.worlds.begin(),showdown.worlds.end(),[&](const PrivateDeal& world){
+        return !locked_hands.contains(hand_key(range[world.hands[node.actor]].cards));
     });
 }
 
@@ -893,50 +402,36 @@ void Engine::prepare(){
         "NashConv target must be finite and non-negative");
     require(!o.checkdown_exact||!o.checkdown_samples,"checkdown_exact and checkdown_samples are mutually exclusive");
     require(o.checkdown_samples<=128,"checkdown sample limit is 128");
-    require(!integrated_checkdown()||can_collapse_checkdown(),
+    require(!showdown.integrated_checkdown()||showdown.can_collapse_checkdown(),
             "integrated checkdown requires an initial-street solve with no future betting or future locks");
     training_iterations=o.budget.iterations;
     for(auto& s:p.seats){
         if(o.mode==Mode::compact&&s.folded)require(s.range.size()<=1,"compact folded seat may hold only fixed dead cards");
         else if(!s.folded)require(!s.range.empty(),"missing hand range");
     }
-    find_fixed_checkdown();
-    if(on_progress){
-        deal_candidates[n]=1;
-        for(size_t seat=n;seat>0;--seat){
-            deal_candidates[seat-1]=deal_candidates[seat]*std::max(size_t(1),p.seats[seat-1].range.size());
-        }
-    }
-    World w;enumerate(0,w,root_board);
-    if(worlds.empty())fail(ErrorCode::no_legal_deal,"no compatible hole cards and runout");
-    long double largest=worlds.front().log_weight,total=0;
-    for(auto& x:worlds)largest=std::max(largest,x.log_weight);
-    for(auto& x:worlds)total+=std::exp(x.log_weight-largest);
-    for(auto& x:worlds)x.prior=double(std::exp(x.log_weight-largest)/total);
+    showdown.prepare_deals();
+    roots.resize(showdown.worlds.size());
     History h;
     const bool shared_tree=p.state.board.size()==5||o.mode==Mode::compact||
-                           !fixed_checkdown.empty()||integrated_checkdown();
+                           !showdown.fixed_checkdown.empty()||showdown.integrated_checkdown();
     if(shared_tree){
-        int root=build(t,0,none,h);for(auto& x:worlds)x.root=root;
-        if(on_progress)report_progress(deals_ready,tree_ready,1,1);
+        std::ranges::fill(roots, build(t,0,none,h));
+        if(meter.progress)meter.report(SolveWork::deals_ready,SolveWork::tree_ready,1,1);
     }else{
-        for(size_t i=0;i<worlds.size();++i){
-            worlds[i].root=build(t,0,int(i),h);
-            if(on_progress)report_progress(deals_ready,tree_ready,i+1,worlds.size());
+        for(size_t i=0;i<showdown.worlds.size();++i){
+            roots[i]=build(t,0,int(i),h);
+            if(meter.progress)meter.report(SolveWork::deals_ready,SolveWork::tree_ready,i+1,showdown.worlds.size());
         }
     }
-    if(integrated_checkdown()){
-        if(o.checkdown_exact)prepare_exact_showdown_values();
-        else prepare_showdown_values();
-    }
+    showdown.prepare_checkdown();
     select_update_schedule();
-    if(p.state.board.size()==5&&o.mode==Mode::full_tree&&!integrated_checkdown())prepare_river_payoffs();
+    if(p.state.board.size()==5&&o.mode==Mode::full_tree&&!showdown.integrated_checkdown())showdown.prepare_river_payoffs(training_seats.size() + 1, nodes.size());
     const bool limit_to_complete_rounds=can_stop_between_rounds;
-    if(o.budget.max_work&&(limit_to_complete_rounds||integrated_checkdown())){
+    if(o.budget.max_work&&(limit_to_complete_rounds||showdown.integrated_checkdown())){
         // A traversal visits each private tree once, or the shared tree
         // once per legal deal. Leave one complete traversal for reporting.
-        const size_t copies=shared_tree?worlds.size():1;
-        const auto passes=(*o.budget.max_work-work)/nodes.size()/copies;
+        const size_t copies=shared_tree?showdown.worlds.size():1;
+        const auto passes=(*o.budget.max_work-meter.count)/nodes.size()/copies;
         if(passes<=training_seats.size())fail(ErrorCode::budget_exceeded,"work budget cannot fit training and evaluation");
         const auto affordable=(passes-1)/training_seats.size();
         if(!limit_to_complete_rounds&&o.checkdown_exact&&affordable<training_iterations&&!o.target_nash_conv)
@@ -947,26 +442,14 @@ void Engine::prepare(){
     }
 }
 
-std::uint64_t Engine::final_equity_work_bound() const {
-    if(o.mode!=Mode::compact||(p.state.board.empty()&&o.checkdown_samples))return 0;
-    const int missing=5-int(p.state.board.size());
-    int available=0;
-    for(Mask eligible=deck&~root_board;eligible;eligible&=eligible-1)++available;
-    std::uint64_t completions=1;
-    for(int i=0;i<missing;++i)completions=completions*(available-i)/(i+1);
-    // Each complete board can contribute to equity at each subset of its new cards, for both live seats.
-    const auto prefixes=o.initial_street_only?1u:1u<<missing;
-    return std::uint64_t{2}*worlds.size()*completions*prefixes;
-}
-
 void Engine::check_target(std::uint64_t iteration_work){
     if(!o.target_nash_conv||iterations_completed>=training_iterations)return;
     const bool scheduled=iterations_completed>=early_stop_first_round &&
         (iterations_completed-early_stop_first_round)%early_stop_interval==0;
     bool final_attempt=false;
     if(o.budget.max_work){
-        const auto remaining=*o.budget.max_work-work;
-        const auto equity=final_equity_work_bound();
+        const auto remaining=*o.budget.max_work-meter.count;
+        const auto equity=showdown.final_equity_work_bound();
         const auto pass_work=iteration_work/training_seats.size();
         if(remaining<pass_work)return;
         const auto available_passes=(remaining-std::min(remaining,equity))/pass_work;
@@ -995,7 +478,7 @@ void Engine::check_target(std::uint64_t iteration_work){
         if(final_attempt)final_checkpoint=std::move(checkpoint);
         stop_reason=met?StopReason::target_reached:StopReason::work_budget;
         training_iterations=iterations_completed;
-    }else if(final_attempt&&*o.budget.max_work-work<iteration_work+iteration_work/training_seats.size()){
+    }else if(final_attempt&&*o.budget.max_work-meter.count<iteration_work+iteration_work/training_seats.size()){
         // Compact equity work can be lower than its conservative bound.
         // Use the actual remaining budget before abandoning another round.
         fail(ErrorCode::budget_exceeded,"work budget cannot reach the requested NashConv target");
@@ -1040,10 +523,10 @@ EvaluationPass Engine::evaluate(bool collect_strategy){
     evaluation.rows.reserve(infos.size());
     add_evaluation_rows(evaluation);
     const auto value=pass(&evaluation);
-    if(on_progress&&collect_strategy)report_pass_progress(worlds.size());
+    if(meter.progress&&collect_strategy)report_pass_progress(showdown.worlds.size());
     // Each private information set has a unique preceding own action by
     // perfect recall. Aggregate all worlds before selecting a best action.
-    std::vector<size_t> order(infos.size());std::iota(order.begin(),order.end(),0);
+    std::vector<size_t> order(infos.size());std::ranges::iota(order, size_t{0});
     std::sort(order.begin(),order.end(),[&](auto a,auto b){return paths[infos[a].path].depth>paths[infos[b].path].depth;});
     for(auto i:order){
         const auto& row=evaluation.rows[i];
@@ -1080,7 +563,7 @@ SolveResult Engine::finalize(){
         for(size_t a=0;a<row.actions.size();++a)z.actions.push_back({{row.actions[a],stats.policy[a]},stats.reach>0?std::optional<double>(stats.action_ev[a]/stats.reach):std::nullopt});
         out.strategy.push_back(std::move(z));
     }
-    out.nodes=nodes.size();out.joint_hands=worlds.size();out.policy_cells=cells;out.work=work;
+    out.nodes=nodes.size();out.joint_hands=showdown.worlds.size();out.policy_cells=cells;out.work=meter.count;
     return out;
 }
 
@@ -1099,17 +582,6 @@ namespace {
 namespace sampling {
 
 // External-sampling traversal and evaluation for this solver.
-
-// Float storage still accumulates in double, while exact-regret backends
-// retain long-double precision. Input and output may be the same row.
-template<class Input, class Output>
-void regret_match(const Input* weights, Output* policy, std::size_t count) {
-    using Sum = std::common_type_t<Input, double>;
-    Sum total = 0;
-    for (std::size_t a = 0; a < count; ++a) total += std::max(Input{0}, weights[a]);
-    for (std::size_t a = 0; a < count; ++a)
-        policy[a] = static_cast<Output>(total > 0 ? std::max(Input{0}, weights[a]) / total : 1. / count);
-}
 
 inline std::size_t sample_action(const double* policy, std::size_t count, double draw) {
     std::size_t last_positive = 0;
@@ -1193,17 +665,7 @@ using spot::ModelNashConv;
 using spot::SampledNashConvEstimate;
 using spot::SampledResponseUpperBound;
 
-struct SampledSolveResult : spot::SamplingEvidence {
-    SampledSolveResult(std::size_t nodes, std::uint64_t training, std::uint64_t evaluation)
-        : nodes(nodes) {
-        training_deals_per_seed = training;
-        evaluation_deals_per_seed = evaluation;
-    }
-    std::vector<StrategyRow> rows;
-    std::size_t nodes;
-    std::size_t completed_rounds = 0;
-    bool target_reached = false;
-};
+using spot::SampledSolveResult;
 
 inline std::uint64_t response_fit_deals(std::uint64_t training) {
     return std::clamp<std::uint64_t>(training / 16, 4'096, 131'072);
@@ -1295,18 +757,12 @@ struct TrainingState {
 };
 
 struct Node {
-    unsigned actor = max_seats, street = 0, live_mask = 0, depth = 0;
+    unsigned actor = max_seats, street = 0, depth = 0;
     std::vector<Action> menu;
     std::vector<std::size_t> children;
     std::optional<Table> unexpanded;
     History preflop_path;
     std::size_t terminal = 0;
-};
-
-struct Terminal {
-    Table table;
-    std::unordered_map<Mask, Payoffs> cache;
-    bool single_winner_set = true;
 };
 
 struct ResponseSearch {
@@ -1394,7 +850,7 @@ private:
         if (continuation_keys.empty()) return hand;
         // A single-street abstraction must apply from this player's first
         // decision onward. A locked concrete hand has its own row throughout.
-        if (node.actor == nodes.front().actor && locked.count(hand)) return hand;
+        if (node.actor == nodes.front().actor && locked.contains(hand)) return hand;
         return continuation_keys[node.actor][hand];
     }
 
@@ -1415,7 +871,7 @@ private:
         auto& index = node.children[action_index];
         if (index != unvisited) return index;
         index = expand(node, action_index, search);
-        if (std::none_of(node.children.begin(), node.children.end(), [](auto i) { return i == unvisited; })) {
+        if (std::ranges::find(node.children, unvisited) == node.children.end()) {
             node.unexpanded.reset();
             node.preflop_path = History{};
         }
@@ -1426,11 +882,9 @@ private:
         return child(nodes[id], action_index);
     }
 
-    Mask payoff_key(const Node& node, const Terminal& terminal, const RankBySeat& ranks) const;
-
-    Payoffs settle_terminal(const Node& node, const Terminal& terminal, const RankBySeat& ranks) const;
-
-    double payoff(const Node& node, const Deal& deal, unsigned seat);
+    double payoff(const Node& node, const Deal& deal, unsigned seat) {
+        return terminals[node.terminal].payoff(problem, deal, seat);
+    }
 
     static std::uint64_t info_key(std::size_t node, int hand) {
         return (std::uint64_t(node) << 32) | std::uint32_t(hand);
@@ -1565,16 +1019,8 @@ std::size_t Game::add_node(Table board, History path, unsigned depth, ResponseSe
     node.depth = depth;
     if (!board.s.actor) {
         node.terminal = terminals.size() + (search ? search->terminals.size() : 0);
-        std::optional<Chips> paid;
-        bool equal_paid = true;
-        for (unsigned s = 0; s < n; ++s) if (!board.seats[s].folded) {
-            auto amount = board.seats[s].committed - board.seats[s].dead_committed;
-            if (paid && *paid != amount) equal_paid = false;
-            paid = amount;
-            node.live_mask |= 1u << s;
-        }
-        if (search) search->terminals.push_back({std::move(board), {}, equal_paid});
-        else terminals.push_back({std::move(board), {}, equal_paid});
+        if (search) search->terminals.emplace_back(std::move(board));
+        else terminals.emplace_back(std::move(board));
         return id;
     }
     const auto seat = *board.s.actor;
@@ -1599,47 +1045,6 @@ std::size_t Game::expand(const Node& node, unsigned action_index, ResponseSearch
         path.emplace_back(PlayedAction{node.actor, action});
     }
     return add_node(std::move(next), std::move(path), node.depth + 1, search);
-}
-
-Mask Game::payoff_key(const Node& node, const Terminal& terminal, const RankBySeat& ranks) const {
-    Mask key = 0;
-    if (terminal.single_winner_set) {
-        int best = -1;
-        for (unsigned s = 0; s < n; ++s) if (node.live_mask & (1u << s)) {
-            if (ranks[s] > best) { key = 0; best = ranks[s]; }
-            if (ranks[s] == best) key |= Mask{1} << s;
-        }
-    } else {
-        for (unsigned s = 0; s < n; ++s) if (node.live_mask & (1u << s)) {
-            unsigned beaten = 0;
-            for (unsigned q = 0; q < n; ++q)
-                if ((node.live_mask & (1u << q)) && ranks[q] < ranks[s]) ++beaten;
-            key |= Mask{beaten} << (s * 4);
-        }
-    }
-    return key;
-}
-
-Payoffs Game::settle_terminal(const Node& node, const Terminal& terminal, const RankBySeat& ranks) const {
-    const Ranks actual(ranks.begin(), ranks.begin() + n);
-    const bool showdown = (node.live_mask & (node.live_mask - 1)) != 0;
-    const auto result = settle(problem, terminal.table, actual, showdown);
-    Payoffs values{};
-    std::copy_n(result.begin(), n, values.begin());
-    return values;
-}
-
-double Game::payoff(const Node& node, const Deal& deal, unsigned seat) {
-    auto& terminal = terminals[node.terminal];
-    const auto value = [&](const RankBySeat& ranks) {
-        auto [it, inserted] = terminal.cache.try_emplace(payoff_key(node, terminal, ranks));
-        if (inserted) it->second = settle_terminal(node, terminal, ranks);
-        return it->second[seat];
-    };
-    double sum = value(deal.ranks[3]);
-    if (deal.extra_count == 0 || !(node.live_mask & (node.live_mask - 1))) return sum;
-    for (unsigned i = 0; i < deal.extra_count; ++i) sum += value(deal.extra_showdowns[i]);
-    return sum / (1 + deal.extra_count);
 }
 
 Policy Game::seed_policy(const std::unordered_map<std::uint64_t, Info>& state, std::size_t id,
@@ -1923,8 +1328,8 @@ const Terminal& Game::response_terminal(const Node& node, const ResponseSearch& 
 Payoffs Game::response_payoffs(std::size_t id, const Deal& deal, const ResponseSearch& search) const {
     const auto& node = response_node(id, search);
     const auto& terminal = response_terminal(node, search);
-    const auto known = terminal.cache.find(payoff_key(node, terminal, deal.ranks[3]));
-    return known == terminal.cache.end() ? settle_terminal(node, terminal, deal.ranks[3]) : known->second;
+    const auto known = terminal.cache.find(terminal.payoff_key(deal.ranks[3]));
+    return known == terminal.cache.end() ? terminal.payout(problem, deal.ranks[3]) : known->second;
 }
 
 bool Game::build_response_bound_tree(std::size_t id, ResponseSearch& search,
@@ -1952,13 +1357,13 @@ Game::ResponseBoundValues Game::accumulate_response_deal(std::size_t id, const D
     ResponseBoundValues result;
     if (entry.terminal) {
         const auto& terminal = *entry.terminal;
-        const auto key = payoff_key(node, terminal, deal.ranks[3]);
+        const auto key = terminal.payoff_key(deal.ranks[3]);
         const auto known = terminal.cache.find(key);
         if (known != terminal.cache.end()) {
             result.baseline = known->second;
         } else {
             auto [extra, inserted] = entry.extra_payoffs.try_emplace(key);
-            if (inserted) extra->second = settle_terminal(node, terminal, deal.ranks[3]);
+            if (inserted) extra->second = terminal.payout(problem, deal.ranks[3]);
             result.baseline = extra->second;
         }
         result.minimum = result.maximum = result.baseline;
@@ -1994,14 +1399,10 @@ double Game::evaluate_response_bound(const std::vector<unsigned>& players, std::
     Payoffs baseline{}, squares{}, minimum{}, maximum{}, root_reach;
     root_reach.fill(1.);
     for (const auto& entry : tree) if (entry.terminal) {
-        const bool showdown = (entry.node->live_mask & (entry.node->live_mask - 1)) != 0;
-        for (auto s : players) {
-            // Cash utility is monotone in a seat's own rank, including side pots.
-            Ranks ranks(n, 1);
-            ranks[s] = 0;
-            minimum[s] = std::min(minimum[s], settle(problem, entry.terminal->table, ranks, showdown)[s]);
-            ranks[s] = 2;
-            maximum[s] = std::max(maximum[s], settle(problem, entry.terminal->table, ranks, showdown)[s]);
+        for (auto seat : players) {
+            const auto [low, high] = entry.terminal->payout_bounds(problem, seat);
+            minimum[seat] = std::min(minimum[seat], low);
+            maximum[seat] = std::max(maximum[seat], high);
         }
     }
     Random validation(seed + 7091);
@@ -2235,7 +1636,7 @@ static SampledSolveResult sample_spot(const Problem& problem, const SolveOptions
     return result;
 }
 
-constexpr std::size_t seats = 6;
+constexpr auto seats = sampled_spot::opening_seats;
 constexpr std::size_t classes = 169;
 constexpr std::size_t actions_limit = 4;
 constexpr auto untrained = std::numeric_limits<std::size_t>::max();
@@ -2253,56 +1654,8 @@ struct Node {
     std::array<std::size_t, actions_limit> children{};
 };
 
-unsigned hand_class(unsigned a, unsigned b) {
-    const auto high = std::max(a, b) / 4;
-    const auto low = std::min(a, b) / 4;
-    return a % 4 == b % 4 ? high * 13 + low : low * 13 + high;
-}
-
-struct Deal {
-    std::array<unsigned, seats> hands{};
-    std::array<int, seats> ranks{};
-};
-
-class Draws {
-public:
-    explicit Draws(unsigned seed) : rng(seed) {}
-
-    double unit() { return double(rng()) / 4294967296.; }
-
-    std::uint64_t decision_seed() {
-        const auto high = std::uint64_t(rng()) << 32;
-        return high | rng();
-    }
-
-    Deal next() {
-        std::array<unsigned, 52> deck;
-        std::iota(deck.begin(), deck.end(), 0);
-        for (unsigned i = 0; i < 2 * seats + 5; ++i)
-            std::swap(deck[i], deck[i + bounded(52 - i)]);
-
-        Mask board = 0;
-        for (unsigned i = 2 * seats; i < 2 * seats + 5; ++i) board |= suit_bit(deck[i]);
-        Deal deal;
-        for (unsigned seat = 0; seat < seats; ++seat) {
-            const auto a = deck[2 * seat], b = deck[2 * seat + 1];
-            deal.hands[seat] = hand_class(a, b);
-            deal.ranks[seat] = holdem_rank(board | suit_bit(a) | suit_bit(b));
-        }
-        return deal;
-    }
-
-private:
-    std::mt19937 rng;
-
-    unsigned bounded(unsigned bound) {
-        // Rejection avoids modulo bias and keeps draws identical in native and WASM.
-        const auto threshold = (std::uint32_t{0} - bound) % bound;
-        std::uint32_t value;
-        do { value = rng(); } while (value < threshold);
-        return value % bound;
-    }
-};
+using sampled_spot::OpeningDeal;
+using sampled_spot::Random;
 
 class OpeningTree {
 public:
@@ -2320,7 +1673,7 @@ public:
         std::fill(updates.begin(), updates.end(), RegretStamp{});
     }
 
-    void train(unsigned seat, const Deal& deal, Draws& draws, Draws& averaging, const SampledRounds& round) {
+    void train(unsigned seat, const OpeningDeal& deal, Random& draws, Random& averaging, const SampledRounds& round) {
         AverageStrategyPath path(round.weight());
         for (std::size_t id = 0; nodes[id].seat < seats;) {
             auto& node = nodes[id];
@@ -2337,21 +1690,21 @@ public:
                 const auto offset = information(node, hand);
                 for (std::size_t a = 0; a < count; ++a) average[offset + a] += contribution * current[a];
             }
-            id = node.children[path.step(node.seat, current.data(), count, averaging.unit())];
+            id = node.children[path.step(node.seat, current.data(), count, averaging.next())];
         }
         traverse(0, seat, deal, draws, round);
     }
 
     ActionValues root_policy(unsigned hand) const { return policy(nodes.front(), hand, true); }
 
-    ActionValues evaluate_root(const Deal& deal, Draws& draws) {
+    ActionValues evaluate_root(const OpeningDeal& deal, Random& draws) {
         ActionValues values{};
         const auto& root = nodes.front();
         for (std::size_t i = 0; i < root.actions.size(); ++i) {
             auto index = root.children[i];
             while (nodes[index].seat < seats) {
                 const auto& node = nodes[index];
-                index = sample(node, policy(node, deal.hands[node.seat], true), draws.unit());
+                index = sample(node, policy(node, deal.hands[node.seat], true), draws.next());
                 tick();
             }
             values[i] = payoff(nodes[index], deal, root.seat);
@@ -2361,18 +1714,18 @@ public:
 
     ResponseValidation evaluate_responses(unsigned seed, std::uint64_t fitting, std::uint64_t validation) const {
         Responses responses;
-        Draws fit(seed + 3000);
+        Random fit(seed + 3000);
         for (std::uint64_t i = 0; i < fitting; ++i) {
-            const auto deal = fit.next();
-            fit_response(0, unsigned(i % seats), deal, fit.decision_seed(), responses);
+            const auto deal = draw_opening(fit);
+            fit_response(0, unsigned(i % seats), deal, fit.bits(), responses);
         }
 
         // All candidate policies are fixed before these deals are drawn.
         ResponseValidation result;
-        Draws holdout(seed + 4000);
+        Random holdout(seed + 4000);
         for (std::uint64_t i = 0; i < validation; ++i) {
-            const auto deal = holdout.next();
-            const auto draw = holdout.decision_seed();
+            const auto deal = draw_opening(holdout);
+            const auto draw = holdout.bits();
             const auto& baseline = rollout(deal, draw, responses, seats);
             double gain = 0;
             for (unsigned seat = 0; seat < seats; ++seat) {
@@ -2439,7 +1792,7 @@ private:
         return index;
     }
 
-    double payoff(const Node& node, const Deal& deal, unsigned seat) const {
+    double payoff(const Node& node, const OpeningDeal& deal, unsigned seat) const {
         unsigned winners = 0, bit = 1;
         int best = -1;
         for (unsigned player = 0; player < seats; ++player) {
@@ -2470,7 +1823,7 @@ private:
         return node.children[sample_action(policy.data(), node.actions.size(), draw)];
     }
 
-    double fit_response(std::size_t index, unsigned seat, const Deal& deal, std::uint64_t draw,
+    double fit_response(std::size_t index, unsigned seat, const OpeningDeal& deal, std::uint64_t draw,
                         Responses& responses) const {
         const auto& node = nodes[index];
         if (node.seat == seats) return payoff(node, deal, seat);
@@ -2495,7 +1848,7 @@ private:
         return action ? values[*action] : baseline;
     }
 
-    const Node& rollout(const Deal& deal, std::uint64_t draw, const Responses& responses, unsigned seat) const {
+    const Node& rollout(const OpeningDeal& deal, std::uint64_t draw, const Responses& responses, unsigned seat) const {
         std::size_t index = 0;
         while (nodes[index].seat != seats) {
             const auto& node = nodes[index];
@@ -2538,7 +1891,7 @@ private:
         return entry - 1;
     }
 
-    double traverse(std::size_t index, unsigned seat, const Deal& deal, Draws& draws, const SampledRounds& round) {
+    double traverse(std::size_t index, unsigned seat, const OpeningDeal& deal, Random& draws, const SampledRounds& round) {
         tick();
         auto& node = nodes[index];
         if (node.seat == seats) return payoff(node, deal, seat);
@@ -2547,7 +1900,7 @@ private:
         const auto hand = deal.hands[node.seat];
         const auto current = policy(node, hand, false);
         if (node.seat != seat)
-            return traverse(sample(node, current, draws.unit()), seat, deal, draws, round);
+            return traverse(sample(node, current, draws.next()), seat, deal, draws, round);
         const auto offset = information(node, hand);
         ActionValues values{};
         const auto value = external_action_values(current.data(), values.data(), count,
@@ -2565,20 +1918,7 @@ struct EvaluationRow {
 // Six-player Hold'em opening with uniform ranges and a postflop checkdown.
 static SampledSolveResult sample_opening_preflop(const Problem& problem, const SolveOptions& options,
                                                  spot::Progress progress) {
-    validate(problem);
-    require(problem.variant == Variant::nlhe && problem.state.board.empty() && problem.state.actor &&
-        problem.state.raises_this_street == 0 && problem.runout_deck.empty() && problem.seats.size() == seats &&
-        std::holds_alternative<ChipEv>(problem.utility) && problem.locks.empty(), "unsupported sampled opening model");
-    const auto stack = problem.seats.front().behind + problem.seats.front().committed;
-    for (const auto& seat : problem.seats)
-        require(!seat.folded && seat.range.empty() && seat.behind + seat.committed == stack &&
-            !seat.last_acted_price && !seat.dead_committed && seat.committed == seat.street_committed,
-            "sampled opening requires uniform ranges and equal starting stacks");
-    for (std::size_t street = 1; street < problem.sizing.size(); ++street) {
-        const auto& sizing = problem.sizing[street];
-        require(sizing.bets.empty() && sizing.raises.empty() && !sizing.oop_bets && !sizing.ip_bets &&
-            !sizing.oop_raises && !sizing.ip_raises, "sampled opening requires checkdown after preflop");
-    }
+    sampled_spot::validate_opening(problem);
     const auto& budget = options.budget;
     require(budget.iterations > 0 && budget.iterations <= 1200, "invalid sampled preflop round budget");
     OpeningTree tree(problem, options);
@@ -2591,12 +1931,12 @@ static SampledSolveResult sample_opening_preflop(const Problem& problem, const S
 
     for (std::size_t run = 0; run < seeds.size(); ++run) {
         tree.clear_policy();
-        Draws train(seeds[run]);
-        Draws holdout(seeds[run] + 1000);
-        Draws averaging(seeds[run] + 2000);
+        Random train(seeds[run]);
+        Random holdout(seeds[run] + 1000);
+        Random averaging(seeds[run] + 2000);
         SampledRounds clock;
         for (std::uint64_t i = 0; i < training; ++i) {
-            const auto deal = train.next();
+            const auto deal = draw_opening(train);
             if (i % seats == 0) clock.next();
             tree.train(unsigned(i % seats), deal, train, averaging, clock);
             if (progress && i % deals_per_round == 0)
@@ -2604,7 +1944,7 @@ static SampledSolveResult sample_opening_preflop(const Problem& problem, const S
         }
         for (unsigned hand = 0; hand < classes; ++hand) policy[run][hand] = tree.root_policy(hand);
         for (std::uint64_t i = 0; i < evaluations; ++i) {
-            const auto deal = holdout.next();
+            const auto deal = draw_opening(holdout);
             auto& row = evaluated[run][deal.hands[root.seat]];
             ++row.count;
             const auto values = tree.evaluate_root(deal, holdout);
@@ -2623,14 +1963,14 @@ static SampledSolveResult sample_opening_preflop(const Problem& problem, const S
     ActionValues drift{};
     std::array<unsigned, classes> combinations{};
     for (unsigned a = 0; a < 52; ++a)
-        for (unsigned b = a + 1; b < 52; ++b) ++combinations[hand_class(a, b)];
+        for (unsigned b = a + 1; b < 52; ++b) ++combinations[sampled_spot::holdem_class(a, b)];
 
     for (unsigned high = 0; high < 13; ++high) {
         for (unsigned low = 0; low < 13; ++low) {
             // One canonical combo labels the class. Reach uses its exact
             // preflop multiplicity, independent of evaluation sample counts.
             const unsigned a = high * 4, b = low * 4 + unsigned(high <= low);
-            const auto hand = hand_class(a, b);
+            const auto hand = sampled_spot::holdem_class(a, b);
             StrategyRow row;
             row.decision = {root.seat, {}, {code(a), code(b)}};
             row.reach = row.counterfactual_reach = double(combinations[hand]) / 1326;
@@ -2661,17 +2001,7 @@ spot::Backend external_backend(SolveOptions options, spot::SamplingMode mode) {
         const bool opening = mode == spot::SamplingMode::opening;
         auto result = opening ? sample_opening_preflop(problem, options, progress)
                               : sample_spot(problem, options, progress);
-        spot::Policy policy;
-        policy.rows = std::move(result.rows);
-        policy.nodes = result.nodes;
-        policy.iterations = result.completed_rounds ? result.completed_rounds : options.budget.iterations;
-        policy.stop_reason = result.target_reached ? solver::StopReason::target_reached : solver::StopReason::iteration_limit;
-        if (result.model_nash_conv && result.model_nash_conv->exhaustive)
-            policy.nash_conv = result.model_nash_conv->value;
-        result.opening = opening;
-        result.update_rule = solver::algorithm_name(options.algorithm, "vanilla");
-        policy.sampling.emplace(std::move(static_cast<spot::SamplingEvidence&>(result)));
-        return policy;
+        return std::move(result).into_policy(options, opening);
     };
 }
 
@@ -2684,21 +2014,6 @@ Backend dcfr_backend(solver::SolveOptions options, SamplingMode sampling) {
     options.algorithm = solver::Algorithm::dcfr;
     if (sampling != SamplingMode::none)
         return solver::impl::sampling::external_backend(options, sampling);
-    return [options](const solver::Problem& problem, Progress progress) {
-        auto session = solver::impl::make_dcfr(problem, options, false, progress);
-        session->step(options.budget.iterations);
-        auto solved = session->finalize();
-        Policy policy;
-        for (auto& row : solved.strategy)
-            if (row.decision.seat == problem.state.actor && row.decision.history.empty())
-                policy.rows.push_back(std::move(row));
-        policy.nash_conv = solved.evaluation.nash_conv;
-        policy.stop_reason = solved.stop_reason;
-        policy.iterations = solved.iterations_completed;
-        policy.nodes = solved.nodes;
-        policy.joint_hands = solved.joint_hands;
-        policy.cfr_update = solved.cfr_update;
-        return policy;
-    };
+    return exact_backend(options, solver::impl::make_dcfr);
 }
 }

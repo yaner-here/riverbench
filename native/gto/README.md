@@ -1,4 +1,4 @@
-# RiverBench · C++17 GTO Solver
+# RiverBench · C++23 GTO Solver
 
 从一份有限牌局模型（座位、底牌范围、公共牌、可发牌、下注尺寸及收益规则）出发，计算各信息集上每个动作的平均概率。输出按座位给出策略 EV、单方最佳响应 EV 和 NashConv。可从 `tests/examples/river/three-way-river.spot.gto` 的三人河牌开始。
 
@@ -35,7 +35,9 @@ CFR、CFR+ 和 DCFR 各自在其实现文件中提供外部采样模式。外部
 
 ## 构建和测试
 
-需要 C++17 编译器、CMake 3.16 或更高版本，以及 Python 3.9 或更高版本。要运行独立线性规划对拍，先在 CMake 使用的 Python 环境中安装 NumPy 和 SciPy。缺少任一依赖时，CTest 将这项标为 Skipped。以下命令可在 Linux、macOS 和 Windows PowerShell 中执行。
+CLI 和浏览器 WASM 都以 C++23 编译。结果 JSON 中的 `engine: "cpp17"` 是已有前端、缓存和外部调用方依赖的协议标识。
+
+需要 C++23 编译器、CMake 3.20 或更高版本，以及 Python 3.9 或更高版本。要运行独立线性规划对拍，先在 CMake 使用的 Python 环境中安装 NumPy 和 SciPy。缺少任一依赖时，CTest 将这项标为 Skipped。以下命令可在 Linux、macOS 和 Windows PowerShell 中执行。
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -70,7 +72,7 @@ GNU Make 的 `make test` 也会调用 CTest。只构建求解器可在配置时�
 公共头文件位于 `include/gto.hpp`。从工程根目录可以用 GCC 直接构建 CLI：
 
 ```sh
-g++ -std=c++17 -O2 -DRIVER_ENABLE_CFR -Iinclude -Isrc src/cli.cpp src/game.cpp src/parse.cpp src/solver.cpp src/algorithms/*.cpp src/spot/*.cpp -o river-gto
+g++ -std=c++23 -O2 -DRIVER_ENABLE_CFR -Iinclude -Isrc src/cli.cpp src/game.cpp src/parse.cpp src/solver.cpp src/algorithms/*.cpp src/spot/*.cpp -o river-gto
 ```
 
 在另一个 C++ 工程里使用 RiverBench 时，将 `include/` 添加到该工程的头文件搜索路径，然后使用 `#include <gto.hpp>`。链接 CMake 的 `river_gto` 目标会自动获得这个搜索路径。

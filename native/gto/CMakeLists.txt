@@ -1,11 +1,13 @@
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.20)
 project(river_gto VERSION 1.5.7 LANGUAGES CXX)
+
+set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(RIVER_ENABLE_CFR "Build the tabular, sampled, packed-tree and catalog CFR solvers" ON)
 set(RIVER_SPOT_BACKEND_SOURCE "" CACHE FILEPATH "Optional C++ source implementing riverbench::spot::find_backend")
 
 add_library(river_gto STATIC src/game.cpp src/solver.cpp src/spot/backend.cpp)
-target_compile_features(river_gto PUBLIC cxx_std_17)
+target_compile_features(river_gto PUBLIC cxx_std_23)
 target_include_directories(river_gto PUBLIC include PRIVATE src)
 add_library(river_gto_input STATIC src/parse.cpp src/spot/input.cpp src/spot/solve.cpp)
 target_include_directories(river_gto_input PUBLIC src)
