@@ -16,7 +16,7 @@ if(RIVER_ENABLE_CFR)
   target_compile_features(cfr_algorithms PUBLIC cxx_std_17)
   target_include_directories(cfr_algorithms PUBLIC include INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/src/cfr")
   target_sources(river_gto PRIVATE
-    src/tree/exact_tree.cpp src/spot/dealer.cpp
+    src/spot/dealer.cpp
     src/algorithms/cfr.cpp src/algorithms/cfr_plus.cpp src/algorithms/dcfr.cpp src/algorithms/mccfr.cpp)
   target_compile_definitions(river_gto PRIVATE RIVER_ENABLE_CFR)
   add_subdirectory(catalog EXCLUDE_FROM_ALL)
