@@ -1,4 +1,5 @@
 #include "internal.hpp"
+#include <ranges>
 
 namespace riverbench::solver::impl {
 void fail(ErrorCode c, const std::string& m) { throw Error{c,m}; }
@@ -50,9 +51,7 @@ Table table(const Problem& p) {
 }
 size_t live(const Table& t) { return std::count_if(t.seats.begin(),t.seats.end(),[](auto& s){return !s.folded;}); }
 Chips pot(const Table& t) {
-    Chips n=t.s.external_dead_pot;
-    for(auto& s:t.seats)n+=s.committed;
-    return n;
+    return std::ranges::fold_left(t.seats | std::views::transform(&Seat::committed), t.s.external_dead_pot, std::plus{});
 }
 static bool can_act(const Table& t,size_t i) {
     auto& a=t.seats[i];

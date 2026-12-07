@@ -264,11 +264,9 @@ std::array<double, max_seats> Dealer::showdown_shares(const Deal& deal) const {
 ContinuationKeys Dealer::estimate_continuation_keys(const Problem& problem, unsigned street,
         std::uint64_t samples, std::optional<std::uint64_t> max_work) const {
     constexpr int bucket_count = 20;
-    std::vector<unsigned> broad;
-    for (auto seat : alive) {
-        if (problem.seats[seat].behind > 0 && (ranges[seat].empty() || ranges[seat].size() > 32))
-            broad.push_back(seat);
-    }
+    const auto broad = alive | std::views::filter([&](unsigned seat) {
+        return problem.seats[seat].behind > 0 && (ranges[seat].empty() || ranges[seat].size() > 32);
+    }) | std::ranges::to<std::vector>();
     if (broad.empty()) return {};
     if (max_work && samples > *max_work)
         fail(ErrorCode::budget_exceeded, "sampled spot training exceeds the work budget");
@@ -528,18 +526,14 @@ void Showdown::enumerate(size_t seat,PrivateDeal& w,Mask board){
 
 bool Showdown::can_collapse_checkdown() const {
     if(!o.initial_street_only)return false;
-    for(const auto& lock:p.locks){
-        if(!o.checkdown_exact&&o.mode==Mode::full_tree)return false;
-        for(const auto& step:lock.history)if(std::holds_alternative<DealCards>(step))return false;
-    }
-    const auto next_street=street(p.state.board.size())+1;
-    for(int st=next_street;st<=3;++st){
-        const auto& sizing=p.sizing[st];
-        if(sizing.max_raises==0)continue;
-        if(!sizing.bets.empty()||(sizing.oop_bets&&!sizing.oop_bets->empty())||
-           (sizing.ip_bets&&!sizing.ip_bets->empty()))return false;
-    }
-    return true;
+    if (!o.checkdown_exact && o.mode == Mode::full_tree && !p.locks.empty()) return false;
+    auto locked_steps = p.locks | std::views::transform(&NodeLock::history) | std::views::join;
+    if (std::ranges::any_of(locked_steps, [](const auto& step) { return std::holds_alternative<DealCards>(step); }))
+        return false;
+    auto future = p.sizing | std::views::drop(street(p.state.board.size()) + 1);
+    return std::ranges::none_of(future, [](const StreetSizing& s) {
+        return s.max_raises && (!s.bets.empty() || (s.oop_bets && !s.oop_bets->empty()) || (s.ip_bets && !s.ip_bets->empty()));
+    });
 }
 
 void Showdown::find_fixed_checkdown(){
@@ -602,10 +596,12 @@ std::vector<Showdown::BoardRanks> Showdown::sample_boards(const PrivateDeal& wor
     std::size_t board_count=1;
     for(int k=0;k<missing;++k)board_count=board_count*(available-k)/(k+1);
     std::vector<BoardRanks> ranks;
-    auto record=[&](const Cards& extra){
+    auto board = p.state.board;
+    board.reserve(5);
+    auto record = [&](auto&& extra) {
         meter.tick();
-        auto board=p.state.board;
-        board.insert(board.end(),extra.begin(),extra.end());
+        board.resize(p.state.board.size());
+        std::ranges::copy(extra, std::back_inserter(board));
         BoardRanks values{};
         for(size_t seat=0;seat<n;++seat)if(!p.seats[seat].folded)
             values[seat]=hand_rank(int(seat),world.hands[seat],board);
@@ -617,16 +613,11 @@ std::vector<Showdown::BoardRanks> Showdown::sample_boards(const PrivateDeal& wor
         // For any compatible hole-card deal, the first legal cards of a
         // uniform deck permutation give a uniform draw without replacement.
         const auto suits=canonical_suits(world);
-        for(const auto& order:shuffled_decks){
-            Cards extra;
-            for(const int canonical:order){
-                const int card_id=(canonical/4)*4+suits[canonical%4];
-                if(!(eligible&(Mask{1}<<card_id)))continue;
-                extra.push_back(code(card_id));
-                if(int(extra.size())==missing)break;
-            }
-            record(extra);
-        }
+        auto physical = [&](int canonical) { return (canonical / 4) * 4 + suits[canonical % 4]; };
+        auto legal = [eligible](int id) { return eligible & (Mask{1} << id); };
+        for (const auto& order : shuffled_decks)
+            record(order | std::views::transform(physical) | std::views::filter(legal)
+                         | std::views::take(missing) | std::views::transform(code));
     }
     return ranks;
 }
@@ -652,10 +643,9 @@ Showdown::RankOrders Showdown::rank_orders(const std::vector<BoardRanks>& boards
         keys.push_back(showdown_order(std::span(seats).first(active), ranks));
     }
     std::sort(keys.begin(),keys.end());
-    RankOrders orders;
-    for (auto group : keys | std::views::chunk_by(std::equal_to{}))
-        orders.emplace_back(group.front(), group.size());
-    return orders;
+    return keys | std::views::chunk_by(std::equal_to{})
+                | std::views::transform([](auto group) { return std::pair{group.front(), group.size()}; })
+                | std::ranges::to<RankOrders>();
 }
 
 void Showdown::prepare_river_payoffs(size_t passes, size_t nodes){

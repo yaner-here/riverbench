@@ -1,5 +1,6 @@
 // Drive the portable C ABI used by the WebAssembly frontend, including its wire format.
 #include "oracle_json.hpp"
+#include <algorithm>
 #include "internal.hpp"
 #include <cstdint>
 #include <iostream>
@@ -96,6 +97,21 @@ void check_sampled_nash_conv_estimate() {
         positive_gain |= gain > 0;
     }
     expect(positive_gain, "the oracle must exercise a fitted response with a positive gain");
+
+    // Both AA combos have the same payoff against KK/JJ. Only AcAs may deviate.
+    auto mixed = toy;
+    const std::string one_hand = "1 hand 1 Ah Ad";
+    mixed.replace(mixed.find(one_hand), one_hand.size(), "2 hand 1 Ah Ad hand 1 Ac As");
+    const auto partial = solve(mixed, trace + " study_locks 1 Ah Ad 2 fold 0.3 call 0.7");
+    expect(partial.at("sampledStudy").at("modelNashConv").at("deals").integer() == 4, "expected four private deals");
+    const auto& rows = partial.at("rows").array();
+    const auto free = std::ranges::find_if(rows, [](const auto& row) {
+        return row.at("information_set").text().starts_with("48,51,|"); // AcAs
+    });
+    expect(rows.size() == 2 && free != rows.end(), "missing unlocked AA hand");
+    const auto call = free->at("probabilities").array()[1].fraction();
+    expect(std::abs(partial.at("nashConv").fraction() - 0.5 * (0.85 * 9 - 0.15 * 21) * call) < 1e-10,
+           "locked and free hands must contribute separately to the best response");
 
     const auto locked = solve(toy, trace + " study_locks 1 Ah Ad 2 fold 1 call 0");
     expect(locked.at("nashConv").fraction() == 0, "locked response must have zero constrained NashConv");

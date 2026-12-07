@@ -1,6 +1,7 @@
 #include "spot/solve.hpp"
 #include "internal.hpp"
 #include <new>
+#include <ranges>
 
 namespace riverbench::spot {
 using namespace solver;
@@ -12,9 +13,9 @@ Backend exact_backend(const SolveOptions& options, impl::ExactFactory& create) {
         session->step(options.budget.iterations);
         auto solved = session->finalize();
         Policy policy;
-        for (auto& row : solved.strategy)
-            if (row.decision.seat == problem.state.actor && row.decision.history.empty())
-                policy.rows.push_back(std::move(row));
+        policy.rows = solved.strategy | std::views::filter([&](const StrategyRow& row) {
+            return row.decision.seat == problem.state.actor && row.decision.history.empty();
+        }) | std::views::as_rvalue | std::ranges::to<std::vector>();
         policy.nash_conv = solved.evaluation.nash_conv;
         policy.stop_reason = solved.stop_reason;
         policy.iterations = solved.iterations_completed;

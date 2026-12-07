@@ -30,7 +30,7 @@ CFR+ 的论文在部分小博弈中观察到平均策略的 exploitability 波�
 
 ## 发牌采样与模型边界
 
-Study 全树在翻前和翻牌使用代表底牌、简化下注尺寸和后续过牌摊牌，每组兼容底牌通常从合法牌堆采样 32 次。C++ 用固定随机种子生成牌堆排列，为所有轮复用抽样得到的终局收益。在这套固定收益上求最佳反应，可以明确检验**该模型**是否达标。即便策略跨多个检查点都过线，证据也只覆盖同一套经验收益和抽象树。MCCFR 原论文证明的是特定采样机制下反事实更新的期望和遗憾界，无法直接替换这里对冻结样本及真实牌局的验证。 [Study 全树模型](../app/services/implementations/full-tree-plan.ts#L148-L187) · [C++ 牌堆与终局收益缓存](../native/gto/src/spot/dealer.cpp#L790) · [固定随机种子](../native/gto/src/spot/dealer.cpp#L791) · [MCCFR 原论文，第 3 节](https://proceedings.neurips.cc/paper_files/paper/2009/file/00411460f7c92d2124a67ea0f4cb5f85-Paper.pdf)
+Study 全树在翻前和翻牌使用代表底牌、简化下注尺寸和后续过牌摊牌，每组兼容底牌通常从合法牌堆采样 32 次。C++ 用固定随机种子生成牌堆排列，为所有轮复用抽样得到的终局收益。在这套固定收益上求最佳反应，可以明确检验**该模型**是否达标。即便策略跨多个检查点都过线，证据也只覆盖同一套经验收益和抽象树。MCCFR 原论文证明的是特定采样机制下反事实更新的期望和遗憾界，无法直接替换这里对冻结样本及真实牌局的验证。 [Study 全树模型](../app/services/implementations/full-tree-plan.ts#L148-L187) · [C++ 牌堆与终局收益缓存](../native/gto/src/spot/dealer.cpp#L780) · [固定随机种子](../native/gto/src/spot/dealer.cpp#L781) · [MCCFR 原论文，第 3 节](https://proceedings.neurips.cc/paper_files/paper/2009/file/00411460f7c92d2124a67ea0f4cb5f85-Paper.pdf)
 
 若要提高早停的可信度，可以对冻结的候选策略用更多独立牌堆种子确认，并用较宽底牌范围和更丰富下注树另做审计。近似最佳反应若只允许一部分合法偏离，最大偏离收益只覆盖这一部分；在样本上拟合 BR 后反复用同一批数据挑检查点，也会引入选择偏差。做离线确认时，将选择停止轮数所用的数据和最终审计数据分开。多个联合底牌复用了同一批随机排列，估算波动时宜以独立种子或整批独立发牌为单位。 [近似最佳反应与 NashConv](https://proceedings.neurips.cc/paper_files/paper/2017/file/3323fe11e9595c09af38fe67567a9394-Paper.pdf) · [自适应反复使用留出集的偏差](https://proceedings.neurips.cc/paper_files/paper/2015/file/bad5f33780c42f2588878a9d07405083-Paper.pdf)
 

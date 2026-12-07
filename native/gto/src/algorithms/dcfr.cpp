@@ -515,7 +515,7 @@ EvaluationPass Engine::evaluate(bool collect_strategy){
     if(meter.progress&&collect_strategy)report_pass_progress(showdown.worlds.size());
     // Each private information set has a unique preceding own action by
     // perfect recall. Aggregate all worlds before selecting a best action.
-    std::vector<size_t> order(infos.size());std::ranges::iota(order, size_t{0});
+    auto order = std::views::iota(size_t{0}, infos.size()) | std::ranges::to<std::vector>();
     std::sort(order.begin(),order.end(),[&](auto a,auto b){return paths[infos[a].path].depth>paths[infos[b].path].depth;});
     for(auto i:order){
         const auto& row=evaluation.rows[i];
@@ -542,9 +542,7 @@ SolveResult Engine::finalize(){
     out.utility_unit=(std::holds_alternative<Icm>(p.utility)||std::holds_alternative<Pko>(p.utility))?UtilityUnit::prize:UtilityUnit::chips;
     out.evaluation=std::move(evaluation.result);
     out.stop_reason=stop_reason;
-    for(size_t i=0;i<infos.size();++i){
-        const auto& row=infos[i];
-        const auto& stats=evaluation.rows[i];
+    for (const auto [row, stats] : std::views::zip(infos, evaluation.rows)) {
         auto hist=history(row.path);
         if(o.initial_street_only&&std::any_of(hist.begin(),hist.end(),[](auto& e){return std::holds_alternative<DealCards>(e);}))continue;
         StrategyRow z{{size_t(row.seat),std::move(hist),p.seats[row.seat].range[row.hand].cards},{},stats.reach,stats.cf,{}};
@@ -780,6 +778,7 @@ struct Evaluation {
 class Game {
 public:
     Game(const Problem& problem, const SolveOptions& options);
+    const std::vector<unsigned> players;
 
     std::deque<Node> nodes;
     unsigned final_street = 0;
@@ -793,7 +792,7 @@ public:
 
     bool prepare_validation_tree();
 
-    ModelNashConv measure(const std::vector<unsigned>& players, unsigned seed, unsigned max_checks);
+    ModelNashConv measure(unsigned seed, unsigned max_checks);
 
     void reset_policy() {
         infos.clear();
@@ -803,11 +802,9 @@ public:
 
     void sample_evaluate(Random& random, std::map<int, Evaluation>& output);
 
-    std::optional<ResponseValidation> estimate_response(
-        const std::vector<unsigned>& players, std::uint64_t training, unsigned seed);
+    std::optional<ResponseValidation> estimate_response(std::uint64_t training, unsigned seed);
 
-    std::optional<double> response_upper_bound(const std::vector<unsigned>& players,
-        std::uint64_t deals, unsigned seed, std::size_t runs);
+    std::optional<double> response_upper_bound(std::uint64_t deals, unsigned seed, std::size_t runs);
 
 private:
     struct ResponseBoundNode {
@@ -918,10 +915,10 @@ private:
         std::vector<ResponseBoundNode>& tree, std::size_t max_nodes);
 
     ResponseBoundValues accumulate_response_deal(std::size_t id, const Deal& deal,
-        const std::vector<unsigned>& players, const std::array<std::size_t, max_seats>& combos,
+        const std::array<std::size_t, max_seats>& combos,
         const Payoffs& reach, std::vector<ResponseBoundNode>& tree, std::vector<ResponseBoundTable>& sums);
 
-    double evaluate_response_bound(const std::vector<unsigned>& players, std::uint64_t deals,
+    double evaluate_response_bound(std::uint64_t deals,
         unsigned seed, std::size_t runs, std::vector<ResponseBoundNode>& tree);
 
     double fit_response(std::size_t id, unsigned seat, const Deal& deal, std::uint64_t draw, ResponseSearch& search);
@@ -937,7 +934,10 @@ private:
 };
 
 Game::Game(const Problem& problem, const SolveOptions& options)
-    : problem(problem), options(options), n(problem.seats.size()),
+    : players(std::views::iota(0u, unsigned(problem.seats.size()))
+              | std::views::filter([&](unsigned s) { return !problem.seats[s].folded && problem.seats[s].behind > 0; })
+              | std::ranges::to<std::vector>()),
+      problem(problem), options(options), n(problem.seats.size()),
       start(unsigned(street(problem.state.board.size()))),
       dealer(problem) {
     for (unsigned i = start + 1; i <= 3; ++i) {
@@ -968,9 +968,7 @@ Game::Game(const Problem& problem, const SolveOptions& options)
         require(locked.emplace(key, values).second, "duplicate sampled spot lock");
     }
 
-    const auto actors = std::count_if(problem.seats.begin(), problem.seats.end(),
-        [](const auto& seat) { return !seat.folded && seat.behind > 0; });
-    if (start > 0 && problem.variant == Variant::nlhe && actors >= 3 &&
+    if (start > 0 && problem.variant == Variant::nlhe && players.size() >= 3 &&
         start == final_street && std::holds_alternative<ChipEv>(problem.utility)) {
         const auto pilot_deals = std::min<std::uint64_t>(65'536, options.budget.iterations * 4096);
         continuation_keys = dealer.estimate_continuation_keys(problem, start, pilot_deals, options.budget.max_work);
@@ -1126,7 +1124,7 @@ bool Game::prepare_validation_tree() {
     return true;
 }
 
-ModelNashConv Game::measure(const std::vector<unsigned>& players, unsigned seed, unsigned max_checks) {
+ModelNashConv Game::measure(unsigned seed, unsigned max_checks) {
     const auto limit = std::min<std::size_t>(4096, 65536 / nodes.size());
     auto worlds = dealer.enumerate(limit, final_street);
     const bool exhaustive = !worlds.empty();
@@ -1187,8 +1185,7 @@ void Game::sample_evaluate(Random& random, std::map<int, Evaluation>& output) {
     }
 }
 
-std::optional<ResponseValidation> Game::estimate_response(
-    const std::vector<unsigned>& players, std::uint64_t training, unsigned seed) {
+std::optional<ResponseValidation> Game::estimate_response(std::uint64_t training, unsigned seed) {
     // An explicit work cap belongs to the solve. The optional diagnostic
     // leaves its work available to both training runs.
     if (options.budget.max_work) return {};
@@ -1227,8 +1224,7 @@ std::optional<ResponseValidation> Game::estimate_response(
     return {};
 }
 
-std::optional<double> Game::response_upper_bound(const std::vector<unsigned>& players,
-    std::uint64_t deals, unsigned seed, std::size_t runs) {
+std::optional<double> Game::response_upper_bound(std::uint64_t deals, unsigned seed, std::size_t runs) {
     constexpr std::size_t max_nodes = 64;
     if (start != 0 || final_street != 0 || problem.variant != Variant::nlhe ||
         !std::holds_alternative<ChipEv>(problem.utility) || options.budget.max_work ||
@@ -1238,7 +1234,7 @@ std::optional<double> Game::response_upper_bound(const std::vector<unsigned>& pl
         std::vector<ResponseBoundNode> tree;
         tree.reserve(max_nodes);
         if (!build_response_bound_tree(0, search, tree, max_nodes)) return {};
-        return evaluate_response_bound(players, deals, seed, runs, tree);
+        return evaluate_response_bound(deals, seed, runs, tree);
     } catch (const Error& error) {
         if (error.code != ErrorCode::budget_exceeded && error.code != ErrorCode::no_legal_deal) throw;
     } catch (const std::bad_alloc&) {
@@ -1258,39 +1254,38 @@ std::vector<Game::ResponseValue> Game::response_values(std::size_t id, unsigned 
         }
         return result;
     }
-    std::vector<Policy> probabilities;
-    std::vector<bool> free_choice;
-    std::vector<unsigned> group;
+    struct WorldPolicy { Policy actions; std::optional<unsigned> group; };
+    std::vector<WorldPolicy> policies;
+    policies.reserve(worlds.size());
     std::map<std::pair<Mask, unsigned>, unsigned> groups;
-    for (const auto& world : worlds) {
-        const auto& deal = world.deal;
+    for (const auto& deal : worlds | std::views::transform(&WeightedDeal::deal)) {
         const auto key = dealer.policy_key(deal, node.actor, node.street, start);
-        probabilities.push_back(policy(id, policy_hand(node, key), true));
-        free_choice.push_back(node.actor == seat && !root_lock(id, key));
-        if (node.actor == seat) {
-            auto observation = std::make_pair(deal.hands[seat].used, deal.board_history[node.street]);
-            group.push_back(groups.emplace(observation, unsigned(groups.size())).first->second);
+        auto& row = policies.emplace_back(policy(id, policy_hand(node, key), true), std::nullopt);
+        if (node.actor == seat && !root_lock(id, key)) {
+            const auto observation = std::pair{deal.hands[seat].used, deal.board_history[node.street]};
+            row.group = groups.try_emplace(observation, unsigned(groups.size())).first->second;
         }
     }
     std::vector<Policy> sums(groups.size());
     std::vector<std::vector<ResponseValue>> branches;
-    for (unsigned a = 0; a < node.children.size(); ++a) {
-        auto next = reach;
-        for (std::size_t w = 0; w < worlds.size(); ++w)
-            if (!free_choice[w]) next[w] *= probabilities[w][a];
-        auto values = response_values(node.children[a], seat, worlds, next);
-        for (std::size_t w = 0; w < worlds.size(); ++w) {
-            result[w].baseline += values[w].baseline * (free_choice[w] ? probabilities[w][a] : 1.);
-            if (free_choice[w]) sums[group[w]][a] += values[w].best;
-            else result[w].best += values[w].best;
+    for (auto [a, child_id] : std::views::enumerate(node.children)) {
+        auto next = std::views::zip_transform([a](double weight, const WorldPolicy& row) {
+            return row.group ? weight : weight * row.actions[a];
+        }, reach, policies) | std::ranges::to<Vec>();
+        auto values = response_values(child_id, seat, worlds, next);
+        for (auto [out, value, row] : std::views::zip(result, values, policies)) {
+            out.baseline += value.baseline * (row.group ? row.actions[a] : 1.);
+            if (row.group) sums[*row.group][a] += value.best;
+            else out.best += value.best;
         }
-        if (node.actor == seat) branches.push_back(std::move(values));
+        if (!groups.empty()) branches.push_back(std::move(values));
     }
-    for (std::size_t w = 0; w < worlds.size(); ++w) if (free_choice[w]) {
-        const auto& values = sums[group[w]];
-        unsigned best = std::max_element(values.begin(), values.begin() + node.children.size()) - values.begin();
-        result[w].best = branches[best][w].best;
-    }
+    // Worlds with the same private observation must choose the same action.
+    const auto best = sums | std::views::transform([&](const Policy& values) {
+        return std::ranges::max_element(values | std::views::take(node.children.size())) - values.begin();
+    }) | std::ranges::to<std::vector>();
+    for (auto [w, row] : std::views::enumerate(policies))
+        if (row.group) result[w].best = branches[best[*row.group]][w].best;
     return result;
 }
 
@@ -1338,7 +1333,7 @@ bool Game::build_response_bound_tree(std::size_t id, ResponseSearch& search,
 }
 
 Game::ResponseBoundValues Game::accumulate_response_deal(std::size_t id, const Deal& deal,
-    const std::vector<unsigned>& players, const std::array<std::size_t, max_seats>& combos,
+    const std::array<std::size_t, max_seats>& combos,
     const Payoffs& reach, std::vector<ResponseBoundNode>& tree, std::vector<ResponseBoundTable>& sums) {
     auto& entry = tree[id];
     const auto& node = *entry.node;
@@ -1366,7 +1361,7 @@ Game::ResponseBoundValues Game::accumulate_response_deal(std::size_t id, const D
     for (unsigned a = 0; a < entry.children.size(); ++a) {
         auto next_reach = reach;
         for (auto s : players) if (s != actor) next_reach[s] *= frozen[a];
-        const auto child = accumulate_response_deal(entry.children[a], deal, players, combos, next_reach, tree, sums);
+        const auto child = accumulate_response_deal(entry.children[a], deal, combos, next_reach, tree, sums);
         for (auto s : players) {
             result.baseline[s] += frozen[a] * child.baseline[s];
             if (s == actor) {
@@ -1381,7 +1376,7 @@ Game::ResponseBoundValues Game::accumulate_response_deal(std::size_t id, const D
     return result;
 }
 
-double Game::evaluate_response_bound(const std::vector<unsigned>& players, std::uint64_t deals,
+double Game::evaluate_response_bound(std::uint64_t deals,
     unsigned seed, std::size_t runs, std::vector<ResponseBoundNode>& tree) {
     std::vector<ResponseBoundTable> sums(tree.size());
     Payoffs baseline{}, squares{}, minimum{}, maximum{}, root_reach;
@@ -1402,7 +1397,7 @@ double Game::evaluate_response_bound(const std::vector<unsigned>& players, std::
             // Sorted concrete combos preserve suit-specific user ranges.
             combos[s] = std::size_t(cards[1] * (cards[1] - 1) / 2 + cards[0]);
         }
-        const auto values = accumulate_response_deal(0, deal, players, combos, root_reach, tree, sums);
+        const auto values = accumulate_response_deal(0, deal, combos, root_reach, tree, sums);
         for (auto s : players) {
             baseline[s] += values.baseline[s];
             const auto envelope = std::max(values.baseline[s] - values.minimum[s], values.maximum[s] - values.baseline[s]);
@@ -1497,10 +1492,8 @@ static SampledSolveResult sample_spot(const Problem& problem, const SolveOptions
     const auto variant = problem.variant;
     const std::uint64_t batch = variant == Variant::nlhe ? 4096 : 512;
     const auto training = options.budget.iterations * batch;
-    std::vector<unsigned> players;
-    for (unsigned s = 0; s < problem.seats.size(); ++s)
-        if (!problem.seats[s].folded && problem.seats[s].behind > 0) players.push_back(s);
     Game game(problem, options);
+    const auto& players = game.players;
     const auto& root = game.nodes.front();
     std::array<std::map<int, Evaluation>, 2> runs;
     std::array<ResponseValidation, 2> validation;
@@ -1537,12 +1530,12 @@ static SampledSolveResult sample_spot(const Problem& problem, const SolveOptions
             const auto seed = 1000003 + unsigned(r);
             if (options.target_max_seat_gain) {
                 const auto deals = std::min<std::uint64_t>(r * batch / 4, 131072);
-                if (auto upper = game.response_upper_bound(players, deals, seed, max_checks))
+                if (auto upper = game.response_upper_bound(deals, seed, max_checks))
                     deployed_bound = SampledResponseUpperBound{*upper, response_confidence, deals, true};
                 else deployed_bound.reset();
                 reached = deployed_bound && deployed_bound->max_gain <= *options.target_max_seat_gain;
             } else {
-                metric = game.measure(players, seed, max_checks);
+                metric = game.measure(seed, max_checks);
                 const auto certificate = metric->exhaustive ? std::optional<double>(metric->value) : metric->upper;
                 reached = options.target_nash_conv && certificate && *certificate <= *options.target_nash_conv;
             }
@@ -1576,11 +1569,11 @@ static SampledSolveResult sample_spot(const Problem& problem, const SolveOptions
             if (progress && i % 512 == 0) progress(unsigned((validate_policy ? 79 + run * 10 : 42 + run * 47) + 10 * i / evaluation));
         }
         if (run == 0 || validation.front().count > 0) {
-            if (const auto result = game.estimate_response(players, trained_deals, seeds[run]))
+            if (const auto result = game.estimate_response(trained_deals, seeds[run]))
                 validation[run] = *result;
         }
         if (!options.target_max_seat_gain && (run == 0 || response_bounds.front()))
-            response_bounds[run] = game.response_upper_bound(players, bound_deals, seeds[run], runs.size());
+            response_bounds[run] = game.response_upper_bound(bound_deals, seeds[run], runs.size());
     }
 
     SampledSolveResult result(game.nodes.size(), trained_deals, evaluation);
