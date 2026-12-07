@@ -1,3 +1,5 @@
+import { cards, cardText, parseRange } from '../../data/public/poker.js'
+import { StudySeatRangeError } from '../solutions.ts'
 import { defaultStudyHoldemRange } from '../../data/public/study-holdem-ranges.ts'
 import { conditionStudyHoldemRange } from '../../data/public/study-range-conditioning.ts'
 import { getProfileSpec, createInitialForcedSeats, emitProfileGtoModel, type ProfileSpec, type SizeSpec, type StreetTreeSpec } from '../../data/gto/profile-specs.ts'
@@ -39,9 +41,9 @@ function holdemCombos(boardSize: number, holes: number) {
 
 export function prepareFullTreePlan(
   query: GtoSpotQuery, algorithm: FullTreeAlgorithm, iterations?: number, requestedTarget?: number | null,
-  seatRanges: StudySeatRanges = {}, requestedSeatTarget?: number, rangeSource: StudyRangeSource = 'independent',
+  seatRanges: StudySeatRanges = {}, requestedSeatTarget?: number, rangeSource: StudyRangeSource = 'independent', sampling = true,
 ): FullTreePlan {
-  return { algorithm, ...preparePlan(query, algorithm, iterations, requestedTarget, seatRanges, requestedSeatTarget, rangeSource) }
+  return { algorithm, ...preparePlan(query, algorithm, iterations, requestedTarget, seatRanges, sampling ? requestedSeatTarget : undefined, rangeSource, sampling ? undefined : algorithm) }
 }
 
 export function prepareSpotPolicyPlan(query: GtoSpotQuery, backend: string, options: {
@@ -109,6 +111,16 @@ function preparePlan(
   const calibratedOpening = !manual.size && nl25Limp && depthBb === 30 && !steps.length
   const forced = createInitialForcedSeats(profile, depthBb, CHIPS_PER_BB)
   const ranges = studyRanges(profile, position, board, overrides, manual)
+  if (backend === 'vanilla' || backend === 'cfr_plus' || backend === 'dcfr') {
+    for (const pos of position.currentActivePositions) {
+      const index = profile.seats.indexOf(pos)
+      if (ranges.hands[index]!.length) continue
+      if (profile.variant !== 'nlhe') throw new StudySeatRangeError(
+        `完整枚举需要为 ${pos} 指定奥马哈底牌范围。`, `Enter an explicit Omaha range for ${pos} to enumerate the tree.`)
+      ranges.hands[index] = parseRange('*', cards(board.join(''))).map(({ a, b, w }) =>
+        ({ cards: [cardText(a), cardText(b)], weight: w }))
+    }
+  }
   const seats = forced.seats.map((seat, i) => ({ ...seat, hands: ranges.hands[i]! }))
   const sixMaxHoldem = profile.variant === 'nlhe' && profile.seats.length === 6
   const preflopMenu: StreetTreeSpec = {

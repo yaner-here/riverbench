@@ -104,7 +104,7 @@ import { boardStreet, customHoldemSolveUnavailable, holdemStudyMethod, usesSeatR
 import { solveStudyPloSpot } from './omaha/solver.ts'
 import {
   fullTreeAlgorithm, studyLiveMethod, parseStudySolverSettings, postflopBrowserMethod, postflopNashConvTarget,
-  STUDY_SOLVER_SETTINGS_KEY, type StudySolverSettings, type StudyStreet,
+  STUDY_PRIMARY_ALGORITHMS, STUDY_SOLVER_SETTINGS_KEY, type StudySolverSettings, type StudyStreet,
 } from './solver/settings.ts'
 
 const STUDY_DATA_TABS = ['overview', 'breakdown', 'reports'] as const
@@ -443,11 +443,12 @@ export const StudyPage = clientEntry(
       algorithm: FullTreeAlgorithm,
       budget: FullTreeBudget,
       reason: string,
-      { cacheKey, locks, rangeInput, parent, policy = 'bypass', published = false, cacheMissMessage }: {
+      { cacheKey, locks, rangeInput, parent, policy = 'bypass', sampling = true, published = false, cacheMissMessage }: {
         parent?: SpotSolutionModel
         rangeInput: () => StudyRangeInput
         cacheMissMessage?: string
         policy?: CachePolicy
+        sampling?: boolean
         published?: boolean
         cacheKey?: string
         locks?: readonly NodelockEntry[]
@@ -456,7 +457,7 @@ export const StudyPage = clientEntry(
       return solveStudySpot(async (onProgress, signal, runs) => {
         const input = rangeInput()
         const customInputs = JSON.stringify(customSeatRanges[preview.street])
-        const request = prepareTableSolve(preview, { policy, algorithm, budget, locks: locks ? [...locks] : undefined,
+        const request = prepareTableSolve(preview, { policy, algorithm, budget, sampling, locks: locks ? [...locks] : undefined,
           lockSource: locks?.length ? preview : undefined, acceptPublishedProfile: published,
           seatRanges: input.ranges, parentId: input.kind === 'parent-action' ? input.parentId : undefined })
         const seatRanges = request.fullTree.ranges
@@ -681,7 +682,7 @@ export const StudyPage = clientEntry(
       const usePresetInputs = usesNl25StudyPresets(rangeContext) &&
         handProg.currentActivePositions.some((seat) => studyHoldemPresetRange(handProg.preflop, seat, rangeContext))
       const method = holdemStudyMethod(handProg, settings, street, customSolve)
-      const fullTree = method.kind === 'sampled' ? method.algorithm : undefined
+      const fullTree = 'algorithm' in method ? method.algorithm : undefined
       const streetStatus = streetStatusFromProgression(boardCards.length, handProg)
 
       // Closing the street replaces the visible strategy with a board-picker preview.
@@ -764,15 +765,16 @@ export const StudyPage = clientEntry(
         wasmBudget.iterations === undefined && wasmBudget.nashConvTarget === undefined && wasmBudget.maxSeatGainTarget === undefined
       const solveFullTreeNode = (algorithm: FullTreeAlgorithm, policy?: CachePolicy) => {
         const preview = createCurrentNodePreview()
-        const lockPreview = customSolve && customDraft.locks.length
+        const lockPreview = method.kind === 'sampled' && customSolve && customDraft.locks.length
           ? [spot, fullTreeLockSource].find((candidate) => candidate?.fullTreeEvidence?.sampledStudy &&
             Object.entries(location).every(([key, value]) => candidate[key as keyof typeof location] === value))
           : undefined
         spot = preview
-        const reason = `${studyCopy(locale()).solveStatus.running} · ${studySampledProgressLabel(algorithm, locale())}`
+        const sampling = !settings.algorithm.startsWith('exact-')
+        const reason = `${studyCopy(locale()).solveStatus.running} · ${!sampling ? STUDY_PRIMARY_ALGORITHMS[algorithm] : studySampledProgressLabel(algorithm, locale())}`
         if (lockPreview) fullTreeLockSource = lockPreview
         return runStudyFullTree(lockPreview ?? preview, algorithm, wasmBudget, reason, {
-          cacheKey, cacheMissMessage: method.kind === 'unavailable' && cachePolicy !== 'only' ? studyCopy(locale()).solveStatus[method.reason] : undefined,
+          sampling, cacheKey, cacheMissMessage: method.kind === 'unavailable' && cachePolicy !== 'only' ? studyCopy(locale()).solveStatus[method.reason] : undefined,
           policy, published: !customSolve,
           locks: lockPreview ? customDraft.locks : undefined,
           parent: continuation?.parent,
@@ -871,7 +873,7 @@ export const StudyPage = clientEntry(
       if (fullTree) await solveFullTreeNode(fullTree, cachePolicy)
       else if (method.kind === 'unavailable' && cachePolicy !== 'bypass') {
         // A stored strategy can still be inspected when this live method cannot run.
-        await solveFullTreeNode('vanilla', 'only')
+        await solveFullTreeNode(fullTreeAlgorithm(settings.algorithm) ?? 'vanilla', 'only')
       } else await solvePostflopNode(cachePolicy)
     }
 
@@ -1751,7 +1753,10 @@ export const StudyPage = clientEntry(
       const liveMethod = (settings: StudySolverSettings[StudyStreet]) => progression
         ? holdemStudyMethod(progression, settings, street, activeTab === 'custom')
         : studyLiveMethod(settings, { canSample: true, canSolveHeadsUp: false })
-      return <StudySolverSettingsDialog settings={solverSettings} currentStreet={street} canSetPreflopBound={!isPlo && gametype.startsWith('Cash')}
+      return <StudySolverSettingsDialog settings={solverSettings} currentStreet={street}
+        canCompact={(id) => id !== 'preflop' && !isPlo && !/pko/i.test(gametype) &&
+          (id !== street || liveMethod({ ...solverSettings[id], algorithm: 'cfr_plus' }).kind === 'heads-up')}
+        canSetPreflopBound={!isPlo && gametype.startsWith('Cash')}
         canSetNashConv={(id, settings) => id !== 'preflop' &&
           (id === street ? liveMethod(settings).kind !== 'unavailable' : !isPlo || Boolean(fullTreeAlgorithm(settings.algorithm)))}
         setDialogRef={(dialog) => { solverSettingsDialog = dialog }}
@@ -1902,8 +1907,8 @@ export const StudyPage = clientEntry(
       const fullTreeEvidence = spot.fullTreeEvidence
       const currentStreet = boardStreet(boardCardsList.length)
       const currentSolveSettings = solverSettings[currentStreet]
-      const fullTreeSelected = holdemStudyMethod(handProg, currentSolveSettings, currentStreet, activeTab === 'custom').kind === 'sampled'
-      const customFullTreeSelected = holdemStudyMethod(handProg, currentSolveSettings, currentStreet, true).kind === 'sampled'
+      const fullTreeSelected = 'algorithm' in holdemStudyMethod(handProg, currentSolveSettings, currentStreet, activeTab === 'custom')
+      const customFullTreeSelected = 'algorithm' in holdemStudyMethod(handProg, currentSolveSettings, currentStreet, true)
       const matrixDraft = fullTreeSelected && customDraft.locks.length && !fullTreeEvidence?.sampledStudy
         ? { ...customDraft, locks: [] } : customDraft
       const showStrategyDetails = spot.actions.length > 0 && !actionPreview && (!multiwayPreflop || Boolean(sampledPositions) ||

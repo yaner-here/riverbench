@@ -3,7 +3,7 @@ import { BB_VS_BTN_REFERENCE } from '../../../app/data/public/bb-vs-btn-referenc
 import { CASH_6MAX_100BB_CHARTS } from '../../../app/data/public/cash-6max-100bb-reference.ts'
 import { handClass, parseRange } from '../../../app/data/public/poker.js'
 import { sleep } from '../support/chromium.ts'
-import { openStudyRangeSettings, studyRangeInput, setStudyStreetRange, configureStudySolver } from '../support/study-controls.ts'
+import { openStudyRangeSettings, studyRangeInput, setStudyStreetRange, configureStudySolver, selectStudyAlgorithm } from '../support/study-controls.ts'
 import { setupWorkbenchBrowser } from '../support/workbench.ts'
 
 describe('Study live solver and settings', () => {
@@ -696,6 +696,40 @@ describe('Study live solver and settings', () => {
     }
   }, 60_000)
 
+  test('Study separates the primary rule from Compact and sampling and restores saved choices', async () => {
+    const { ctx, cdp: browser } = getWorkbench()
+    if (!browser) return
+    const key = 'riverbench.study-solver-settings.v1'
+    const check = (name: string) => browser.eval<boolean>(`document.querySelector('[name="flop-${name}"]').checked`)
+    const click = (id: string) => browser.clickSelector(`[data-tst="study-${id}"]`)
+    await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=F-F-F-R2.5-F-C&board=AsKd7c`)
+    try {
+      await click('solver-settings-open')
+      expect(await browser.eval(`[...document.querySelectorAll('[name="flop-algorithm"]')].map(el => el.parentElement.textContent.trim())`))
+        .toEqual(['CFR', 'CFR+', 'DCFR'])
+      await click('flop-algorithm-cfr_plus')
+      await click('flop-compact')
+      expect(await check('sampling')).toBe(false)
+      await click('flop-sampling')
+      expect(await check('compact')).toBe(false)
+      await click('flop-sampling')
+      await click('flop-cache-only')
+      await click('solver-settings-apply')
+      expect(await browser.eval(`JSON.parse(localStorage.getItem('${key}')).flop.algorithm`)).toBe('exact-cfr-plus')
+      await click('solver-settings-open')
+      expect(await check('sampling')).toBe(false)
+      await click('flop-compact')
+      await click('solver-settings-cancel')
+      await click('solver-settings-open')
+      expect(await check('compact')).toBe(false)
+      await click('flop-algorithm-vanilla')
+      expect(await browser.eval(`document.querySelector('[name="flop-compact"]').disabled`)).toBe(true)
+      await click('solver-settings-cancel')
+    } finally {
+      await browser.eval(`localStorage.removeItem('${key}')`)
+    }
+  })
+
   test('Study migrates saved solver settings and switches explicit algorithms on the same heads-up node', async () => {
     const { ctx, cdp: browser } = getWorkbench()
     if (!browser) return
@@ -703,11 +737,11 @@ describe('Study live solver and settings', () => {
     const open = '[data-tst="study-solver-settings-open"]'
     const cancel = '[data-tst="study-solver-settings-cancel"]'
     const apply = '[data-tst="study-solver-settings-apply"]'
-    const openFlop = async () => {
+    const openRiver = async () => {
       await browser.clickSelector(open)
-      await browser.clickSelector('#study-solver-tab-flop')
+      await browser.clickSelector('#study-solver-tab-river')
     }
-    const choose = (street: string, algorithm: string) => browser.clickSelector(`[data-tst="study-${street}-algorithm-${algorithm}"]`)
+    const choose = (street: string, algorithm: string) => selectStudyAlgorithm(browser, street, algorithm)
     const checked = (street: string) => browser.eval<string>(`document.querySelector('[name="${street}-algorithm"]:checked').value`)
     const status = `document.querySelector('[data-tst="study-solve-status"]')?.textContent ?? ''`
     const fullTree = `Boolean(document.querySelector('[data-tst="study-full-tree-source"]'))`
@@ -726,12 +760,12 @@ describe('Study live solver and settings', () => {
         await sleep(50)
       }
     }
-    const line = '&preflop_actions=F-F-F-R2.5-F-C&board=AsKd7c&history_spot=0'
+    const line = '&preflop_actions=F-F-F-R2.5-F-C&board=AsKd7c4h2s&flop_actions=X-X&turn_actions=X-X&river_actions=X-RAI&history_spot=2'
     const path = `${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30${line}`
     try {
       await browser.navigate(`${ctx.baseUrl}/practice/play`)
       await browser.eval(`localStorage.setItem('${key}', JSON.stringify({
-        flop: { algorithm: 'auto', cache: 'prefer', wasmBudget: { iterations: 1 } }
+        river: { algorithm: 'auto', cache: 'prefer', wasmBudget: { iterations: 1 } }
       }))`)
       await browser.navigate(path)
       await waitFor(`${fullTree} && (${status}).includes('采样 MCCFR')`)
@@ -739,38 +773,38 @@ describe('Study live solver and settings', () => {
       const sampledPlans = await plans()
       expect(sampledPlans).toBeGreaterThan(0)
 
-      await openFlop()
-      expect(await checked('flop')).toBe('full-vanilla')
-      expect(await browser.eval(`document.getElementById('study-flop-wasm-nash-conv-target').disabled`)).toBe(true)
+      await openRiver()
+      expect(await checked('river')).toBe('vanilla')
+      expect(await browser.eval(`document.getElementById('study-river-wasm-nash-conv-target').disabled`)).toBe(false)
       await browser.clickSelector('#study-solver-tab-turn')
       await choose('turn', 'fast')
       await browser.clickSelector(apply)
       expect(await plans()).toBe(sampledPlans)
       expect(await browser.eval(fullTree)).toBe(true)
 
-      await openFlop()
-      expect(await checked('flop')).toBe('full-vanilla')
-      expect(await checked('turn')).toBe('fast')
-      await choose('flop', 'fast')
-      expect(await browser.eval(`document.getElementById('study-flop-wasm-nash-conv-target').disabled`)).toBe(false)
+      await openRiver()
+      expect(await checked('river')).toBe('vanilla')
+      expect(await checked('turn')).toBe('cfr_plus')
+      await choose('river', 'cfr_plus')
+      expect(await browser.eval(`document.getElementById('study-river-wasm-nash-conv-target').disabled`)).toBe(false)
       await browser.clickSelector(cancel)
-      await openFlop()
-      expect(await checked('flop')).toBe('full-vanilla')
+      await openRiver()
+      expect(await checked('river')).toBe('vanilla')
 
-      await choose('flop', 'fast')
+      await choose('river', 'cfr_plus')
       await browser.clickSelector(apply)
       await waitFor(`${singleStreet} && !${fullTree}`)
       expect(await plans()).toBe(sampledPlans)
       expect(await browser.eval(node)).toEqual(original)
 
-      await openFlop()
-      await choose('flop', 'full-vanilla')
+      await openRiver()
+      await choose('river', 'full-vanilla')
       await browser.clickSelector(apply)
       await waitFor(fullTree)
       expect(await plans()).toBe(sampledPlans)
 
-      await openFlop()
-      await choose('flop', 'fast')
+      await openRiver()
+      await choose('river', 'cfr_plus')
       await browser.clickSelector(apply)
       await waitFor(singleStreet)
       await browser.navigate(path)
@@ -778,14 +812,14 @@ describe('Study live solver and settings', () => {
       expect(await plans()).toBe(0)
       const saved = await browser.eval(`JSON.parse(localStorage.getItem('${key}'))`)
       expect(saved).toMatchObject({
-        flop: { algorithm: 'fast' }, turn: { algorithm: 'fast' }, river: { algorithm: 'full-vanilla' },
+        river: { algorithm: 'cfr_plus' }, turn: { algorithm: 'cfr_plus' }, flop: { algorithm: 'full-vanilla' },
       })
 
       await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL50R50&depth=100${line}`)
       // The saved one-iteration model cannot use an unversioned library strategy.
       await waitFor(`${singleStreet} && !${fullTree}`)
       expect(await plans()).toBe(0)
-      await configureStudySolver(browser, { 'flop-cache': 'only' })
+      await configureStudySolver(browser, { 'river-cache': 'only' })
       await browser.navigate(path)
       await waitFor(`(${status}).includes('离线缓存未命中')`)
       expect(await browser.eval(singleStreet)).toBe(false)

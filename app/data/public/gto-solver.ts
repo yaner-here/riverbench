@@ -47,7 +47,7 @@ export interface GtoSolverRequest {
   requiredCombo?: string
   continuation?: SolverCursor
   potType?: string
-  fullTree?: { preview: SpotSolutionModel; algorithm: FullTreeAlgorithm; budget: FullTreeBudget;
+  fullTree?: { preview: SpotSolutionModel; algorithm: FullTreeAlgorithm; sampling?: boolean; budget: FullTreeBudget;
     parentId?: string; ranges: Ranges; manualRanges?: Ranges; locks?: BrowserSolveRequest['locks'] }
 }
 export interface SolveControls {
@@ -65,6 +65,7 @@ export interface GtoSolverService {
 export function prepareTableSolve(location: Location, options: {
   policy: CachePolicy
   algorithm?: FullTreeAlgorithm
+  sampling?: boolean
   budget?: FullTreeBudget
   parentId?: string
   seatRanges?: Ranges
@@ -89,9 +90,9 @@ export function prepareTableSolve(location: Location, options: {
     actorPos, villainPos, facingBetBb: state.facingBetBb, numOpponents: state.currentActivePositions.length - 1,
     oopRange: ranges[actorPos] ?? '*', ipRange: ranges[villainPos] ?? '*' }
   return { location, model, policy: options.policy, requireActionEvs: options.requireActionEvs,
-    acceptPublishedProfile: !options.parentId && legacyRangesMatch && (options.acceptPublishedProfile ?? true) && !Object.keys(manualRanges).length &&
+    acceptPublishedProfile: options.sampling !== false && !options.parentId && legacyRangesMatch && (options.acceptPublishedProfile ?? true) && !Object.keys(manualRanges).length &&
       !options.locks?.length && options.budget?.iterations === undefined && options.budget?.nashConvTarget === undefined && options.budget?.maxSeatGainTarget === undefined,
-    fullTree: { preview, algorithm: options.algorithm ?? (state.street === 'preflop' ? 'cfr_plus' : 'vanilla'), budget: options.budget ?? {},
+    fullTree: { preview, sampling: options.sampling, algorithm: options.algorithm ?? (state.street === 'preflop' ? 'cfr_plus' : 'vanilla'), budget: options.budget ?? {},
       ranges, manualRanges, parentId: options.parentId, locks: options.locks } }
 }
 
@@ -186,7 +187,7 @@ export async function gtoModelId({ location, model, fullTree }: Pick<GtoSolverRe
     location.flopActions ?? '', location.turnActions ?? '', location.riverActions ?? '', location.historySpot ?? 0]
   const locked = Boolean(fullTree?.locks?.length)
   const table = fullTree && {
-    algorithm: fullTree.algorithm, budget: fullTree.budget, ranges: fullTree.ranges, manualRanges: fullTree.manualRanges,
+    algorithm: fullTree.algorithm, sampling: fullTree.sampling === false ? false : undefined, budget: fullTree.budget, ranges: fullTree.ranges, manualRanges: fullTree.manualRanges,
     rangeSource: fullTree.parentId ? 'parent-action' : undefined,
     locks: locked ? fullTree.locks : undefined,
     lockedActions: locked ? fullTree.preview.actions.map(a => [a.code, a.kind, a.sizeBb]) : undefined,
@@ -286,7 +287,7 @@ export class BrowserWasmSolver implements GtoSolverProvider {
     if (req.fullTree) {
       const { preview, algorithm, budget, locks, ranges, manualRanges } = req.fullTree
       const solved = await solveStudyFullTree(preview, algorithm, budget, controls.signal ?? new AbortController().signal,
-        controls.onProgress, locks, ranges, controls.onPlanTrace, manualRanges, controls.localPlan, req.fullTree.parentId ? 'parent-action' : 'independent')
+        controls.onProgress, locks, ranges, controls.onPlanTrace, manualRanges, controls.localPlan, req.fullTree.parentId ? 'parent-action' : 'independent', req.fullTree.sampling)
       if (req.requiredCombo && !solved.combos.some(row => sameCombo(row.combo, req.requiredCombo!))) {
         throw new Error('当前范围中没有该底牌组合的策略。')
       }

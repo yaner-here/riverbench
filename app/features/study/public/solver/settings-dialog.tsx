@@ -5,16 +5,9 @@ import { getUiLocale } from '../../../../ui/public/i18n/locale-scope.tsx'
 import { studyCopy } from '../copy.ts'
 import { StudyStreetTabs } from '../spot/street-tabs.tsx'
 import {
-  DEFAULT_STUDY_ALGORITHMS, parseStudySolverSettings, STUDY_STREETS,
+  STUDY_PRIMARY_ALGORITHMS, studyAlgorithmOptions, studyAlgorithmKey, parseStudySolverSettings, STUDY_STREETS,
   type StudySolverSettings, type StudyStreet,
 } from './settings.ts'
-
-function solverAlgorithmOptions(street: StudyStreet, copy: ReturnType<typeof studyCopy>) {
-  const options = street === 'preflop' ? copy.sampledAlgorithms : { ...copy.postflop, ...copy.sampledAlgorithms }
-  const first = DEFAULT_STUDY_ALGORITHMS[street]
-  const { [first]: label, ...rest } = options
-  return { [first]: label, ...rest }
-}
 
 function solverOptionCards(name: string, legend: string, options: Record<string, string>, selected: string) {
   return (
@@ -35,6 +28,7 @@ function solverOptionCards(name: string, legend: string, options: Record<string,
 export function StudySolverSettingsDialog(handle: Handle<{
   settings: StudySolverSettings
   currentStreet: StudyStreet
+  canCompact: (street: StudyStreet) => boolean
   canSetPreflopBound?: boolean
   canSetNashConv: (street: StudyStreet, settings: StudySolverSettings[StudyStreet]) => boolean
   setDialogRef: (dialog: HTMLDialogElement) => void
@@ -55,20 +49,33 @@ export function StudySolverSettingsDialog(handle: Handle<{
       lastCurrentStreet = currentStreet
       activeStreet = currentStreet
     }
-    const syncControls = (form: HTMLFormElement, defaults = false) => {
+    const readAlgorithm = (form: HTMLFormElement, street: StudyStreet, defaults = false, changed?: EventTarget | null) => {
+      const control = (name: string) => form.elements.namedItem(`${street}-${name}`) as HTMLInputElement
+      const checked = (input: HTMLInputElement) => defaults ? input.defaultChecked : input.checked
+      const primary = [...form.querySelectorAll<HTMLInputElement>(`input[name="${street}-algorithm"]`)]
+        .find(checked)!.value as keyof typeof STUDY_PRIMARY_ALGORITHMS
+      const compact = control('compact'), sampling = control('sampling')
+      if (!defaults) {
+        if (primary === 'vanilla' || changed === sampling && sampling.checked) compact.checked = false
+        if (changed === compact && compact.checked) sampling.checked = false
+      }
+      compact.disabled = primary === 'vanilla' || !checked(compact) && !handle.props.canCompact(street)
+      const help = form.querySelector<HTMLElement>(`#study-${street}-sampled-nash-conv-help`)
+      if (help) help.hidden = !checked(sampling)
+      return studyAlgorithmKey(primary, checked(compact), checked(sampling))
+    }
+    const syncControls = (form: HTMLFormElement, defaults = false, changed?: EventTarget | null) => {
       const checked = (input: HTMLInputElement) => defaults ? input.defaultChecked : input.checked
       for (const street of STUDY_STREETS) {
-        const selected = (name: string) => [...form.querySelectorAll<HTMLInputElement>(`input[name="${street}-${name}"]`)]
-          .find(checked)?.value
+        const cache = [...form.querySelectorAll<HTMLInputElement>(`input[name="${street}-cache"]`)].find(checked)?.value
         const off = form.elements.namedItem(`${street}-wasm-nash-conv-off`) as HTMLInputElement
         const target = form.elements.namedItem(`${street}-wasm-nash-conv-target`) as HTMLInputElement
-        const row = parseStudySolverSettings({ [street]: {
-          algorithm: selected('algorithm'), cache: selected('cache'),
-        } })[street]
+        const algorithm = readAlgorithm(form, street, defaults, changed)
+        const row = parseStudySolverSettings({ [street]: { algorithm, cache } })[street]
         off.disabled = row.cache === 'only' || !canSetNashConv(street, row)
         target.disabled = off.disabled || checked(off)
         const bound = form.elements.namedItem('preflop-max-seat-target') as HTMLInputElement | null
-        if (street === 'preflop' && bound) bound.disabled = row.cache === 'only'
+        if (street === 'preflop' && bound) bound.disabled = row.cache === 'only' || !algorithm.startsWith('full-')
       }
     }
     return (
@@ -83,7 +90,7 @@ export function StudySolverSettingsDialog(handle: Handle<{
       >
         <form noValidate aria-labelledby="study-solver-settings-title" class="flex w-[min(620px,92vw)] flex-col gap-4 p-5" mix={[
           on('reset', (event) => syncControls(event.currentTarget, true)),
-          on('change', (event) => syncControls(event.currentTarget)),
+          on('change', (event) => syncControls(event.currentTarget, false, event.target)),
           on('submit', (event) => {
             event.preventDefault()
             const form = event.currentTarget
@@ -101,7 +108,7 @@ export function StudySolverSettingsDialog(handle: Handle<{
             const raw = Object.fromEntries(STUDY_STREETS.map((street) => {
               const off = form.elements.namedItem(`${street}-wasm-nash-conv-off`) as HTMLInputElement
               return [street, {
-                algorithm: data.get(`${street}-algorithm`), cache: data.get(`${street}-cache`),
+                algorithm: readAlgorithm(form, street), cache: data.get(`${street}-cache`),
                 wasmBudget: {
                   maxSeatGainTarget: data.get('preflop-max-seat-target') ?? settings[street].wasmBudget.maxSeatGainTarget,
                   iterations: data.get(`${street}-wasm-iterations`),
@@ -116,27 +123,46 @@ export function StudySolverSettingsDialog(handle: Handle<{
         ]}>
           <h2 id="study-solver-settings-title" class="font-heading text-[17px] font-bold text-text-primary">{copy.solverSettings}</h2>
           <StudyStreetTabs idPrefix="study-solver" label={copy.solverStreet} selected={activeStreet} onSelect={selectStreet} />
-          {STUDY_STREETS.map((street) => (
-            <div key={street} id={`study-solver-panel-${street}`} role="tabpanel" aria-labelledby={`study-solver-tab-${street}`}
-              hidden={activeStreet !== street}>
-              <div class="grid min-w-0 gap-3 text-[12px]">
-                {solverOptionCards(`${street}-algorithm`, copy.algorithm,
-                  solverAlgorithmOptions(street, copy), settings[street].algorithm)}
-                {street !== 'preflop' ? (
-                  <p id={`study-${street}-sampled-nash-conv-help`} class="text-text-secondary">{copy.postflopSampledNashConvHelp}</p>
-                ) : null}
-                {solverOptionCards(`${street}-cache`, copy.cache, copy.cacheModes, settings[street].cache)}
+          {STUDY_STREETS.map((street) => {
+            const options = studyAlgorithmOptions(settings[street].algorithm)
+            return (
+              <div key={street} id={`study-solver-panel-${street}`} role="tabpanel" aria-labelledby={`study-solver-tab-${street}`}
+                hidden={activeStreet !== street}>
+                <div class="grid min-w-0 gap-3 text-[12px]">
+                  {solverOptionCards(`${street}-algorithm`, copy.algorithm,
+                    STUDY_PRIMARY_ALGORITHMS, options.primary)}
+                  <fieldset class="rw-solver-execution">
+                    <legend>{copy.execution}</legend>
+                    <div class="flex flex-wrap gap-1.5">
+                      <label class="rw-solver-setting-card" data-tst={`study-${street}-compact`}>
+                        <input type="checkbox" name={`${street}-compact`} defaultChecked={options.compact}
+                          disabled={options.primary === 'vanilla' || !options.compact && !handle.props.canCompact(street)}
+                          aria-describedby={`study-${street}-compact-help`} />
+                        <span>Compact</span>
+                      </label>
+                      <label class="rw-solver-setting-card" data-tst={`study-${street}-sampling`}>
+                        <input type="checkbox" name={`${street}-sampling`} defaultChecked={options.sampling} />
+                        <span>{copy.monteCarlo}</span>
+                      </label>
+                    </div>
+                    <p id={`study-${street}-compact-help`}>{copy.compactHelp} {copy.fullTraversal}</p>
+                  </fieldset>
+                  {street !== 'preflop' ? (
+                    <p id={`study-${street}-sampled-nash-conv-help`} hidden={!options.sampling} class="text-text-secondary">{copy.postflopSampledNashConvHelp}</p>
+                  ) : null}
+                  {solverOptionCards(`${street}-cache`, copy.cache, copy.cacheModes, settings[street].cache)}
+                </div>
+                {street === 'preflop' && handle.props.canSetPreflopBound ? <label class="block mt-2 text-[12px]">
+                  {copy.seatGainTarget}
+                  <input type="number" min="0" step="any" name="preflop-max-seat-target"
+                    class="rw-input ml-2" defaultValue={settings.preflop.wasmBudget.maxSeatGainTarget ?? ''}
+                    disabled={settings.preflop.cache === 'only' || !options.sampling} placeholder={copy.inactive} />
+                </label> : null}
+                {solverBudget(street, settings[street].wasmBudget, copy,
+                  settings[street].cache !== 'only' && canSetNashConv(street, settings[street]))}
               </div>
-              {street === 'preflop' && handle.props.canSetPreflopBound ? <label class="block mt-2 text-[12px]">
-                {copy.seatGainTarget}
-                <input type="number" min="0" step="any" name="preflop-max-seat-target"
-                  class="rw-input ml-2" defaultValue={settings.preflop.wasmBudget.maxSeatGainTarget ?? ''}
-                  disabled={settings.preflop.cache === 'only'} placeholder={copy.inactive} />
-              </label> : null}
-              {solverBudget(street, settings[street].wasmBudget, copy,
-                settings[street].cache !== 'only' && canSetNashConv(street, settings[street]))}
-            </div>
-          ))}
+            )
+          })}
           <div class="flex justify-end gap-2">
             <button type="button" class="rw-btn rw-btn-md rw-btn-outline" data-tst="study-solver-settings-cancel" mix={on('click', (event) => {
               closeTopLayerDialog(event.currentTarget.closest('dialog') ?? undefined)

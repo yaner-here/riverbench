@@ -96,13 +96,14 @@ function scaleSampledEvidence(evidence: FullTreeResult['sampledPreflop'], evScal
 }
 
 export type TablePlanBuilder = (location: SpotSolutionModel, algorithm: FullTreeAlgorithm, iterations?: number,
-  target?: number | null, ranges?: StudySeatRanges, maxSeatGainTarget?: number, rangeSource?: StudyRangeSource) => FullTreePlan
+  target?: number | null, ranges?: StudySeatRanges, maxSeatGainTarget?: number, rangeSource?: StudyRangeSource, sampling?: boolean) => FullTreePlan
 
 async function fetchTablePlan(preview: SpotSolutionModel, algorithm: FullTreeAlgorithm, iterations: number | undefined,
-  target: number | null | undefined, maxSeatGainTarget: number | undefined, manualRanges: StudySeatRanges | undefined, signal: AbortSignal, rangeSource: StudyRangeSource) {
+  target: number | null | undefined, maxSeatGainTarget: number | undefined, manualRanges: StudySeatRanges | undefined, signal: AbortSignal, rangeSource: StudyRangeSource, sampling: boolean) {
   const params = spotSolutionSearchParams(preview)
   params.set('cache_policy', 'bypass')
   params.set('full_tree_algorithm', algorithm)
+  if (!sampling) params.set('full_tree_sampling', 'off')
   if (rangeSource === 'parent-action') params.set('range_source', rangeSource)
   if (iterations !== undefined) params.set('full_tree_iterations', String(iterations))
   if (preview.board && target != null) params.set('full_tree_nash_conv_target', String(target))
@@ -125,11 +126,11 @@ export async function solveStudyFullTree(
   onWasmTrace?: (plan: FullTreePlan, trace: WasmSolveTrace) => void,
   manualRanges = seatRanges,
   localPlan?: TablePlanBuilder,
-  rangeSource: StudyRangeSource = 'independent',
+  rangeSource: StudyRangeSource = 'independent', sampling = true,
 ): Promise<SpotSolutionModel> {
   const edited = seatRanges && Object.values(seatRanges).some((range) => range.trim())
-  const plan = localPlan ? localPlan(preview, algorithm, iterations, nashConvTarget, manualRanges, maxSeatGainTarget, rangeSource) :
-    await fetchTablePlan(preview, algorithm, iterations, nashConvTarget, maxSeatGainTarget, manualRanges, signal, rangeSource)
+  const plan = localPlan ? localPlan(preview, algorithm, iterations, nashConvTarget, manualRanges, maxSeatGainTarget, rangeSource, sampling) :
+    await fetchTablePlan(preview, algorithm, iterations, nashConvTarget, maxSeatGainTarget, manualRanges, signal, rangeSource, sampling)
   const plo = plan.variant !== 'nlhe'
   const boardCards = cards(preview.board).filter((card) => card !== undefined)
   const actorRange = !plo ? seatRanges?.[plan.actorPos]?.trim() : undefined
@@ -262,7 +263,7 @@ export async function solveStudyFullTree(
     }
   }
   return {
-    ...preview, solvedInBrowser: true, ...(sampled ? { preflopActionPreview: false } : {}), solverBackend: 'wasm_full_tree', solverEngine: result.engine, actions, combos, avgEv, avgEq,
+    ...preview, solvedInBrowser: true, preflopActionPreview: false, solverBackend: 'wasm_full_tree', solverEngine: result.engine, actions, combos, avgEv, avgEq,
     iterations: result.iterations, elapsedMs: result.elapsedMs, potBb: result.pot / result.chipsPerBb,
     stackBb: result.stack / result.chipsPerBb, potType: plan.potType, actorPos: plan.actorPos, villainPos: plan.villainPos,
     heroRangeCount: combos.length, villainRangeCount: plan.combinationsBySeat[plan.villainPos] ?? 0,

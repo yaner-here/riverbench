@@ -31,5 +31,5 @@ export interface SolutionsService extends
   Pick<IUserSettingsRepository, 'listSavedSpots' | 'createSavedSpot' | 'deleteSavedSpot'> {
   resolveSpot(query: GtoSpotQuery, options: SpotLookupOptions): SpotLookupResult
   planFullTree(query: GtoSpotQuery, algorithm: FullTreeAlgorithm, iterations?: number,
-    nashConvTarget?: number | null, seatRanges?: StudySeatRanges, maxSeatGainTarget?: number, rangeSource?: StudyRangeSource): FullTreePlan
+    nashConvTarget?: number | null, seatRanges?: StudySeatRanges, maxSeatGainTarget?: number, rangeSource?: StudyRangeSource, sampling?: boolean): FullTreePlan
 }

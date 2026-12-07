@@ -5,7 +5,7 @@ import type { LocaleCode } from '../../../../ui/public/i18n/i18n.ts'
 import { studyCopy, studySampledProgressLabel } from '../copy.ts'
 import { studyPloCopy } from './copy.ts'
 import { PLO_SOLVED_SPOT_PRESETS, type PloSolvedSpotPreset } from '../game-modes/catalog.ts'
-import { studyLiveMethod, type StudySolverSettings } from '../solver/settings.ts'
+import { STUDY_PRIMARY_ALGORITHMS, studyLiveMethod, type StudySolverSettings } from '../solver/settings.ts'
 import type { NodelockEntry } from '../solver/nodelock.ts'
 
 type PloSpotRequest = {
@@ -52,16 +52,16 @@ export async function solveStudyPloSpot(
   const edited = seatRanges && Object.values(seatRanges).some((range) => range.trim())
   const { solveStatus } = studyCopy(locale)
   const method = studyLiveMethod(settings, { canSample: true, canSolveHeadsUp: false })
-  const algorithm = method.kind === 'sampled' ? method.algorithm : 'vanilla'
+  const algorithm = 'algorithm' in method ? method.algorithm : 'vanilla'
   if (locks?.length && (!previousSpot || Object.entries(meta).some(([key, value]) => key in previousSpot && previousSpot[key as keyof typeof previousSpot] !== value))) {
     throw new Error(studyPloCopy(locale).changedNode)
   }
-  const request = prepareTableSolve(meta, { policy: method.kind === 'sampled' ? cachePolicy : 'only',
-    algorithm, budget: wasmBudget, seatRanges, locks, lockSource: locks?.length ? previousSpot : undefined })
-  if (method.kind !== 'sampled' && cachePolicy === 'bypass') return { status: solveStatus.headsUpSolverOnly }
+  const request = prepareTableSolve(meta, { policy: 'algorithm' in method ? cachePolicy : 'only',
+    algorithm, sampling: method.kind !== 'full', budget: wasmBudget, seatRanges, locks, lockSource: locks?.length ? previousSpot : undefined })
+  if (!('algorithm' in method) && cachePolicy === 'bypass') return { status: solveStatus.headsUpSolverOnly }
   try {
     const result = await gtoSolver.solve(request, { signal, onProgress: () =>
-      onProgress(`${solveStatus.running} · ${studySampledProgressLabel(algorithm, locale)}`, 'solving') })
+      onProgress(`${solveStatus.running} · ${method.kind === 'full' ? STUDY_PRIMARY_ALGORITHMS[algorithm] : studySampledProgressLabel(algorithm, locale)}`, 'solving') })
     if (!signal.aborted) return { spot: result, status: '', locks: locks ?? [] }
   } catch (error) {
     if (!(error instanceof GtoCacheMiss)) throw error

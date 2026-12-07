@@ -7,10 +7,13 @@ export type StudyStreet = typeof STUDY_STREETS[number]
 
 export const STUDY_STREET_LABELS = { preflop: '翻前', flop: '翻牌', turn: '转牌', river: '河牌' } as const
 export const STUDY_CACHE_LABELS = { prefer: '缓存优先', only: '仅查离线缓存', bypass: '跳过缓存' } as const
+export const STUDY_PRIMARY_ALGORITHMS = { vanilla: 'CFR', cfr_plus: 'CFR+', dcfr: 'DCFR' } as const
+const EXACT_METHODS = { 'exact-vanilla': 'vanilla', 'exact-cfr-plus': 'cfr_plus', 'exact-dcfr': 'dcfr' } as const
 const FULL_TREE_METHODS = {
   'full-vanilla': 'vanilla', 'full-cfr-plus': 'cfr_plus', 'full-dcfr': 'dcfr',
 } as const
 const FULL_TREE_OPTIONS = {
+  'exact-vanilla': FULL_TREE_LABELS.vanilla, 'exact-cfr-plus': FULL_TREE_LABELS.cfr_plus, 'exact-dcfr': FULL_TREE_LABELS.dcfr,
   'full-vanilla': FULL_TREE_LABELS.vanilla,
   'full-cfr-plus': FULL_TREE_LABELS.cfr_plus,
   'full-dcfr': FULL_TREE_LABELS.dcfr,
@@ -45,7 +48,7 @@ export function parseStudySolverSettings(raw: unknown): StudySolverSettings {
     // An older setting could explicitly disallow live sampling while using Auto.
     const legacyWithoutSampling = algorithm === 'auto' && allowAutoMccfr === false
     const selected = street === 'preflop' ? algorithm
-      : legacyWithoutSampling ? 'fast' : algorithm === 'vanilla' ? 'dcfr' : algorithm
+      : legacyWithoutSampling || algorithm === 'fast' ? 'cfr_plus' : algorithm === 'vanilla' ? 'dcfr' : algorithm
     return {
       algorithm: typeof selected === 'string' && Object.hasOwn(options, selected) ? selected as T : fallback,
       cache: street === 'preflop' && legacyWithoutSampling ? 'only'
@@ -78,11 +81,26 @@ export function postflopBrowserMethod(algorithm: PostflopAlgorithm):
 }
 
 export function fullTreeAlgorithm(algorithm: string): FullTreeAlgorithm | undefined {
+  if (Object.hasOwn(EXACT_METHODS, algorithm)) return EXACT_METHODS[algorithm as keyof typeof EXACT_METHODS]
   return Object.hasOwn(FULL_TREE_METHODS, algorithm) ? FULL_TREE_METHODS[algorithm as keyof typeof FULL_TREE_METHODS] : undefined
 }
 
+export function studyAlgorithmOptions(algorithm: PostflopAlgorithm) {
+  return {
+    primary: fullTreeAlgorithm(algorithm) ?? (algorithm === 'dcfr' ? 'dcfr' : 'cfr_plus'),
+    compact: algorithm === 'cfr_plus' || algorithm === 'dcfr',
+    sampling: algorithm.startsWith('full-'),
+  }
+}
+
+export function studyAlgorithmKey(primary: FullTreeAlgorithm, compact: boolean, sampling: boolean) {
+  if (compact && primary !== 'vanilla') return primary
+  const suffix = primary === 'cfr_plus' ? 'cfr-plus' : primary
+  return sampling ? `full-${suffix}` as const : `exact-${suffix}` as const
+}
+
 type StudyLiveMethod =
-  | { kind: 'sampled'; algorithm: FullTreeAlgorithm }
+  | { kind: 'sampled' | 'full'; algorithm: FullTreeAlgorithm }
   | { kind: 'heads-up' }
   | { kind: 'unavailable'; reason: 'headsUpSolverOnly' | 'missingLine' }
 
@@ -90,9 +108,9 @@ export function studyLiveMethod(
   { algorithm }: StudySolverSettings[StudyStreet],
   { canSample, canSolveHeadsUp, requiresTableUtility }: { canSample: boolean; canSolveHeadsUp: boolean; requiresTableUtility?: boolean },
 ): StudyLiveMethod {
-  const sampled = fullTreeAlgorithm(algorithm) ?? (requiresTableUtility ? algorithm === 'dcfr' ? 'dcfr' : 'cfr_plus' : undefined)
-  if (sampled) return canSample ? { kind: 'sampled', algorithm: sampled } : { kind: 'unavailable', reason: 'missingLine' }
-  return canSolveHeadsUp ? { kind: 'heads-up' } : { kind: 'unavailable', reason: 'headsUpSolverOnly' }
+  const rule = fullTreeAlgorithm(algorithm)
+  if (rule) return canSample ? { kind: algorithm.startsWith('exact-') ? 'full' : 'sampled', algorithm: rule } : { kind: 'unavailable', reason: 'missingLine' }
+  return canSolveHeadsUp && !requiresTableUtility ? { kind: 'heads-up' } : { kind: 'unavailable', reason: 'headsUpSolverOnly' }
 }
 
 export function compactStudyLabel(backend: BrowserSolveResult['solverBackend'] | 'wasm_sampled_mccfr' | 'wasm_full_tree'): string | undefined {

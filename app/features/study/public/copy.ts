@@ -5,14 +5,6 @@ import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 export const STUDY_UPDATE_RULE_LABELS = { vanilla: 'Vanilla CFR', cfr_plus: 'CFR+', dcfr: 'DCFR' } as const
 const SAMPLED_MCCFR_LABELS: Record<LocaleCode, string> = { zh: '采样 MCCFR', en: 'Sampled MCCFR' }
 
-function sampledAlgorithmOptions(label: string) {
-  return {
-    'full-vanilla': `${label} + ${STUDY_UPDATE_RULE_LABELS.vanilla}`,
-    'full-cfr-plus': `${label} + ${STUDY_UPDATE_RULE_LABELS.cfr_plus}`,
-    'full-dcfr': `${label} + ${STUDY_UPDATE_RULE_LABELS.dcfr}`,
-  }
-}
-
 const zh = {
   workspace: '策略研究',
   changeGame: '更改',
@@ -58,7 +50,9 @@ const zh = {
   stop: '停止',
   practiceSpot: '练习这个场景',
   solverStreet: '求解街道',
-  algorithm: '算法',
+  algorithm: '主算法', execution: '执行选项', monteCarlo: '蒙特卡洛采样',
+  compactHelp: 'Compact 适用于翻后双人德州的 CFR+ 和 DCFR，与采样互斥。',
+  fullTraversal: '两项均关闭时，枚举模型中的完整博弈树。',
   cache: '缓存',
   apply: '应用',
   cancel: '取消',
@@ -156,7 +150,7 @@ const zh = {
     preparing: '正在准备 C++23 求解模型…',
     querying: '正在查询预计算 GTO 决策库…',
     unverifiedMultiway: '当前节点没有经过席位验证的多人离线策略',
-    headsUpSolverOnly: '所选算法仅支持双人德州翻后。此节点可选择采样 MCCFR 实时求解。',
+    headsUpSolverOnly: '当前节点不支持 Compact。请关闭 Compact 或选择蒙特卡洛采样。',
     cacheMiss: '离线缓存未命中 · 当前设置为仅查离线缓存',
     loadFailed: (message: string) => `加载决策点失败：${message}`,
   },
@@ -178,7 +172,6 @@ const zh = {
   disableEarlyStop: '关闭早停',
   streets: { preflop: '翻前', flop: '翻牌', turn: '转牌', river: '河牌' },
   cacheModes: { prefer: '缓存优先', only: '仅查离线缓存', bypass: '跳过缓存' },
-  sampledAlgorithms: sampledAlgorithmOptions(SAMPLED_MCCFR_LABELS.zh),
   postflop: { fast: '快速近似（双人）', cfr_plus: 'Compact CFR+（双人）', dcfr: 'Compact DCFR（双人）' },
   effectiveStack: '有效筹码 (BB)',
   betSizes: '下注尺度（底池百分比）',
@@ -360,7 +353,9 @@ const en: typeof zh = {
   stop: 'Stop',
   practiceSpot: 'Practice this spot',
   solverStreet: 'Solver street',
-  algorithm: 'Algorithm',
+  algorithm: 'Primary algorithm', execution: 'Execution options', monteCarlo: 'Monte Carlo sampling',
+  compactHelp: 'Compact supports heads-up postflop Hold’em with CFR+ or DCFR and runs without sampling.',
+  fullTraversal: 'Leave both off to enumerate the full game tree in the model.',
   cache: 'Cache',
   apply: 'Apply',
   cancel: 'Cancel',
@@ -459,7 +454,7 @@ const en: typeof zh = {
     preparing: 'Preparing the C++23 solver model…',
     querying: 'Looking up the node in the precomputed GTO library…',
     unverifiedMultiway: 'This node has no offline multiway strategy with verified seats.',
-    headsUpSolverOnly: 'The selected algorithm is for heads-up postflop Hold’em. Choose sampled MCCFR to solve this node live.',
+    headsUpSolverOnly: 'Compact is unavailable at this node. Turn it off or select Monte Carlo sampling.',
     cacheMiss: 'Offline cache miss · Offline cache only is enabled',
     loadFailed: (message) => `Failed to load the decision: ${message}`,
   },
@@ -481,7 +476,6 @@ const en: typeof zh = {
   disableEarlyStop: 'Disable early stopping',
   streets: { preflop: 'Preflop', flop: 'Flop', turn: 'Turn', river: 'River' },
   cacheModes: { prefer: 'Prefer cache', only: 'Offline cache only', bypass: 'Bypass cache' },
-  sampledAlgorithms: sampledAlgorithmOptions(SAMPLED_MCCFR_LABELS.en),
   postflop: { fast: 'Fast approximation (heads-up)', cfr_plus: 'Compact CFR+ (heads-up)', dcfr: 'Compact DCFR (heads-up)' },
   effectiveStack: 'Effective stack (BB)',
   betSizes: 'Bet sizes (% of pot)',

@@ -1,3 +1,4 @@
+import { studyAlgorithmOptions, parseStudySolverSettings, type StudyStreet } from '../../../app/features/study/public/solver/settings.ts'
 import { expect } from 'bun:test'
 import { sleep, type CdpSession } from './chromium.ts'
 
@@ -34,12 +35,27 @@ export async function setStudyStreetRange(browser: CdpSession, street: string, s
   if (save && await browser.eval(`Boolean(document.querySelector('${saveButton}'))`)) await browser.clickSelector(saveButton)
 }
 
+export async function selectStudyAlgorithm(browser: CdpSession, street: string, key: string) {
+  const { primary, compact, sampling } = studyAlgorithmOptions(parseStudySolverSettings({ [street]: { algorithm: key } })[street as StudyStreet].algorithm)
+  await browser.clickSelector(`#study-solver-tab-${street}`)
+  await browser.clickSelector(`[data-tst="study-${street}-algorithm-${primary}"]`)
+  for (const [mode, enabled] of [['compact', compact], ['sampling', sampling]] as const) {
+    const selector = `[data-tst="study-${street}-${mode}"]`
+    if (await browser.eval(`document.querySelector('${selector} input').checked`) !== enabled)
+      await browser.clickSelector(selector)
+  }
+}
+
 export async function configureStudySolver(browser: CdpSession, entries: Record<string, string>) {
   if (await browser.eval(`Boolean(document.querySelector('[data-tst="study-range-settings-dialog"][open]'))`)) {
     await browser.clickSelector('[data-tst="study-range-settings-close"]')
   }
   await browser.clickSelector('[data-tst="study-solver-settings-open"]')
   for (const [name, value] of Object.entries(entries)) {
+    if (name.endsWith('-algorithm')) {
+      await selectStudyAlgorithm(browser, name.split('-')[0]!, value)
+      continue
+    }
     const numeric = name.includes('-wasm-')
     const option = numeric ? `input[name="${name}"]` : `[data-tst="study-${name}-${value}"]`
     const tabId = await browser.eval<string | null>(`document.querySelector(${JSON.stringify(option)})

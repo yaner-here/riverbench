@@ -777,6 +777,28 @@ dialog.rw-dialog[open]:where(:not([data-closing])) {
   cursor: pointer;
 }
 
+.rw-solver-execution {
+  margin: 0;
+  padding: 0.25rem 0 0.15rem 0.85rem;
+  border: 0;
+  border-inline-start: 2px solid var(--palette-paper-elevation4);
+  color: var(--palette-text-secondary);
+}
+
+.rw-solver-execution legend {
+  margin-bottom: 0.25rem;
+}
+
+.rw-solver-execution p {
+  margin-top: 0.45rem;
+  line-height: 1.5;
+}
+
+.rw-solver-setting-card:has(input:disabled) {
+  cursor: default;
+  opacity: 0.5;
+}
+
 .rw-solver-budget {
   margin-block: 1.25rem 0.75rem;
 }

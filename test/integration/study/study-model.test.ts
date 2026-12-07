@@ -111,6 +111,20 @@ test('explicit solver choices keep their solver family for every table', () => {
   expect(studyLiveMethod(flop, { ...headsUp, canSample: false })).toEqual({ kind: 'unavailable', reason: 'missingLine' })
 })
 
+test('disabling sampling dispatches each primary algorithm to its native enumerating solver', () => {
+  const node = { gametype: 'CashHuGeneral_HuNL100R100', depth: '100', preflopActions: 'R2.5-C',
+    flopActions: 'X-X', turnActions: 'X-X', riverActions: 'X-RAI', board: 'AsKd7c4h2s', historySpot: 2 }
+  for (const [key, rule] of [['exact-vanilla', 'vanilla'], ['exact-cfr-plus', 'cfr_plus'], ['exact-dcfr', 'dcfr']] as const) {
+    const { river } = parseStudySolverSettings({ river: { algorithm: key } })
+    expect(studyLiveMethod(river, { canSample: true, canSolveHeadsUp: false })).toEqual({ kind: 'full', algorithm: rule })
+    const plan = prepareFullTreePlan(node, rule, 4, null, { BB: 'AhAd', BTN: 'KcKh' }, undefined, 'independent', false)
+    const result = solveFullTree(plan, getGtoWasmSync())
+    expect(result.algorithm).toBe(rule)
+    expect(result.sampledStudy).toBeUndefined()
+    expect(result.rows[0]?.actions).toEqual(['fold', 'call'])
+  }
+})
+
 test('legacy automatic settings map to concrete algorithms and preserve solve budgets', () => {
   const settings = parseStudySolverSettings({
     preflop: { algorithm: 'auto', cache: 'bypass', allowAutoMccfr: false, wasmBudget: { iterations: 512 } },
@@ -120,7 +134,7 @@ test('legacy automatic settings map to concrete algorithms and preserve solve bu
   expect(settings).toEqual({
     preflop: { algorithm: 'full-cfr-plus', cache: 'only', wasmBudget: { iterations: 512 } },
     flop: { algorithm: 'full-vanilla', cache: 'only', wasmBudget: { iterations: undefined } },
-    turn: { algorithm: 'fast', cache: 'prefer', wasmBudget: { iterations: undefined, nashConvTarget: 0.002 } },
+    turn: { algorithm: 'cfr_plus', cache: 'prefer', wasmBudget: { iterations: undefined, nashConvTarget: 0.002 } },
     river: { algorithm: 'full-vanilla', cache: 'prefer', wasmBudget: { iterations: undefined } },
   })
   expect(parseStudySolverSettings(JSON.parse(JSON.stringify(settings)))).toEqual(settings)

@@ -28,6 +28,9 @@ function fullTreePlanResponse(service: SolutionsService, q: URLSearchParams, sea
   if (algorithm !== 'vanilla' && algorithm !== 'cfr_plus' && algorithm !== 'dcfr') {
     return json({ error: english ? 'Invalid full-tree algorithm.' : '无效的全树算法。' }, 400)
   }
+  const sampling = q.get('full_tree_sampling')
+  if (sampling !== null && sampling !== 'off' && sampling !== 'on')
+    return json({ error: english ? 'Invalid sampling option.' : '无效的采样选项。' }, 400)
   const rawIterations = q.get('full_tree_iterations')
   const iterations = parseWasmIterationBudget(rawIterations)
   if (rawIterations !== null && iterations === undefined) {
@@ -45,7 +48,7 @@ function fullTreePlanResponse(service: SolutionsService, q: URLSearchParams, sea
     return json({ error: english ? 'Invalid single-seat gain target.' : '单座收益阈值须为非负的有限数值。' }, 400)
   try {
     const rangeSource = q.get('range_source') === 'parent-action' ? 'parent-action' : 'independent'
-    return json({ plan: service.planFullTree(readSpotQuery(q), algorithm, iterations, nashConvTarget, seatRanges, seatTarget, rangeSource) })
+    return json({ plan: service.planFullTree(readSpotQuery(q), algorithm, iterations, nashConvTarget, seatRanges, seatTarget, rangeSource, sampling !== 'off') })
   } catch (error) {
     const message = english && error instanceof StudySeatRangeError ? error.en : error instanceof Error ? error.message
       : english ? 'Unable to prepare the full-tree model.' : '无法构造全树模型。'
