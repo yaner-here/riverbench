@@ -22,42 +22,17 @@ test('community card motion defaults to following the system for older settings'
   expect(normalizeAppearancePrefs({ boardDealMotion: false }).boardDealMotion).toBe('system')
 })
 
-test('the default preset restores the gray Fold while saved custom colors remain selectable', () => {
+test('resetting to the default palette restores gray Fold while loading preserves saved colors', () => {
   const defaults = createDefaultAppearancePrefs()
   expect(defaults.colors.fold).toBe('#303036')
 
   const oldColors = { ...defaults.colors, fold: '#3f7197', range: '#123456' }
   const oldDefault = { ...defaults, colors: oldColors }
-  expect(parseSavedAppearance(JSON.stringify(oldDefault))?.colors).toEqual({ ...oldColors, fold: '#303036' })
+  expect(parseSavedAppearance(JSON.stringify(oldDefault))?.colors).toEqual(oldColors)
   expect(normalizeAppearancePrefs({ ...oldDefault, preset: 'custom' }).colors).toEqual(oldColors)
   const aqua = applyPresetToPrefs(defaults, 'aqua')
   expect(normalizeAppearancePrefs(aqua).colors).toEqual(aqua.colors)
   expect(applyPresetToPrefs(aqua, 'default').colors.fold).toBe('#303036')
-})
-
-test('saved temporary action palettes return to the original preset colors', () => {
-  const defaults = createDefaultAppearancePrefs()
-  const bright = {
-    fold: '#ababab', check: '#69c27e', call: '#4dc0b5', raise: '#ffa39b',
-    small: '#f69b94', medium: '#ec928b', large: '#de857e', overbet: '#d07973',
-  }
-  const restored = normalizeAppearancePrefs({
-    ...defaults,
-    colors: { ...defaults.colors, ...bright, range: '#123456' },
-  })
-  expect(restored.colors).toEqual({ ...defaults.colors, range: '#123456' })
-
-  const aqua = applyPresetToPrefs(defaults, 'aqua')
-  const savedAqua = normalizeAppearancePrefs({
-    ...aqua,
-    colors: {
-      ...aqua.colors, fold: '#696969', check: '#397949', raise: '#a85853',
-      small: '#a0524d', medium: '#964944', large: '#833734', overbet: '#702624',
-    },
-  })
-  expect(savedAqua.colors).toEqual(aqua.colors)
-  const customColors = { ...defaults.colors, ...bright }
-  expect(normalizeAppearancePrefs({ ...defaults, preset: 'custom', colors: customColors }).colors).toEqual(customColors)
 })
 
 test('Appearance Engine defines all 11 presets, 19 color slots, 2/4 deck toggle, shadows, seats & units', () => {
@@ -120,9 +95,9 @@ test('applying a light blank-card theme preserves local settings if account sett
     expect(env.attrs.get('data-theme')).toBe('light')
     expect(env.attrs.get('data-card-theme')).toBe('blank')
     expect(env.attrs.get('data-deck-theme')).toBe('blank')
-    expect(env.cssProps.get('--palette-paper-elevation5')).toBe('#cbd5e1')
-    expect(env.cssProps.get('--palette-paper-elevation9')).toBe('#64748b')
-    expect(env.cssProps.get('--palette-primary-main')).toBe('#047857')
+    expect(env.cssProps.has('--palette-paper-elevation5')).toBe(false)
+    expect(env.cssProps.has('--palette-paper-elevation9')).toBe(false)
+    expect(env.cssProps.has('--palette-primary-main')).toBe(false)
 
     const preservedAppearance = parseSavedAppearance('{}') ?? loadAppearancePrefs()
     expect(preservedAppearance.theme).toBe('light')

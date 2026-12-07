@@ -43,7 +43,7 @@ export function prepareFullTreePlan(
   query: GtoSpotQuery, algorithm: FullTreeAlgorithm, iterations?: number, requestedTarget?: number | null,
   seatRanges: StudySeatRanges = {}, requestedSeatTarget?: number, rangeSource: StudyRangeSource = 'independent', sampling = true,
 ): FullTreePlan {
-  return { algorithm, ...preparePlan(query, algorithm, iterations, requestedTarget, seatRanges, sampling ? requestedSeatTarget : undefined, rangeSource, sampling ? undefined : algorithm) }
+  return { algorithm, ...preparePlan(query, algorithm, iterations, requestedTarget, seatRanges, sampling ? requestedSeatTarget : undefined, rangeSource, sampling ? 'mccfr' : algorithm) }
 }
 
 export function prepareSpotPolicyPlan(query: GtoSpotQuery, backend: string, options: {
@@ -57,7 +57,7 @@ export function prepareSpotPolicyPlan(query: GtoSpotQuery, backend: string, opti
 function preparePlan(
   query: GtoSpotQuery, algorithm: FullTreeAlgorithm | undefined, iterations: number | undefined,
   requestedTarget: number | null | undefined, seatRanges: StudySeatRanges, requestedSeatTarget: number | undefined,
-  rangeSource: StudyRangeSource, backend?: string,
+  rangeSource: StudyRangeSource, backend: string,
 ): Omit<FullTreePlan, 'algorithm'> {
   const profile = getProfileSpec(query.gametype)
   const depthBb = Number(query.depth)
@@ -111,7 +111,7 @@ function preparePlan(
   const calibratedOpening = !manual.size && nl25Limp && depthBb === 30 && !steps.length
   const forced = createInitialForcedSeats(profile, depthBb, CHIPS_PER_BB)
   const ranges = studyRanges(profile, position, board, overrides, manual)
-  if (backend === 'vanilla' || backend === 'cfr_plus' || backend === 'dcfr') {
+  if (backend === 'cfr' || backend === 'cfr_plus' || backend === 'dcfr') {
     for (const pos of position.currentActivePositions) {
       const index = profile.seats.indexOf(pos)
       if (ranges.hands[index]!.length) continue
@@ -165,7 +165,7 @@ function preparePlan(
   if (seatTarget !== undefined && (!Number.isFinite(seatTarget) || seatTarget < 0)) throw new Error('Invalid response gain target')
   const target = street > 0 && requestedTarget != null ? requestedTarget : undefined
   if (target !== undefined && (!Number.isFinite(target) || target < 0)) throw new Error('Invalid NashConv target')
-  const sampled = backend === undefined || backend === 'mccfr'
+  const sampled = backend === 'mccfr'
   const trace = [profile.buttonIndex, profile.smallBlindIndex, profile.bigBlindIndex,
     Math.round(profile.smallBlindBb * CHIPS_PER_BB), Math.round(profile.bigBlindBb * CHIPS_PER_BB),
     street, actor, steps.length, ...steps, 0, ...(target === undefined ? [] : ['target_nash_conv', target]),

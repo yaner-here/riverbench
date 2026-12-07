@@ -637,7 +637,7 @@ async function solveGroup(
         '--uniform-private',
         '--buckets',
         String(preBuckets),
-        '--cfr+',
+        '--cfr-plus',
         '--initial-street-only',
         '--threads',
         String(threadsPerJob),
@@ -696,7 +696,7 @@ async function solveGroup(
           threads: threadsPerJob,
           maxNodes: 2_500_000,
           maxWork: 250_000_000_000,
-          algorithm: 'vanilla',
+          algorithm: 'cfr',
           streetOverrides: {
             0: focusedTree,
             1: {

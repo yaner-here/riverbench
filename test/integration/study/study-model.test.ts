@@ -80,13 +80,13 @@ test('switching the solver keeps the NL25 opening rules and draw distribution', 
   const a = prepareFullTreePlan(input, 'cfr_plus', 1, null)
   const b = prepareFullTreePlan(input, 'dcfr', 1, null)
   expect(a.trace).toBe(b.trace)
-  expect(a.model.replace('algorithm cfr_plus', 'algorithm dcfr')).toBe(b.model)
+  expect(a.model.replace('update_rule cfr_plus', 'update_rule dcfr')).toBe(b.model)
 })
 
 test('all three NL25 30 BB UTG update rules affect the real WASM policy', () => {
   const input = { gametype: nl25, depth: '30', preflopActions: '' }
   const wasm = getGtoWasmSync()
-  const policies = (['vanilla', 'cfr_plus', 'dcfr'] as const).map((algorithm) => {
+  const policies = (['cfr', 'cfr_plus', 'dcfr'] as const).map((algorithm) => {
     const output = solveFullTree(prepareFullTreePlan(input, algorithm, 1), wasm)
     expect(output.rows).toHaveLength(169)
     expect(output.sampledPreflop?.evaluationDealsPerSeed).toBe(24_576)
@@ -100,7 +100,7 @@ test('all three NL25 30 BB UTG update rules affect the real WASM policy', () => 
 test('explicit solver choices keep their solver family for every table', () => {
   const headsUp = { canSample: true, canSolveHeadsUp: true }
   const sampledOnly = { ...headsUp, canSolveHeadsUp: false }
-  for (const algorithm of ['fast', 'cfr_plus', 'dcfr']) {
+  for (const algorithm of ['cfr_plus', 'dcfr']) {
     const { flop } = parseStudySolverSettings({ flop: { algorithm } })
     expect(studyLiveMethod(flop, headsUp)).toEqual({ kind: 'heads-up' })
     expect(studyLiveMethod(flop, sampledOnly)).toEqual({ kind: 'unavailable', reason: 'headsUpSolverOnly' })
@@ -114,7 +114,7 @@ test('explicit solver choices keep their solver family for every table', () => {
 test('disabling sampling dispatches each primary algorithm to its native enumerating solver', () => {
   const node = { gametype: 'CashHuGeneral_HuNL100R100', depth: '100', preflopActions: 'R2.5-C',
     flopActions: 'X-X', turnActions: 'X-X', riverActions: 'X-RAI', board: 'AsKd7c4h2s', historySpot: 2 }
-  for (const [key, rule] of [['exact-vanilla', 'vanilla'], ['exact-cfr-plus', 'cfr_plus'], ['exact-dcfr', 'dcfr']] as const) {
+  for (const [key, rule] of [['exact-cfr', 'cfr'], ['exact-cfr-plus', 'cfr_plus'], ['exact-dcfr', 'dcfr']] as const) {
     const { river } = parseStudySolverSettings({ river: { algorithm: key } })
     expect(studyLiveMethod(river, { canSample: true, canSolveHeadsUp: false })).toEqual({ kind: 'full', algorithm: rule })
     const plan = prepareFullTreePlan(node, rule, 4, null, { BB: 'AhAd', BTN: 'KcKh' }, undefined, 'independent', false)
@@ -125,17 +125,17 @@ test('disabling sampling dispatches each primary algorithm to its native enumera
   }
 })
 
-test('legacy automatic settings map to concrete algorithms and preserve solve budgets', () => {
+test('unknown algorithms use street defaults and preserve current cache and budget fields', () => {
   const settings = parseStudySolverSettings({
     preflop: { algorithm: 'auto', cache: 'bypass', allowAutoMccfr: false, wasmBudget: { iterations: 512 } },
     flop: { algorithm: 'auto', cache: 'only' },
     turn: { algorithm: 'auto', allowAutoMccfr: false, wasmBudget: { nashConvTarget: 0.002 } },
   })
   expect(settings).toEqual({
-    preflop: { algorithm: 'full-cfr-plus', cache: 'only', wasmBudget: { iterations: 512 } },
-    flop: { algorithm: 'full-vanilla', cache: 'only', wasmBudget: { iterations: undefined } },
-    turn: { algorithm: 'cfr_plus', cache: 'prefer', wasmBudget: { iterations: undefined, nashConvTarget: 0.002 } },
-    river: { algorithm: 'full-vanilla', cache: 'prefer', wasmBudget: { iterations: undefined } },
+    preflop: { algorithm: 'full-cfr-plus', cache: 'bypass', wasmBudget: { iterations: 512 } },
+    flop: { algorithm: 'full-cfr', cache: 'only', wasmBudget: { iterations: undefined } },
+    turn: { algorithm: 'full-cfr', cache: 'prefer', wasmBudget: { iterations: undefined, nashConvTarget: 0.002 } },
+    river: { algorithm: 'full-cfr', cache: 'prefer', wasmBudget: { iterations: undefined } },
   })
   expect(parseStudySolverSettings(JSON.parse(JSON.stringify(settings)))).toEqual(settings)
 })
@@ -143,8 +143,8 @@ test('legacy automatic settings map to concrete algorithms and preserve solve bu
 test('the tracked river rejects an oversized explicit raise and accepts an explicit shove', () => {
   const spot = { gametype: nl25, depth: '30', preflopActions: 'F-F-F-R2.5-F-C', board: '5sKs6c7d2h',
     flopActions: 'X-X', turnActions: 'X-X' }
-  expect(() => prepareFullTreePlan({ ...spot, riverActions: 'B33-R100' }, 'vanilla', 1)).toThrow('R100')
-  const plan = prepareFullTreePlan({ ...spot, riverActions: 'B33-RAI' }, 'vanilla', 1)
+  expect(() => prepareFullTreePlan({ ...spot, riverActions: 'B33-R100' }, 'cfr', 1)).toThrow('R100')
+  const plan = prepareFullTreePlan({ ...spot, riverActions: 'B33-RAI' }, 'cfr', 1)
   const output = solveFullTree(plan, getGtoWasmSync())
   expect(output.call).toBe(2570)
   expect(output.rows[0]?.actions).toEqual(['fold', 'call'])
@@ -163,8 +163,8 @@ test('entering a river bet preserves the rules used to compute that bet EV', () 
 
 test('multiplayer action-conditioned models keep all seats and distinguish who bet and called', () => {
   const q = { gametype: nl25, depth: '30', preflopActions: 'F-C-C-R2.5-C-F-C-C', board: '5sKs6c7d' }
-  const checked = prepareFullTreePlan({ ...q, flopActions: 'X-X-X-X' }, 'vanilla', 1)
-  const betCalled = prepareFullTreePlan({ ...q, flopActions: 'B33-C-C-C' }, 'vanilla', 1)
+  const checked = prepareFullTreePlan({ ...q, flopActions: 'X-X-X-X' }, 'cfr', 1)
+  const betCalled = prepareFullTreePlan({ ...q, flopActions: 'B33-C-C-C' }, 'cfr', 1)
   const weights = (model: string) => model.split('\n').filter((line) => line.startsWith('hand '))
   expect(checked.conditionedActions).toBe(betCalled.conditionedActions)
   expect(weights(checked.model)).not.toEqual(weights(betCalled.model))
@@ -176,7 +176,7 @@ test('multiplayer action-conditioned models keep all seats and distinguish who b
 
 test('one runner change draws real Omaha holdings from the full opening deck', () => {
   for (const variant of ['PLO4', 'PLO5'] as const) {
-    const p = prepareFullTreePlan({ gametype: `${variant}Cash6m500zSimpleAI`, depth: '100', preflopActions: '' }, 'vanilla', 1)
+    const p = prepareFullTreePlan({ gametype: `${variant}Cash6m500zSimpleAI`, depth: '100', preflopActions: '' }, 'cfr', 1)
     const out = solveFullTree(p, getGtoWasmSync())
     expect(out.rows.length).toBeGreaterThan(8)
     expect(out.rows.every((row) => row.equity !== undefined)).toBe(true)
@@ -195,7 +195,7 @@ test('single-street turn pricing is invariant under a global suit swap and rejec
 
 test('node locks use the same sampled river model', () => {
   const p = prepareFullTreePlan({ gametype: 'CashHuGeneral_HuNL100R100', depth: '100', board: 'AsKd7c4d2h',
-    preflopActions: 'R2.5-C', flopActions: 'X-X', turnActions: 'X-X' }, 'vanilla', 1)
+    preflopActions: 'R2.5-C', flopActions: 'X-X', turnActions: 'X-X' }, 'cfr', 1)
   const wasm = getGtoWasmSync()
   const root = solveFullTree(p, wasm)
   const suits = ['s', 'h', 'd', 'c']

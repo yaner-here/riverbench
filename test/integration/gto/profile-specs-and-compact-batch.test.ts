@@ -193,15 +193,16 @@ describe('19-profile specs, structured tree generator, and compact batch certifi
     const traceStr = emitProfileReplayTrace({
       profileId: straddleSpec.id,
       chipsPerBb,
-      actions: [
-        { seatPos: 'HJ', action: 'fold' },
-        { seatPos: 'CO', action: 'fold' },
-        { seatPos: 'BTN', action: 'raise:400' },
-        { seatPos: 'SB', action: 'fold' },
-        { seatPos: 'BB', action: 'call' },
-        { seatPos: 'UTG', action: 'fold' },
+      steps: [
+        { kind: 'act', seatPos: 'HJ', action: 'fold' },
+        { kind: 'act', seatPos: 'CO', action: 'fold' },
+        { kind: 'act', seatPos: 'BTN', action: 'raise:400' },
+        { kind: 'act', seatPos: 'SB', action: 'fold' },
+        { kind: 'act', seatPos: 'BB', action: 'call' },
+        { kind: 'act', seatPos: 'UTG', action: 'fold' },
+        { kind: 'flop', cards: ['As', 'Kd', '7c'] },
       ],
-      target: { kind: 'flop', cards: ['As', 'Kd', '7c'] },
+      stop: { street: 'flop' },
     })
 
     // Seat 3 (BTN) and Seat 5 (BB) reach flop AsKd7c with pot = 1100 chips (11bb).

@@ -24,9 +24,8 @@ function readSpotQuery(q: URLSearchParams): GtoSpotQuery {
 }
 
 function fullTreePlanResponse(service: SolutionsService, q: URLSearchParams, seatRanges?: StudySeatRanges, english = false) {
-  const requested = q.get('full_tree_algorithm')
-  const algorithm = requested === 'cfr' ? 'vanilla' : requested
-  if (algorithm !== 'vanilla' && algorithm !== 'cfr_plus' && algorithm !== 'dcfr') {
+  const algorithm = q.get('full_tree_algorithm')
+  if (algorithm !== 'cfr' && algorithm !== 'cfr_plus' && algorithm !== 'dcfr') {
     return json({ error: english ? 'Invalid full-tree algorithm.' : '无效的全树算法。' }, 400)
   }
   const sampling = q.get('full_tree_sampling')
@@ -115,8 +114,6 @@ export function createSolutionActions(service: SolutionsService) {
         cachePolicy,
         ...(q.has('actor_pos') ? { actorPos: q.get('actor_pos')! } : {}),
         ...(q.has('villain_pos') ? { villainPos: q.get('villain_pos')! } : {}),
-        wantsLivePreflop: q.get('live_preflop') === '1',
-        algorithm: q.get('preflop_algorithm') === 'mccfr' ? 'mccfr' : 'sample',
       }))
     },
 

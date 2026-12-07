@@ -155,7 +155,7 @@ describe('Study range editing and solving', () => {
       expect(create?.arguments[1]).toBe(Buffer.byteLength(compactWasm.input.model))
       expect(create?.arguments[2]).toBe(compactWasm.input.flags)
       expect(compactWasm.calls.some((call) => call.function === 'gto_compact_finalize' && call.result === 0)).toBe(true)
-      expect(JSON.parse(compactWasm.outputJson!).engine).toBe('cpp17')
+      expect(JSON.parse(compactWasm.outputJson!).engine).toBe('cpp23')
 
       await configureStudySolver(browser, { 'flop-algorithm': 'full-cfr-plus' })
       await waitFor(`Boolean(document.querySelector('[data-tst="study-full-tree-evidence"]')) && ${ready}`)
@@ -219,7 +219,7 @@ describe('Study range editing and solving', () => {
     }
     try {
       await browser.navigate(`${ctx.baseUrl}/practice/play`)
-      await browser.eval(`localStorage.setItem('${settingsKey}', JSON.stringify({ flop: { algorithm: 'full-vanilla', cache: 'bypass', wasmBudget: { iterations: 16 } } }))`)
+      await browser.eval(`localStorage.setItem('${settingsKey}', JSON.stringify({ flop: { algorithm: 'full-cfr', cache: 'bypass', wasmBudget: { iterations: 16 } } }))`)
       await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-F-F-R2.5-F-C&board=${board}&history_spot=0`)
       await browser.eval(`Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { async writeText(text) { window.studyRangeExport = text } } })`)
       await openStudyRangeSettings(browser)
@@ -585,7 +585,7 @@ describe('Study range editing and solving', () => {
         { variant: 'plo4', street: 'preflop', actor: 'UTG', other: 'HJ', holdings: ['AcAdJhTh:0.75', 'QsQd9h8c:0.5'], restriction: '缓存' },
         { variant: 'plo5', street: 'flop', actor: 'BB', other: 'BTN', holdings: ['AcAdJhTh8s:0.75', 'QsQd9h8c6s:0.5'], restriction: 'MCCFR' },
       ]) {
-        await browser.navigate(`${ctx.baseUrl}/solutions/plo?variant=${variant}`)
+        await browser.navigate(`${ctx.baseUrl}/study/plo?variant=${variant}`)
         if (street === 'flop') await browser.clickSelector('[data-tst="plo-preset-flop-ak7-oop"]')
         await openStudyRangeSettings(browser)
         const count = street === 'preflop' ? 6 : 2
@@ -697,7 +697,7 @@ describe('Study range editing and solving', () => {
     await browser.eval(`localStorage.removeItem('riverbench.study-solver-settings.v1')`)
 
     for (const variant of ['plo4', 'plo5']) {
-      await browser.navigate(`${ctx.baseUrl}/solutions/plo?variant=${variant}`)
+      await browser.navigate(`${ctx.baseUrl}/study/plo?variant=${variant}`)
       await browser.clickSelector('[data-tst="plo-preset-river-ak742-ip"]')
       await waitFor(`Boolean(document.querySelector('[data-tst="plo-study-result"][data-solver-backend="wasm_compact_dcfr"]'))`)
       expect(await browser.eval(`document.querySelector('#study h1')?.textContent`)).toContain(variant.toUpperCase())

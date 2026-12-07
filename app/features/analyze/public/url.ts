@@ -2,24 +2,14 @@ import type { AnalyzeSection } from './types.ts'
 
 export function normalizeAnalyzeSection(raw: string | undefined): AnalyzeSection {
   if (raw === 'uploads') return 'uploads'
-  if (raw === 'results' || raw === 'stats' || raw === 'reports') return 'reports'
+  if (raw === 'reports') return 'reports'
   return 'hands'
 }
 
 export function parseSectionFromLocation(pathname: string): AnalyzeSection | null {
-  if (
-    pathname.startsWith('/analyze/v4/hands/results') ||
-    pathname === '/analyze/results' ||
-    pathname.startsWith('/analyze/v4/hands/stats') ||
-    pathname === '/analyze/stats' ||
-    pathname.startsWith('/analyze/reports')
-  ) {
-    return 'reports'
-  }
-  if (pathname.startsWith('/analyze/v4/uploads') || pathname === '/analyze/uploads') return 'uploads'
-  if (pathname.startsWith('/analyze/v4/hands/table') || pathname === '/analyze/hands' || pathname === '/analyze') {
-    return 'hands'
-  }
+  if (pathname === '/analyze/reports' || pathname.startsWith('/analyze/reports/')) return 'reports'
+  if (pathname === '/analyze/uploads') return 'uploads'
+  if (pathname === '/analyze/hands' || pathname === '/analyze') return 'hands'
   return null
 }
 

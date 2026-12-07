@@ -61,7 +61,6 @@ export function PloStudyView(
       : !progression.actorPos ? study.solveStatus.noDecision
       : method.kind === 'unavailable' ? study.solveStatus[method.reason] : undefined
     const activeSpot = !loading && spot?.gametype === activePloModeId ? spot : undefined
-    const liveEvidence = activeSpot?.livePreflopEvidence
     const fullTree = activeSpot?.fullTreeEvidence
     const sampledBuckets = Boolean(fullTree?.sampledStudy)
     const canLock = activeSpot?.solvedInBrowser && activeSpot.street === 'river' && !fullTree
@@ -93,7 +92,7 @@ export function PloStudyView(
             <button type="button" class="rw-btn rw-btn-sm rw-btn-outline" data-tst="study-range-settings-open"
               aria-haspopup="dialog" aria-controls="study-range-settings-dialog" disabled={!onOpenSolverSettings}
               mix={on('click', () => showRangeSettings?.())}>{study.rangeSettings}</button>
-            {activeSpot && !liveEvidence ? <a
+            {activeSpot ? <a
               href={buildPracticeTrainerHref({
                 gametype: activePloModeId,
                 depth: activeSpot.depth,
@@ -172,12 +171,11 @@ export function PloStudyView(
                 <h1 class="font-heading text-[18px] font-bold text-text-primary">
                   {copy.matrix(ploMode.toUpperCase(), study.streets[activeSpot.street], activeSpot.actorPos, activeSpot.villainPos)}
                 </h1>
-                {activeSpot.solvedInBrowser && activeSpot.solverEngine === 'cpp17' ? (
+                {activeSpot.solvedInBrowser && activeSpot.solverEngine === 'cpp23' ? (
                   <StudySolveStatus spot={activeSpot} />
                 ) : <p class="text-[12px] text-text-secondary">
                   {formatStrategySource(activeSpot, locale)}
-                  {liveEvidence ? ` · ${study.sampling.ranges.uniform}` : null}
-                  {' · '}{liveEvidence ? copy.sampledCount(activeSpot.heroRangeCount) : copy.representativeCount(activeSpot.heroRangeCount)}
+                  {' · '}{copy.representativeCount(activeSpot.heroRangeCount)}
                 </p>}
               </div>
               <span class="rw-badge-new border-[var(--clr-plo4)] text-[var(--clr-plo4)]">
@@ -189,9 +187,9 @@ export function PloStudyView(
               <table class="rw-data-table">
                 <thead>
                   <tr>
-                    <th>{liveEvidence ? copy.strength : copy.structure}</th>
+                    <th>{copy.structure}</th>
                     <th>{copy.category}</th>
-                    <th>{liveEvidence || sampledBuckets ? copy.evaluationSamples : copy.combinations}</th>
+                    <th>{sampledBuckets ? copy.evaluationSamples : copy.combinations}</th>
                     <th>{copy.distribution}</th>
                     {actions.map((a) => (
                       <th key={a.code}>{a.label}</th>
@@ -211,8 +209,8 @@ export function PloStudyView(
                   ) : (
                     bucketEntries.map(([bucket, cell]) => (
                       <tr key={bucket} data-locked={cell.locked ? 'true' : undefined}>
-                        <td class="font-semibold text-text-primary">{liveEvidence ? Number(bucket.slice(2)) + 1 : bucket}</td>
-                        <td class="text-text-secondary">{liveEvidence ? copy.preflopStrength : describeOmahaBucketCategory(bucket, locale)}</td>
+                        <td class="font-semibold text-text-primary">{bucket}</td>
+                        <td class="text-text-secondary">{describeOmahaBucketCategory(bucket, locale)}</td>
                         <td class="tabular-nums">{(cell.evaluationSamples ?? cell.combos).toLocaleString(locale)}</td>
                         <td class="min-w-[140px]">
                           <div

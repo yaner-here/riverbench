@@ -38,7 +38,6 @@ export function createClosedSpotState(
     gtoLibrarySource: undefined,
     libraryReachSource: undefined,
     sampleEvidence: undefined,
-    livePreflopEvidence: undefined,
     fullTreeEvidence: undefined,
     preflopActionPreview: undefined,
     solvedInBrowser: false,

@@ -15,7 +15,7 @@ const ranges = { BB: '6s5s,4c4h', BTN: 'KsJs,AsQh,KhJh' }
 const model = preparePostflopModel(location, { board: location.board, actor: 'OOP', actorPos: 'BB', villainPos: 'BTN',
   pot: 9.1, displayPotBb: 14.1, stack: 95.7, facingBetBb: 5, oopRange: '*', ipRange: '*',
   iterations: 180, betSizes: [33, 75, 125] }, ranges)
-const request: GtoSolverRequest = { location, model, policy: 'bypass', requireActionEvs: true, acceptPublishedProfile: false }
+const request: GtoSolverRequest = { location, model, policy: 'bypass', requireActionEvs: true }
 
 test('6s5s uses the same strategy through WASM, SQLite, the HTTP API and Trainer, then follows the priced response', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'rb-model-'))

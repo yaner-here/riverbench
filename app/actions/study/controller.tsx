@@ -24,7 +24,6 @@ export default createController(routes.study, {
       return renderPage(context, 'study', 'strategy')
     },
     section(context) {
-      if (context.params.section === 'study') return redirectToStrategy(context)
       if (!isStudySection(context.params.section)) return notFound()
       return renderPage(context, 'study', context.params.section)
     },

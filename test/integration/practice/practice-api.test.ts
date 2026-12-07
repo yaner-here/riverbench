@@ -166,7 +166,7 @@ test('Trainer resolves precomputed spots via /solutions/spot-solution/ and falls
     }) as typeof fetch
 
     try {
-      // Precomputed spot hit
+      // A published spot without the requested model ID triggers a fresh solve.
       const hit = await resolveTrainerSpotSolution({
         gametype: 'Cash6mGeneral_6mNL50R50',
         depth: '100',
@@ -180,8 +180,8 @@ test('Trainer resolves precomputed spots via /solutions/spot-solution/ and falls
         heroRelPos: 'OOP',
         potType: 'SRP',
       })
-      expect(hit.sourceMode).toBe('precomputed')
-      expect(hit.spot.exactPrecomputed).toBe(true)
+      expect(hit.sourceMode).toBe('browser-cfr')
+      expect(hit.spot.solvedInBrowser).toBe(true)
 
       // Unseen spot falls back to Browser CFR
       const miss = await resolveTrainerSpotSolution({
@@ -216,7 +216,7 @@ test('Practice API routes persist drills, hands, totals, sessions, and range-bui
       '/practice/play',
       '/practice/trainer',
       '/practice/range-builder',
-      '/practice/drills',
+
       '/practice/sessions',
       '/practice/stats',
       '/practice/hands?ffph_shortcut_type=3bet',
@@ -498,7 +498,7 @@ test('Practice keeps one hand, its star and its latest action history across lat
       { ...firstDecision, id: firstWrite.decisionId },
       { ...turnDecision, id: turnWrite.decisionId },
     ])
-    expect(await (await request(`${hands}${first.writeKey}/`)).json()).toEqual(stored)
+    expect((await request(`${hands}${first.writeKey}/`)).status).toBe(404)
     const listed = await (await request(`${hands}?sessionId=${session.id}&starred=true`)).json()
     expect(listed.total).toBe(1)
     expect(listed.rows.map((row: { id: number }) => row.id)).toEqual([firstWrite.id])
@@ -512,14 +512,13 @@ test('Practice keeps one hand, its star and its latest action history across lat
       ...replayed, writeKey: undefined, id: replayed.writeKey,
       decision: { ...replayed.decision, writeKey: undefined, id: replayed.decision.writeKey },
     })
-    expect(legacyWrite.status).toBe(201)
-    expect(await legacyWrite.json()).toEqual({ id: replayed.writeKey, decisionId: replayed.decision.writeKey })
+    expect(legacyWrite.status).toBe(400)
     const canonicalRetry = await request(hands, 'POST', replayed)
     expect(canonicalRetry.status).toBe(201)
     const replayWrite = await canonicalRetry.json() as PracticeHandWriteResult
     expect(Number.isSafeInteger(replayWrite.id)).toBe(true)
     expect(replayWrite.id).toBeGreaterThan(firstWrite.id)
-    expect(await (await request(`${hands}${replayed.writeKey}/`)).json()).toMatchObject({
+    expect(await (await request(`${hands}${replayWrite.id}/`)).json()).toMatchObject({
       id: replayWrite.id, decisions: [{ id: replayWrite.decisionId }],
     })
     const page = await (await request(`${hands}?limit=1`)).json()

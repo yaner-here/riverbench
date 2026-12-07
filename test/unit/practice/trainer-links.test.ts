@@ -20,7 +20,7 @@ test('a study link uses its requested stack depth and action node', () => {
 })
 
 test('a linked preflop action and an empty preflop root remain exact', () => {
-  const { patch, autoStart } = parseTrainerUrlParams('?fh_start_spot=preflop&depth=40&preflop_actions=F-F&hero_pos=CO&history_spot=2')
+  const { patch, autoStart } = parseTrainerUrlParams('?fh_start_spot=preflop&depth=40&preflop_actions=F-F&heroPos=CO&history_spot=2')
   expect(autoStart).toBe(true)
   expect(patch).toMatchObject({ startSpot: 'preflop', heroPos: 'CO' })
   expect(pickSpotBlueprint({ ...DEFAULT_TRAINER_SETTINGS, ...patch }, [])).toMatchObject({

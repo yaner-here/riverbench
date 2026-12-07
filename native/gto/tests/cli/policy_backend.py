@@ -44,7 +44,7 @@ def exercise(cli, directory):
     invalid = subprocess.run(command, capture_output=True, text=True)
     assert invalid.returncode and "probabilities must sum to one" in invalid.stderr, invalid
     for unavailable in ("cfr_plus", "mccfr", "missing"):
-        model.write_text(opening.replace("fixture_network", unavailable), encoding="utf-8")
+        model.write_text(opening.replace("fixture_network", "mccfr update_rule cfr" if unavailable == "mccfr" else unavailable), encoding="utf-8")
         run = subprocess.run(command, capture_output=True, text=True)
         assert run.returncode and f"unavailable spot backend: {unavailable}" in run.stderr, run
 

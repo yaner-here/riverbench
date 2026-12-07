@@ -35,7 +35,7 @@ CFR、CFR+ 和 DCFR 各自在其实现文件中提供外部采样模式。外部
 
 ## 构建和测试
 
-CLI 和浏览器 WASM 都以 C++23 编译。结果 JSON 中的 `engine: "cpp17"` 是已有前端、缓存和外部调用方依赖的协议标识。
+CLI 和浏览器 WASM 都以 C++23 编译。结果 JSON 中的 `engine: "cpp23"` 标识当前原生引擎。
 
 需要支持显式对象形参、`std::views::zip` 和 `std::ranges::to` 的 C++23 工具链（已验证 GCC 14.2 和 Emscripten 7.0.3）、CMake 3.20 或更高版本，以及 Python 3.9 或更高版本。要运行独立线性规划对拍，先在 CMake 使用的 Python 环境中安装 NumPy 和 SciPy。缺少任一依赖时，CTest 将这项标为 Skipped。以下命令可在 Linux、macOS 和 Windows PowerShell 中执行。
 
@@ -108,7 +108,6 @@ CLI 与 WASM 的 v2 模型接受 `backend my_policy`。TypeScript 使用 `prepar
 ./build/river-gto solve-spot spot.model spot.trace
 ```
 
-已有脚本使用的 `river-gto study MODEL TRACE` 是 `solve-spot` 的兼容别名。保存的行动线可以继续使用 `sampled_study` 和 `study_locks` 标记，通用采样结果写入 `sampledStudy` 字段。
 
 NL25 六人桌 30 BB 的 UTG 首入节点采用外部采样 MCCFR，并按所选算法更新遗憾值。求解器用两组独立随机牌局训练，按 169 类共享策略。该模型只在翻前下注，允许开到 2.5 BB、反加到 8 BB 或全下，抽水为 5% 且封顶 4 BB，无翻牌不抽水。每轮每组训练 98,304 个牌局。返回的 `sampledPreflop` 包含更新规则、评估样本数及两组整体频率的最大差值。该模式返回 `nashConv: null`。
 

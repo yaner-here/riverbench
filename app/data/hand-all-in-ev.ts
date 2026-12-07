@@ -49,34 +49,6 @@ export function resolveAllInEvSpot(
   return { villain, board: board.slice(0, boardCount) }
 }
 
-/** Preserve unknown EV in SQLite even though the legacy numeric column is required. */
-export function markAllInEvUnavailable(replayJson: string): string {
-  try {
-    const replay = JSON.parse(replayJson)
-    if (replay?.allInEvUnavailable === true) return replayJson
-    return JSON.stringify({ ...replay, allInEvUnavailable: true })
-  } catch {
-    return JSON.stringify({ rawReplay: replayJson, allInEvUnavailable: true })
-  }
-}
-
-/** Interpret replay data saved before unavailable All-in EV was tracked. */
-export function readStoredAllInEv(value: number, replayJson: string, hero: string, rawText: string): number | null {
-  if (!/"allInEvUnavailable":\s*true|"allIn":\s*true/.test(replayJson)) return value
-  try {
-    const replay = JSON.parse(replayJson) as {
-      allInEvUnavailable?: boolean
-      steps?: ReplayAction[]
-      hole?: string[]
-      board?: string[]
-    }
-    if (replay.allInEvUnavailable !== undefined) return replay.allInEvUnavailable ? null : value
-    return resolveAllInEvSpot(replay.steps ?? [], hero, replay.hole ?? [], replay.board ?? [], rawText) === null ? null : value
-  } catch {
-    return null
-  }
-}
-
 export function addKnownEv(sum: number | null, value: number | null) {
   return sum === null || value === null ? null : sum + value
 }

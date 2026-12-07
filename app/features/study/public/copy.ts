@@ -2,7 +2,7 @@ import type { LocaleCode } from '../../../ui/public/i18n/i18n.ts'
 import type { FullTreeAlgorithm } from '../../../data/public/full-tree.ts'
 import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 
-export const STUDY_UPDATE_RULE_LABELS = { vanilla: 'CFR', cfr_plus: 'CFR+', dcfr: 'DCFR' } as const satisfies Record<FullTreeAlgorithm, string>
+export const STUDY_UPDATE_RULE_LABELS = { cfr: 'CFR', cfr_plus: 'CFR+', dcfr: 'DCFR' } as const satisfies Record<FullTreeAlgorithm, string>
 const SAMPLED_MCCFR_LABELS: Record<LocaleCode, string> = { zh: '采样 MCCFR', en: 'Sampled MCCFR' }
 
 const zh = {
@@ -627,7 +627,6 @@ export function studySampledProgressLabel(algorithm: FullTreeAlgorithm, locale: 
 export function formatStrategySource(spot: SpotSolutionModel, locale: LocaleCode): string {
   const copy = studyCopy(locale)
   const source = copy.strategySource
-  if (spot.livePreflopEvidence) return source.live(copy.preflopAlgorithms[spot.livePreflopEvidence.algorithm])
   switch (spot.gtoLibrarySource) {
     case 'sampled_mccfr': return source.sampled(
       spot.sampleEvidence?.livePositions.length === 2, copy.preflopAlgorithms.sample, spot.sampleEvidence?.conditionalStatsAvailable === false,

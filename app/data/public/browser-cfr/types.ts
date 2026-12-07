@@ -56,7 +56,7 @@ export interface BrowserRangeCoverage {
 export interface BrowserSolveResult {
   spotKey: string
   variant?: 'nlhe' | 'plo4' | 'plo5'
-  solverEngine?: 'cpp17'
+  solverEngine?: 'cpp23'
   solverBackend?: BrowserSolverBackend
   street: 'preflop' | 'flop' | 'turn' | 'river'
   board: string

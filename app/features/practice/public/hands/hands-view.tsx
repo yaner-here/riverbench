@@ -37,7 +37,7 @@ export function PracticeHandsView(handle: Handle<{
 
   const syncFromSearch = (searchStr: string) => {
     const q = new URLSearchParams(searchStr.startsWith('?') ? searchStr.slice(1) : searchStr)
-    const shortcut = q.get('ffph_shortcut_type') ?? q.get('potType')
+    const shortcut = q.get('ffph_shortcut_type')
     potType = shortcut || 'any'
     const fmt = q.get('format')
     format = fmt || 'any'

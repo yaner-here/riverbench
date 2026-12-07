@@ -70,7 +70,7 @@ export const englishGuides: Record<GuideGroup, Guide> = {
           'Open GTO reference to see the reference range for the scenario. Range assessment compares your draft as you edit, undo, or redo changes.',
           'Name and save a strategy to reopen it later or import its action range in Study custom settings.',
         ],
-        links: [['Open Range Builder', routes.practice.section.href({ section: 'range' })]],
+        links: [['Open Range Builder', routes.practice.section.href({ section: 'range-builder' })]],
       },
       {
         title: 'Review sessions, hands, and decisions',

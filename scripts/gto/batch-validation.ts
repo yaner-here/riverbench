@@ -11,7 +11,7 @@ export type SampleJobConfig = {
   buckets?: number
   evalIterations: number
   uniformPrivate?: boolean
-  cfrPlus?: boolean
+  algorithm?: 'cfr' | 'cfr_plus' | 'dcfr'
   initialStreetOnly?: boolean
 }
 export type CompactJobConfig = {
@@ -187,8 +187,8 @@ export function parseJob(input: unknown): Job {
     if (s.uniformPrivate !== undefined && typeof s.uniformPrivate !== 'boolean') {
       throw new Error('Invalid sample uniformPrivate')
     }
-    if (s.cfrPlus !== undefined && typeof s.cfrPlus !== 'boolean') {
-      throw new Error('Invalid sample cfrPlus')
+    if (s.algorithm !== undefined && s.algorithm !== 'cfr' && s.algorithm !== 'cfr_plus' && s.algorithm !== 'dcfr') {
+      throw new Error('Invalid sample algorithm')
     }
     if (s.initialStreetOnly !== undefined && typeof s.initialStreetOnly !== 'boolean') {
       throw new Error('Invalid sample initialStreetOnly')
@@ -199,7 +199,7 @@ export function parseJob(input: unknown): Job {
       ...(buckets !== undefined && { buckets }),
       evalIterations,
       ...(s.uniformPrivate !== undefined && { uniformPrivate: s.uniformPrivate }),
-      ...(s.cfrPlus !== undefined && { cfrPlus: s.cfrPlus }),
+      ...(s.algorithm !== undefined && { algorithm: s.algorithm }),
       ...(s.initialStreetOnly !== undefined && { initialStreetOnly: s.initialStreetOnly }),
     }
   }
@@ -281,11 +281,7 @@ export function inspectModel(model: string, job: Job, profile: Profile) {
   const expect = (label: string) => {
     if (shift() !== label) throw new Error(`Malformed model. Expected ${label}`)
   }
-  const header = shift()
-  if (header !== 'river-gto-v1' && header !== 'river-gto-v2') {
-    throw new Error('Malformed model. Expected river-gto-v1 or river-gto-v2')
-  }
-  const version = header === 'river-gto-v2' ? 2 : 1
+  expect('river-gto-v2')
   expect('mode')
   if (shift() !== job.profile || parseDecimal(shift(), 'model depth', 1) !== job.depth) {
     throw new Error('Model profile or depth differs from the exact spot')
@@ -305,19 +301,13 @@ export function inspectModel(model: string, job: Job, profile: Profile) {
   const iterations = parseDecimal(shift(), 'model iterations', 1)
   const threads = parseDecimal(shift(), 'model thread count', 1)
   at += 4
-  let algorithm = 'vanilla'
-  if (version === 2) {
-    expect('algorithm')
-    const alg = shift()
-    if (alg !== 'cfr' && alg !== 'vanilla' && alg !== 'cfr_plus' && alg !== 'cfr+' && alg !== 'dcfr') {
-      throw new Error('Invalid model algorithm')
-    }
-    algorithm = alg === 'cfr+' ? 'cfr_plus' : alg === 'cfr' ? 'vanilla' : alg
-  }
+  expect('algorithm')
+  const algorithm = shift()
+  if (algorithm !== 'cfr' && algorithm !== 'cfr_plus' && algorithm !== 'dcfr') throw new Error('Invalid model algorithm')
   expect('state')
   const firstActor = parseDecimal(shift(), 'model first actor')
   if (firstActor !== job.actorSeat) throw new Error('Model first actor does not match source actor seat')
-  at += version === 2 ? 9 : 8
+  at += 9
   expect('straddle')
   at += 2
   expect('rake')
@@ -352,38 +342,36 @@ export function inspectModel(model: string, job: Job, profile: Profile) {
   }
   let lockCount = 0
   let preflopSizes: PreflopSizeOverride<string>[] = []
-  if (version === 2) {
-    for (let st = 0; st < 4; st++) {
-      expect('street_tree')
-      if (parseDecimal(shift(), 'street_tree index') !== st) throw new Error('Invalid street_tree index')
-      expect('max_raises')
-      const mr = shift()
-      if (!mr || !/^-?[0-9]+$/.test(mr) || Number(mr) < -1) throw new Error('Invalid street_tree max_raises')
-      for (const field of ['bets', 'oop_bets', 'ip_bets', 'raises', 'oop_raises', 'ip_raises']) {
-        expect(field)
-        const specFlag = parseDecimal(shift(), `${field} flag`)
-        if (specFlag > 1) throw new Error(`Invalid ${field} flag`)
-        if (specFlag === 1) {
-          const cnt = parseDecimal(shift(), `${field} count`)
-          for (let k = 0; k < cnt; k++) {
-            const kind = shift()
-            if (kind === 'to' || kind === 'pot') at += 1
-            else if (kind !== 'allin') throw new Error(`Unknown size kind in ${field}`)
-          }
+  for (let st = 0; st < 4; st++) {
+    expect('street_tree')
+    if (parseDecimal(shift(), 'street_tree index') !== st) throw new Error('Invalid street_tree index')
+    expect('max_raises')
+    const mr = shift()
+    if (!mr || !/^-?[0-9]+$/.test(mr) || Number(mr) < -1) throw new Error('Invalid street_tree max_raises')
+    for (const field of ['bets', 'oop_bets', 'ip_bets', 'raises', 'oop_raises', 'ip_raises']) {
+      expect(field)
+      const specFlag = parseDecimal(shift(), `${field} flag`)
+      if (specFlag > 1) throw new Error(`Invalid ${field} flag`)
+      if (specFlag === 1) {
+        const cnt = parseDecimal(shift(), `${field} count`)
+        for (let k = 0; k < cnt; k++) {
+          const kind = shift()
+          if (kind === 'to' || kind === 'pot') at += 1
+          else if (kind !== 'allin') throw new Error(`Unknown size kind in ${field}`)
         }
       }
     }
-    expect('locks')
-    lockCount = parseDecimal(shift(), 'model lock count')
-    if (lockCount > 0) throw new Error('Certified batch models must not contain behavioral nodelocks')
-    preflopSizes = readPreflopSizes({ peek: () => lines[at], word: () => text(shift(), 'model sizing token'), expect },
-      seatCount, boardCount === 0)
   }
+  expect('locks')
+  lockCount = parseDecimal(shift(), 'model lock count')
+  if (lockCount > 0) throw new Error('Certified batch models must not contain behavioral nodelocks')
+  preflopSizes = readPreflopSizes({ peek: () => lines[at], word: () => text(shift(), 'model sizing token'), expect },
+    seatCount, boardCount === 0)
   if (lines.slice(at).some((token) => token === 'preflop_sizes' || token === 'preflop_size')) {
     throw new Error('Unexpected preflop sizing field')
   }
   const publicHistory = decoded.cards.map((code) => `/${4 * ranks.indexOf(code[0]!) + suits.indexOf(code[1]!)}`).join('')
-  return { version, chipsPerBb, utility, iterations, threads, algorithm, boardCount, lockCount, publicHistory, preflopSizes }
+  return { chipsPerBb, utility, iterations, threads, algorithm, boardCount, lockCount, publicHistory, preflopSizes }
 }
 
 function parseStrategyRow(value: unknown, seats: number, seen: Set<string>) {
@@ -496,7 +484,7 @@ export function validateOutput(input: unknown, job: Job, profile: Profile, model
 
   const expectedCompactSchema = compactSchemas[model.boardCount]
   const isCompactOutput = typeof data.schema === 'string' && Object.values(compactSchemas).includes(data.schema)
-  if (data.schema !== undefined && data.schema !== 'river-gto-exact/v1' && !isCompactOutput) {
+  if (data.schema !== 'river-gto-exact/v1' && !isCompactOutput) {
     throw new Error('Unsupported solver output certification format')
   }
   if (expectedBackend === 'compact' && !isCompactOutput) {

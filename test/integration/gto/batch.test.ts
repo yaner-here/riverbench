@@ -56,12 +56,13 @@ function jsonReference(root: string, path: string, data: unknown) {
 
 function flopModel(board: string, actorSeat: number) {
   const cards = board.match(/../g)!.join(' ')
-  return `river-gto-v1
+  return `river-gto-v2
 mode ${profile} 100 2
 variant nlhe
 utility chip_ev
 limits 50 2 100000 2000000000 32 100
-state ${actorSeat} 0 0 2 0 2 0 1 1
+algorithm cfr
+state ${actorSeat} 0 0 2 0 2 0 1 1 0
 straddle -1 0
 rake 1 0 0 0
 board 3 ${cards}
@@ -71,10 +72,11 @@ seat 195 5 0 0 0 -1 1
 hand 1 Qs Qd
 seat 195 5 0 0 0 -1 1
 hand 1 Ks Kh
-raises 0 0
-raises 1 1 to 10
-raises 2 0
-raises 3 0
+street_tree 0 max_raises -1 bets 1 0 oop_bets 0 ip_bets 0 raises 1 0 oop_raises 0 ip_raises 0
+street_tree 1 max_raises -1 bets 1 1 to 10 oop_bets 0 ip_bets 0 raises 1 1 to 10 oop_raises 0 ip_raises 0
+street_tree 2 max_raises -1 bets 1 0 oop_bets 0 ip_bets 0 raises 1 0 oop_raises 0 ip_raises 0
+street_tree 3 max_raises -1 bets 1 0 oop_bets 0 ip_bets 0 raises 1 0 oop_raises 0 ip_raises 0
+locks 0
 `
 }
 

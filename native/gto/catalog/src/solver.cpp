@@ -82,7 +82,7 @@ namespace gto {
             Tree(const Game &input, const SolveOptions &options, bool solving): game(input) {
                 if(game.players < 2 || game.nodes.empty() || game.root >= game.nodes.size()) { throw std::invalid_argument("a game needs at least two players and a valid root"); }
                 if(options.threads == 0 || (solving && options.iterations == 0)) { throw std::invalid_argument("thread and iteration counts must be positive"); }
-                if(options.algorithm != Algorithm::vanilla && options.algorithm != Algorithm::cfr_plus && options.algorithm != Algorithm::dcfr) { throw std::invalid_argument("unknown CFR algorithm"); }
+                if(options.algorithm != Algorithm::cfr && options.algorithm != Algorithm::cfr_plus && options.algorithm != Algorithm::dcfr) { throw std::invalid_argument("unknown CFR algorithm"); }
                 const auto nodes = game.nodes.size();
                 const auto rounds = solving ? options.iterations : 1;
                 if(game.players > 64 || nodes > options.max_nodes || nodes > options.max_work / game.players / rounds) { throw std::length_error("game exceeds the node, player, or solve work limit"); }

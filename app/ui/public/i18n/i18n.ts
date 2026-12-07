@@ -375,12 +375,7 @@ function browserLocalePreference(): LocaleCode | undefined {
     const cookieLocale = localeFromCookie(document.cookie)
     if (cookieLocale) return cookieLocale
   }
-  try {
-    const saved = window.localStorage.getItem(LOCALE_STORAGE_KEY)
-    if (saved && isSupportedLocale(saved)) return saved
-  } catch {
-    // Storage can be unavailable in a restricted browser.
-  }
+
 }
 
 function documentLocale(): LocaleCode {
@@ -396,7 +391,6 @@ export function getLocale(): LocaleCode {
 export function initializeBrowserLocale(): void {
   if (typeof window === 'undefined') return
   const preference = browserLocalePreference()
-  // Migrate an existing browser choice while leaving the server's default free to follow the account on sign-in.
   void setLocale(preference ?? documentLocale(), { persistRemote: false, persistLocal: preference !== undefined })
 }
 

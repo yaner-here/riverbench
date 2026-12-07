@@ -291,7 +291,7 @@ async function runJob(job: Job, ctx: Context): Promise<JobReport> {
             if (!job.sample) throw new JobFailure('invalid', 'Sample backend requires sample configuration on job')
             const args = ['sample', modelPath, String(job.sample.seed)]
             if (job.sample.uniformPrivate) args.push('--uniform-private')
-            if (job.sample.cfrPlus) args.push('--cfr+')
+            if (job.sample.algorithm) args.push('--algorithm', job.sample.algorithm)
             if (job.sample.initialStreetOnly) args.push('--initial-street-only')
             if (job.sample.abstraction === 'canonical') args.push('--canonical')
             else if (job.sample.abstraction === 'bucketed') args.push('--buckets', String(job.sample.buckets ?? 64))

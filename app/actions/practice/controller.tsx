@@ -6,15 +6,11 @@ import { notFound, renderPage } from '../../shell/render-page.tsx'
 const practiceSections = new Set([
   'play',
   'trainer',
-  'range',
   'range-builder',
   'sessions',
   'stats',
-  'drills',
   'hands',
   'guide',
-  'connected',
-  'tree-history',
 ])
 
 export default createController(routes.practice, {

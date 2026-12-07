@@ -17,6 +17,7 @@ const cases: [string, string, string, Record<string, string>][] = [
   ['PLO4Cash6m500zSimpleAI', 'F-F-F-R2.5-F-C', 'Th4dAh', { BTN: 'AsAdJsJd', BB: 'KhKsQsQd' }],
   ['PLO5Cash6m500zSimpleAI', 'F-F-F-R2.5-F-C', 'Th4dAh', { BTN: 'AsAdJsJd7c', BB: 'KhKsQsQd9h' }],
   ['PLO4Cash6m500zSimpleAI', 'F-F-F', '', { BTN: 'AsAdJsJd', SB: '2s2h3s3h', BB: 'KhKsQsQd' }],
+  ['PLO5Cash6m500zSimpleAI', 'F-F-F', '', { BTN: 'AsAdJsJd7c', SB: '2s2h3s3h4c', BB: 'KhKsQsQd9h' }],
   [cash, '', '', { UTG: 'AcAd', HJ: 'KcKd', CO: 'QcQd', BTN: 'JcJd', SB: 'TcTd', BB: '9c9d' }],
 ]
 for (const [gametype, preflopActions, board, ranges] of cases) {

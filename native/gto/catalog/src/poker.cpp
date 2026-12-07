@@ -44,7 +44,7 @@ namespace gto::poker {
             double (*weight_through)(double iterations);
         };
 
-        const UpdateRule vanilla{[](double) -> Round { return {}; }, [](double t) { return t; }};
+        const UpdateRule cfr{[](double) -> Round { return {}; }, [](double t) { return t; }};
 
         // Regret matching+ clips after the round. Linear averaging uses delay zero.
         const UpdateRule plus{[](double t) -> Round { return {1, 0, t}; }, [](double t) { return t * (t + 1) / 2; }};
@@ -61,7 +61,7 @@ namespace gto::poker {
 
         const UpdateRule &rule(Algorithm algorithm) {
             switch(algorithm) {
-            case Algorithm::cfr: return vanilla;
+            case Algorithm::cfr: return cfr;
             case Algorithm::cfr_plus: return plus;
             case Algorithm::dcfr: return discounted;
             }
@@ -1202,8 +1202,7 @@ namespace gto::poker {
         class SampledTrainer {
           public:
             SampledTrainer(Builder &game, const SampleOptions &options)
-                : game_(game), options_(options), algorithm_(options.cfr_plus && options.algorithm == Algorithm::vanilla ? Algorithm::cfr_plus : options.algorithm), update_(rule(algorithm_)), abstraction_(options.abstraction), random_(options.seed),
-                  recall_(game.config_.seats.size(), {absent, absent}) {
+                : game_(game), options_(options), algorithm_(options.algorithm), update_(rule(algorithm_)), abstraction_(options.abstraction), random_(options.seed), recall_(game.config_.seats.size(), {absent, absent}) {
                 if(options_.iterations == 0 || options_.threads == 0 || options_.max_information_sets == 0 || (!options_.uniform_private_ranges && options_.max_deal_attempts == 0)) {
                     throw std::invalid_argument("sampled trainer iteration, thread, information-set and deal limits must be positive");
                 }

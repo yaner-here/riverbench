@@ -425,7 +425,7 @@ describe('Study Action Rail & Street Closure Progression', () => {
     expect(customFallbackRail.flopSteps.map((s) => s.pos)).toEqual(['玩家 1', '玩家 2', '玩家 1'])
 
     // SSR /solutions renders StudyPokerTable with all 6-max seats + turn beacon + directional turn rail SVG
-    const res = await router.fetch(new Request('http://127.0.0.1/solutions?strategy_view=strategy'))
+    const res = await router.fetch(new Request('http://127.0.0.1/study/strategy'))
     expect(res.status).toBe(200)
     const html = await res.text()
     expect(html).toContain('data-tst="study-poker-table"')

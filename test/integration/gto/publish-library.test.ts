@@ -52,7 +52,7 @@ test('standalone overlay publishes only when every batch validates', async () =>
   const directory = mkdtempSync(join(tmpdir(), 'gto-overlay-publish-'))
   const dbPath = join(directory, 'library.sqlite')
   const batches = ['first', 'second'].map((name) => join(directory, name))
-  const spot = { ...DEFAULT_SOLVED_NLH_SPOT, solverSource: 'native_cfr' }
+  const spot = { ...DEFAULT_SOLVED_NLH_SPOT, reachSource: 'reported', solverSource: 'native_cfr' }
   const data = JSON.stringify(spot) + '\n'
   const digest = createHash('sha256').update(data).digest('hex')
   const manifest = (checksum: string) => JSON.stringify({

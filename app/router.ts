@@ -10,7 +10,6 @@ import { createSolverController } from './actions/api/controller.ts'
 import rootController from './actions/controller.tsx'
 import { createDecisionProfileController } from './actions/decision-profile-api/controller.ts'
 import practiceController from './actions/practice/controller.tsx'
-import solutionsController from './actions/solutions/controller.tsx'
 import studyController from './actions/study/controller.tsx'
 import userController from './actions/user/controller.tsx'
 import { createWorkbenchApiController } from './actions/workbench-api/controller.ts'
@@ -77,7 +76,6 @@ export const defaultStorage: IStorageContext = new Proxy({} as IStorageContext, 
         workbenchDbPath: process.env.RW_WORKBENCH_DB ?? path.join(rootDir, 'data', 'workbench.sqlite'),
         gtoDbPath: process.env.RW_GTO_DB ?? path.join(rootDir, 'data', 'gto-library.sqlite'),
         readonlyGto: true,
-        migrateLegacyGto: true,
         seedDefaults: true,
       })
     }
@@ -128,7 +126,6 @@ export function createAppRouter(options: AppRouterOptions = {}) {
 
   instance.map(routes, rootController)
   instance.map(routes.study, studyController)
-  instance.map(routes.solutions, solutionsController)
   instance.map(routes.practice, practiceController)
   instance.map(routes.analyze, analyzeController)
   instance.map(routes.user, userController)

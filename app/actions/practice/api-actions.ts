@@ -28,7 +28,7 @@ function readRangeStrategyFields(body: Record<string, unknown>): Partial<RangeSt
 }
 
 function practiceWriteKey(raw: Record<string, unknown>): string | undefined {
-  const value = raw.writeKey === undefined ? raw.id : raw.writeKey
+  const value = raw.writeKey
   if (value === undefined) return
   if (typeof value !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)) {
     throw new Error('练习记录写入键必须为 UUID v4。')
@@ -345,7 +345,7 @@ export function createPracticeActions(service: PracticeService) {
       const res = service.listPracticeHands(actor.user.id, {
         sessionId: q.get('sessionId') ?? undefined,
         format: q.get('format') ?? 'any',
-        potType: q.get('ffph_shortcut_type') ?? q.get('potType') ?? 'any',
+        potType: q.get('ffph_shortcut_type') ?? 'any',
         heroPos: q.get('heroPos') ?? 'any',
         grade: q.get('grade') ?? 'any',
         starredOnly: q.get('starred') === 'true',
@@ -370,13 +370,6 @@ export function createPracticeActions(service: PracticeService) {
         const raw = await readJsonBody(context.request)
         const write = parsePracticeHandWrite(raw)
         const created = service.recordPracticeHand(actor.user.id, write)
-        // Trainer tabs opened before the upgrade still acknowledge the write by its UUID.
-        const legacyWrite = raw.writeKey === undefined &&
-          (raw.decision as Record<string, unknown> | undefined)?.writeKey === undefined
-        if (legacyWrite) return json({
-          id: created.writeKey,
-          ...(created.decisionWriteKey === undefined ? {} : { decisionId: created.decisionWriteKey }),
-        }, 201)
         return json(created, 201)
       } catch (err) {
         return json({ error: err instanceof Error ? err.message : '保存练习手牌失败。' }, 400)

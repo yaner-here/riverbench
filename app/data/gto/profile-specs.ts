@@ -7,7 +7,7 @@ export type FormatKind = 'cash' | 'tournament' | 'spin' | 'heads_up_sng'
 export type TableRuleKind = 'regular' | 'ante' | 'straddle_ante' | 'pko'
 export type UtilityKind = 'chip_ev' | 'icm' | 'pko' | 'chip_ev_pko'
 export type TreeStyleKind = 'General' | 'Simple' | 'Research' | 'SingleSize'
-export type AlgorithmKind = 'vanilla' | 'cfr_plus' | 'dcfr'
+export type AlgorithmKind = 'cfr' | 'cfr_plus' | 'dcfr'
 export type ContinuationModeKind = 'full' | 'compact_trunk'
 
 export type SizeSpec =
@@ -1062,7 +1062,6 @@ export interface EmitModelOptions {
   streetOverrides?: Partial<Record<0 | 1 | 2 | 3, StreetTreeSpec>>
   locks?: readonly ModelLockSpec[]
   preflopSizes?: readonly PreflopSizeOverride<SizeSpec>[]
-  formatVersion?: 1 | 2
 }
 
 function serializeSizeList(list: readonly SizeSpec[] | null | undefined, chipsPerBb: number): string {
@@ -1118,10 +1117,9 @@ function serializeProfileGtoModel(opts: EmitModelOptions, commitment: 'includes-
   const minBet = Math.round(spec.bigBlindBb * chipsPerBb)
   const board = opts.board ?? []
   const deck = opts.deck ?? []
-  const version = opts.formatVersion ?? 2
-  const preflopSizes = opts.preflopSizes ?? (version === 2 && board.length === 0 && !opts.initialStreetRaises
+  const preflopSizes = opts.preflopSizes ?? (board.length === 0 && !opts.initialStreetRaises
     ? nl25OpeningSizeOverrides(spec, opts.firstToAct) : [])
-  if (preflopSizes.length > 0 && (version !== 2 || board.length !== 0)) {
+  if (preflopSizes.length > 0 && board.length !== 0) {
     throw new Error('Preflop sizing overrides require a v2 preflop model')
   }
   const utility = opts.utility ?? spec.defaultUtility
@@ -1149,7 +1147,7 @@ function serializeProfileGtoModel(opts: EmitModelOptions, commitment: 'includes-
   const initRaises = opts.initialStreetRaises ?? 0
 
   const lines: string[] = []
-  lines.push(version === 1 ? 'river-gto-v1' : 'river-gto-v2')
+  lines.push('river-gto-v2')
   lines.push(`mode ${spec.id} ${depthBb} ${chipsPerBb}`)
   lines.push(`variant ${spec.variant}`)
   lines.push(`utility ${utility}`)
@@ -1157,15 +1155,15 @@ function serializeProfileGtoModel(opts: EmitModelOptions, commitment: 'includes-
     `limits ${opts.iterations ?? 1000} ${opts.threads ?? 2} ${opts.maxNodes ?? 1000000} ${opts.maxWork ?? 2000000000} ${opts.maxDepth ?? 512} ${opts.maxJointHands ?? 100000}`,
   )
   if (opts.spotBackend !== undefined) {
-    if (version !== 2 || commitment !== 'includes-ante' || !opts.spotBackend || /\s/.test(opts.spotBackend)) {
+    if (commitment !== 'includes-ante' || !opts.spotBackend || /\s/.test(opts.spotBackend)) {
       throw new Error('A named spot backend requires a v2 spot model and a single-token name')
     }
     lines.push(`backend ${opts.spotBackend}`)
-    if (opts.spotBackend === 'mccfr' && opts.algorithm) lines.push(`update_rule ${opts.algorithm}`)
-  } else if (version === 2) {
+    if (opts.spotBackend === 'mccfr') lines.push(`update_rule ${opts.algorithm ?? 'cfr'}`)
+  } else {
     lines.push(`algorithm ${opts.algorithm ?? 'dcfr'}`)
   }
-  const stateTail = version === 2 ? ` ${initRaises}` : ''
+  const stateTail = ` ${initRaises}`
   const openingLimp = spec.allowLimp ? 1 : spec.allowSmallBlindComplete ? 2 : 0
   lines.push(
     `state ${firstToAct} ${spec.postflopFirstIndex} ${spec.postflopFirstIndex} ${minBet} ${currentBet} ${lastFullRaise} ${deadPot} ${openingLimp} ${spec.allowColdCall ? 1 : 0}${stateTail}`,
@@ -1198,47 +1196,24 @@ function serializeProfileGtoModel(opts: EmitModelOptions, commitment: 'includes-
   }
 
   const startStreet = board.length === 0 ? 0 : ((board.length - 2) as 1 | 2 | 3)
-  if (version === 1) {
-    for (const street of [0, 1, 2, 3] as const) {
-      const st = resolveStreetSpec(spec, opts, startStreet, street)
-      const merged = [
-        ...(st.bets ?? []),
-        ...(st.oopBets ?? []),
-        ...(st.ipBets ?? []),
-        ...(st.raises ?? []),
-        ...(st.oopRaises ?? []),
-        ...(st.ipRaises ?? []),
-      ]
-      const tokens: string[] = []
-      for (const s of merged) {
-        const r = resolveSizeChips(s, chipsPerBb)
-        if (r.kind === 'allin' || r.kind === 'minraise') tokens.push(r.kind)
-        else if (r.kind === 'pot') tokens.push(`pot ${r.fraction}`)
-        else tokens.push(`to ${r.to}`)
-      }
-      const unique = [...new Set(tokens)]
-      lines.push(unique.length ? `raises ${street} ${unique.length} ${unique.join(' ')}` : `raises ${street} 0`)
-    }
-  } else {
-    for (const street of [0, 1, 2, 3] as const) {
-      const st = resolveStreetSpec(spec, opts, startStreet, street)
-      lines.push(`street_tree ${street} max_raises ${st.maxRaises ?? -1}`)
-      lines.push(`bets ${serializeSizeList(st.bets, chipsPerBb)}`)
-      lines.push(`oop_bets ${serializeSizeList(st.oopBets, chipsPerBb)}`)
-      lines.push(`ip_bets ${serializeSizeList(st.ipBets, chipsPerBb)}`)
-      lines.push(`raises ${serializeSizeList(st.raises, chipsPerBb)}`)
-      lines.push(`oop_raises ${serializeSizeList(st.oopRaises, chipsPerBb)}`)
-      lines.push(`ip_raises ${serializeSizeList(st.ipRaises, chipsPerBb)}`)
-    }
-    const locks = opts.locks ?? []
-    lines.push(`locks ${locks.length}`)
-    for (const lk of locks) {
-      const hand = lk.hand && lk.hand.trim() ? lk.hand.trim() : '*'
-      const hist = lk.publicHistory && lk.publicHistory.trim() ? lk.publicHistory.trim() : '-'
-      lines.push(`lock ${lk.player} ${hand} ${hist} ${lk.probabilities.length} ${lk.probabilities.join(' ')}`)
-    }
-    if (preflopSizes.length > 0) lines.push(...serializePreflopSizes(preflopSizes, chipsPerBb, seats.length))
+  for (const street of [0, 1, 2, 3] as const) {
+    const st = resolveStreetSpec(spec, opts, startStreet, street)
+    lines.push(`street_tree ${street} max_raises ${st.maxRaises ?? -1}`)
+    lines.push(`bets ${serializeSizeList(st.bets, chipsPerBb)}`)
+    lines.push(`oop_bets ${serializeSizeList(st.oopBets, chipsPerBb)}`)
+    lines.push(`ip_bets ${serializeSizeList(st.ipBets, chipsPerBb)}`)
+    lines.push(`raises ${serializeSizeList(st.raises, chipsPerBb)}`)
+    lines.push(`oop_raises ${serializeSizeList(st.oopRaises, chipsPerBb)}`)
+    lines.push(`ip_raises ${serializeSizeList(st.ipRaises, chipsPerBb)}`)
   }
+  const locks = opts.locks ?? []
+  lines.push(`locks ${locks.length}`)
+  for (const lk of locks) {
+    const hand = lk.hand && lk.hand.trim() ? lk.hand.trim() : '*'
+    const hist = lk.publicHistory && lk.publicHistory.trim() ? lk.publicHistory.trim() : '-'
+    lines.push(`lock ${lk.player} ${hand} ${hist} ${lk.probabilities.length} ${lk.probabilities.join(' ')}`)
+  }
+  if (preflopSizes.length > 0) lines.push(...serializePreflopSizes(preflopSizes, chipsPerBb, seats.length))
 
   if (tournament) {
     if (utility === 'chip_ev_pko') {
@@ -1270,21 +1245,12 @@ export type ReplayTraceStepSpec =
   | { kind: 'river'; card: string }
 
 export function emitProfileReplayTrace(
-  params:
-    | {
-        profileId: string
-        chipsPerBb?: number
-        actions: ReadonlyArray<{ seatPos: string; action: string }>
-        target:
-          | { kind: 'preflop'; expectedActorPos: string }
-          | { kind: 'flop'; cards: readonly [string, string, string] }
-      }
-    | {
-        profileId: string
-        chipsPerBb?: number
-        steps: ReadonlyArray<ReplayTraceStepSpec>
-        stop: { street: 'preflop' | 'flop' | 'turn' | 'river'; expectedActorPos?: string }
-      },
+  params: {
+    profileId: string
+    chipsPerBb?: number
+    steps: ReadonlyArray<ReplayTraceStepSpec>
+    stop: { street: 'preflop' | 'flop' | 'turn' | 'river'; expectedActorPos?: string }
+  },
 ): string {
   const spec = getProfileSpec(params.profileId)
   const chipsPerBb = params.chipsPerBb ?? spec.defaultChipsPerBb
@@ -1294,33 +1260,17 @@ export function emitProfileReplayTrace(
   const sbName = spec.seats[spec.smallBlindIndex]!
   const bbName = spec.seats[spec.bigBlindIndex]!
 
-  if ('steps' in params) {
-    const lines: string[] = [
-      'river-gto-trace-v2',
-      `seats ${spec.seats.length} ${spec.seats.join(' ')}`,
-      `forced ${btnName} ${sbName} ${bbName} ${sbChips} ${bbChips}`,
-      `steps ${params.steps.length}`,
-      ...params.steps.map((s) => {
-        if (s.kind === 'act') return `act ${s.seatPos} ${s.action}`
-        if (s.kind === 'flop') return `flop ${s.cards.join(' ')}`
-        return `${s.kind} ${s.card}`
-      }),
-      `stop ${params.stop.street} ${params.stop.expectedActorPos ?? '*'}`,
-    ]
-    return `${lines.join('\n')}\n`
-  }
-
   const lines: string[] = [
-    'river-gto-trace-v1',
+    'river-gto-trace-v2',
     `seats ${spec.seats.length} ${spec.seats.join(' ')}`,
     `forced ${btnName} ${sbName} ${bbName} ${sbChips} ${bbChips}`,
-    `actions ${params.actions.length}`,
-    ...params.actions.map((a) => `act ${a.seatPos} ${a.action}`),
+    `steps ${params.steps.length}`,
+    ...params.steps.map((s) => {
+      if (s.kind === 'act') return `act ${s.seatPos} ${s.action}`
+      if (s.kind === 'flop') return `flop ${s.cards.join(' ')}`
+      return `${s.kind} ${s.card}`
+    }),
+    `stop ${params.stop.street} ${params.stop.expectedActorPos ?? '*'}`,
   ]
-  if (params.target.kind === 'preflop') {
-    lines.push(`preflop ${params.target.expectedActorPos}`)
-  } else {
-    lines.push(`flop 3 ${params.target.cards.join(' ')}`)
-  }
   return `${lines.join('\n')}\n`
 }

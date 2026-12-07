@@ -18,20 +18,6 @@ const S4_PERMS: ReadonlyArray<readonly [number, number, number, number]> = [
 
 type Hand = { cards: string[]; weight: number }
 type Seat = { stack: number; streetCommitted: number; folded: boolean; hands: Hand[] }
-type TraceStep = { seat: number; action: string; legacyAction: string }
-type ProjectInput = {
-  startingRanges: Seat[]
-  trace: TraceStep[]
-  board: string[]
-  strategy: unknown[]
-  chipsPerBb: number
-  runoutDeck?: string[]
-  variant?: 'nlhe' | 'plo4' | 'plo5'
-  buckets?: number
-  unseenStrategy?: 'error' | 'uniform'
-  expectedTargetActor?: number
-}
-
 export type MultiStreetStep =
   | {
       kind: 'action'
@@ -80,7 +66,7 @@ function preparePriorRange(
     if (deck && deck.size > 0) {
       const count = codes.filter((value) => deck.has(value)).length
       if (deckBlockers !== undefined && count !== deckBlockers) {
-        throw new Error('Observed flop likelihood is not factorizable with the restricted private-card blockers')
+        throw new Error('Observed board likelihood is not factorizable with the restricted private-card blockers')
       }
       deckBlockers = count
     }
@@ -559,106 +545,6 @@ function compatible(ranges: WorkingHand[][]) {
   return visit(0, 0n)
 }
 
-export function projectPreflopRanges(input: ProjectInput) {
-  if (input.startingRanges.length < 2 || input.startingRanges.length > 10 || input.trace.length === 0) {
-    throw new Error('Projection requires 2–10 seats and a nonempty preflop action trace')
-  }
-  const chipsPerBb = integer(input.chipsPerBb, 'chips per big blind', 1)
-  const boardCodes = input.board.map(code).sort((a, b) => a - b)
-  if (boardCodes.length !== 3 || new Set(boardCodes).size !== 3) throw new Error('Projection needs one exact flop')
-  const blockers = new Set(boardCodes)
-  const runout = input.runoutDeck?.map(code) ?? []
-  const deck = new Set(runout)
-  if (deck.size > 0 && (runout.length !== deck.size || boardCodes.some((value) => !deck.has(value)))) {
-    throw new Error('Restricted preflop deck does not contain the exact flop or has duplicates')
-  }
-  const variant = input.variant ?? 'nlhe'
-  const buckets = input.buckets ?? 64
-  const rows = new Map<string, ReturnType<typeof object>>()
-  const byHistory = new Map<string, Set<number>>()
-  let hasBucketedRows = false
-  for (const raw of input.strategy) {
-    const row = object(raw, 'native strategy row')
-    const player = integer(row.player, 'strategy player')
-    const info = text(row.information_set, 'information set')
-    const parts = info.split('|')
-    if (player >= input.startingRanges.length || parts.length !== 2 || rows.has(`${player}|${info}`)) {
-      throw new Error('Native strategy has an invalid or duplicate information set')
-    }
-    if (info.startsWith('B:')) hasBucketedRows = true
-    rows.set(`${player}|${info}`, row)
-    const history = parts[1]!
-    if (!byHistory.has(history)) byHistory.set(history, new Set())
-    byHistory.get(history)!.add(player)
-  }
-  const folded = input.startingRanges.map((seat) => seat.folded)
-  const working = input.startingRanges.map((seat) => preparePriorRange(seat.hands, blockers, 'Duplicate prior private hand', deck))
-  const blockedHands = working.map((range, seat) => input.startingRanges[seat]!.hands.length - range.length)
-  const beforeActions = working.map((range) => range.length)
-  let history = ''
-  for (const step of input.trace) {
-    const seat = input.startingRanges[integer(step.seat, 'trace seat')]
-    if (!seat || folded[step.seat]) throw new Error('Trace actor has already folded or does not exist')
-    const cap = integer(seat.stack + seat.streetCommitted, 'seat effective preflop cap')
-    if (!legalLegacyLabel(step.action, step.legacyAction, cap, chipsPerBb)) throw new Error('Native action does not match the legacy action label')
-    if (!byHistory.get(history)?.has(step.seat)) throw new Error('Trace actor disagrees with native preflop strategy')
-    working[step.seat] = working[step.seat]!.filter((hand) => {
-      const exactId = `${step.seat}|${hand.key}|${history}`
-      const canonId = `${step.seat}|${canonicalInformationSetKey(hand.codes, [], [], history)}`
-      const bucketId = hasBucketedRows
-        ? `${step.seat}|${bucketedInformationSetKey(variant, hand.codes, [], [], history, buckets)}`
-        : ''
-      const row = rows.get(exactId) ?? rows.get(canonId) ?? (bucketId ? rows.get(bucketId) : undefined)
-      if (!row) throw new Error(`Missing native strategy row for seat ${step.seat}, hand ${hand.cards.join('')}, history ${history}`)
-      const actions = list(row.actions, 'native actions').map((item) => text(item, 'native action'))
-      const probabilities = list(row.probabilities, 'native probabilities').map((item) => real(item, 'native probability'))
-      if (actions.length !== probabilities.length || new Set(actions).size !== actions.length ||
-        probabilities.some((p) => p < 0 || p > 1) || Math.abs(probabilities.reduce((a, b) => a + b, 0) - 1) > 1e-9) {
-        throw new Error('Invalid native strategy probabilities')
-      }
-      const index = actions.indexOf(step.action)
-      if (index < 0) throw new Error(`Trace action ${step.action} is absent from native strategy`)
-      const probability = probabilities[index]!
-      if (probability === 0) return false
-      hand.logWeight += Math.log(probability)
-      return true
-    })
-    if (working[step.seat]!.length === 0) throw new Error('The observed action has zero posterior range weight')
-    if (step.action === 'fold') folded[step.seat] = true
-    history += `/${step.seat}=${step.action}`
-  }
-  const publicHistory = `${history}/board,${boardCodes.join(',')}`
-  let actors = byHistory.get(publicHistory)
-  if (!actors) {
-    // Check canonical or bucketed flop history when strategy uses --canonical or --buckets
-    const canonActors = new Set<number>()
-    for (let s = 0; s < working.length; s++) {
-      if (folded[s]) continue
-      for (const h of working[s]!) {
-        const ck = canonicalInformationSetKey(h.codes, [], boardCodes, publicHistory)
-        const bk = hasBucketedRows ? bucketedInformationSetKey(variant, h.codes, [], boardCodes, publicHistory, buckets) : ''
-        if (rows.has(`${s}|${ck}`) || (bk && rows.has(`${s}|${bk}`))) canonActors.add(s)
-      }
-    }
-    if (canonActors.size > 0) actors = canonActors
-  }
-  if (!actors || actors.size !== 1) throw new Error('Native preflop tree has no unique actor at the exact flop root')
-  const [actorSeat] = actors
-  if (actorSeat === undefined || folded[actorSeat]) throw new Error('Invalid projected flop actor')
-  if (!compatible(working)) throw new Error('Projected ranges have no compatible joint private deal')
-  const ranges = working.map((range, seat) => {
-    const normalizationLog = range.reduce((largest, hand) => Math.max(largest, hand.logWeight), -Infinity)
-    return { seat, folded: folded[seat], startingHands: input.startingRanges[seat]!.hands.length,
-      blockedHands: blockedHands[seat], eliminatedByActions: beforeActions[seat]! - range.length, normalizationLog,
-      hands: range.map((hand) => {
-        const weight = Math.exp(hand.logWeight - normalizationLog)
-        if (weight === 0) throw new Error('Positive projected hand weight underflow')
-        return { cards: hand.cards, weight }
-      }) }
-  })
-  return { actorSeat, publicHistory, ranges }
-}
-
 export function projectMultiStreetRanges(input: MultiStreetProjectInput) {
   if (input.startingRanges.length < 2 || input.startingRanges.length > 10 || input.steps.length === 0) {
     throw new Error('Multi-street projection requires 2–10 seats and at least one step')
@@ -669,6 +555,9 @@ export function projectMultiStreetRanges(input: MultiStreetProjectInput) {
   const initBoardCodes = initBoard.map(code)
   if (new Set(initBoardCodes).size !== initBoardCodes.length) throw new Error('Duplicate card in initial board')
 
+  const runout = input.runoutDeck?.map(code) ?? []
+  const deck = new Set(runout)
+  if (deck.size !== runout.length) throw new Error('Duplicate card in restricted runout deck')
   const runningBoardCodes = [...initBoardCodes]
   const blockers = new Set<number>(initBoardCodes)
   for (const st of input.steps) {
@@ -676,6 +565,7 @@ export function projectMultiStreetRanges(input: MultiStreetProjectInput) {
       if (![1, 3].includes(st.cards.length)) throw new Error('Deal step must reveal 3 flop cards or 1 turn/river card')
       for (const c of st.cards) {
         const cd = code(c)
+        if (deck.size && !deck.has(cd)) throw new Error('Dealt card is absent from the restricted runout deck')
         if (blockers.has(cd)) throw new Error('Dealt card duplicates an earlier board card')
         blockers.add(cd)
       }
@@ -714,7 +604,7 @@ export function projectMultiStreetRanges(input: MultiStreetProjectInput) {
   const simStacks = input.startingRanges.map((seat) => seat.stack)
   const simStreet = input.startingRanges.map((seat) => seat.streetCommitted)
   const working = input.startingRanges.map((seat, seatIdx) =>
-    preparePriorRange(seat.hands, blockers, 'Duplicate prior private hand at seat ' + seatIdx))
+    preparePriorRange(seat.hands, blockers, 'Duplicate prior private hand at seat ' + seatIdx, blockers.size > initBoardCodes.length ? deck : undefined))
 
   const blockedHands = working.map((range, seat) => input.startingRanges[seat]!.hands.length - range.length)
   const beforeActions = working.map((range) => range.length)
@@ -945,10 +835,9 @@ async function main() {
   if (!values.request || !values.evidence || !values.output) throw new Error('Specify --request, --evidence and --output')
   const requestPath = resolve(values.request)
   const request = object(JSON.parse(await readFile(requestPath, 'utf8')), 'posterior request')
-  if (request.schema !== 'river-gto-posterior/v1' && request.schema !== 'river-gto-posterior/v2') {
+  if (request.schema !== 'river-gto-posterior/v2') {
     throw new Error('Unsupported posterior request schema')
   }
-  const isV2 = request.schema === 'river-gto-posterior/v2'
   const prior = resource(request.priorReceipt, 'prior receipt')
   const receiptPath = resolve(dirname(requestPath), prior.path)
   if (resolve(values.output) === receiptPath || resolve(values.output) === requestPath) throw new Error('Output must differ from request and receipt')
@@ -992,76 +881,47 @@ async function main() {
   const allowUniform = strategy.private_prior === 'uniform_without_replacement'
   const maxUniformHands = request.maxUniformHands === undefined ? 1200 : integer(request.maxUniformHands, 'maxUniformHands', 16)
 
-  if (isV2) {
-    if (base.profile !== target.profile || base.depth !== target.depth) {
-      throw new Error('v2 projection requires matching profile and depth')
+  if (base.profile !== target.profile || base.depth !== target.depth) {
+    throw new Error('v2 projection requires matching profile and depth')
+  }
+  const steps = list(request.steps, 'v2 projection steps').map((raw): MultiStreetStep => {
+    const s = object(raw, 'v2 projection step')
+    if (s.kind === 'deal') {
+      return { kind: 'deal', cards: list(s.cards, 'deal cards').map((c) => text(c, 'card')) }
     }
-    const steps = list(request.steps, 'v2 projection steps').map((raw): MultiStreetStep => {
-      const s = object(raw, 'v2 projection step')
-      if (s.kind === 'deal') {
-        return { kind: 'deal', cards: list(s.cards, 'deal cards').map((c) => text(c, 'card')) }
-      }
-      if (s.kind !== 'action') throw new Error('Invalid v2 projection step kind')
-      return {
-        kind: 'action',
-        seat: integer(s.seat, 'step seat'),
-        action: text(s.action, 'step action'),
-        ...(s.legacyAction !== undefined && { legacyAction: text(s.legacyAction, 'step legacy action') }),
-        ...(s.potBeforeChips !== undefined && { potBeforeChips: integer(s.potBeforeChips, 'potBeforeChips') }),
-        ...(s.currentPriceChips !== undefined && { currentPriceChips: integer(s.currentPriceChips, 'currentPriceChips') }),
-      }
-    })
-    const minRelativeWeight = request.minRelativeWeight === undefined ? undefined : real(request.minRelativeWeight, 'minRelativeWeight')
-    const projected = projectMultiStreetRanges({
-      startingRanges: priorRanges(model, seats, hole, typedVariant, allowUniform, maxUniformHands),
-      initialBoard: base.cards,
-      steps,
-      chipsPerBb: headers.chipsPerBb,
-      strategy: list(strategy.strategy, 'prior strategy rows'),
-      runoutDeck,
-      minRelativeWeight,
-      variant: typedVariant,
-      buckets: strategyBuckets,
-    })
-    await atomicJSON(resolve(values.output), {
-      schema: 'river-gto-projected-ranges/v2',
-      targetSpotKey,
-      priorSpotKey: priorJob.spotKey,
-      priorReceiptSha256: prior.sha256,
-      modelSha256,
-      sourceSha256,
-      stdoutSha256,
-      ...projected,
-    })
-    console.log(`Projected ${projected.ranges.length} multi-street ranges for ${targetSpotKey}`)
-    return
-  }
-
-  if (base.cards.length !== 0 || target.cards.length !== 3 || target.historySpot !== 0 ||
-    target.flopActions || target.turnActions || target.riverActions || base.profile !== target.profile || base.depth !== target.depth) {
-    throw new Error('Projection needs an accepted preflop spot and flop root at the same profile and depth')
-  }
-  const trace = list(request.actions, 'observed actions').map((input): TraceStep => {
-    const step = object(input, 'preflop trace step')
-    return { seat: integer(step.seat, 'trace seat'), action: text(step.action, 'native action'),
-      legacyAction: text(step.legacyAction, 'legacy action') }
+    if (s.kind !== 'action') throw new Error('Invalid v2 projection step kind')
+    return {
+      kind: 'action',
+      seat: integer(s.seat, 'step seat'),
+      action: text(s.action, 'step action'),
+      ...(s.legacyAction !== undefined && { legacyAction: text(s.legacyAction, 'step legacy action') }),
+      ...(s.potBeforeChips !== undefined && { potBeforeChips: integer(s.potBeforeChips, 'potBeforeChips') }),
+      ...(s.currentPriceChips !== undefined && { currentPriceChips: integer(s.currentPriceChips, 'currentPriceChips') }),
+    }
   })
-  if ([base.preflopActions, ...trace.map((step) => step.legacyAction)].filter(Boolean).join('-') !== target.preflopActions) {
-    throw new Error('Prior public actions and supplied trace do not match the exact flop key')
-  }
-  const result = projectPreflopRanges({
+  const minRelativeWeight = request.minRelativeWeight === undefined ? undefined : real(request.minRelativeWeight, 'minRelativeWeight')
+  const projected = projectMultiStreetRanges({
     startingRanges: priorRanges(model, seats, hole, typedVariant, allowUniform, maxUniformHands),
-    trace,
-    board: target.cards,
+    initialBoard: base.cards,
+    steps,
     chipsPerBb: headers.chipsPerBb,
     strategy: list(strategy.strategy, 'prior strategy rows'),
     runoutDeck,
+    minRelativeWeight,
     variant: typedVariant,
     buckets: strategyBuckets,
   })
-  await atomicJSON(resolve(values.output), { schema: 'river-gto-projected-ranges/v1', targetSpotKey,
-    priorSpotKey: priorJob.spotKey, priorReceiptSha256: prior.sha256, modelSha256, sourceSha256, stdoutSha256, ...result })
-  console.log(`Projected ${result.ranges.length} exact private ranges for ${targetSpotKey}`)
+  await atomicJSON(resolve(values.output), {
+    schema: 'river-gto-projected-ranges/v2',
+    targetSpotKey,
+    priorSpotKey: priorJob.spotKey,
+    priorReceiptSha256: prior.sha256,
+    modelSha256,
+    sourceSha256,
+    stdoutSha256,
+    ...projected,
+  })
+  console.log(`Projected ${projected.ranges.length} multi-street ranges for ${targetSpotKey}`)
 }
 
 if (import.meta.main) {

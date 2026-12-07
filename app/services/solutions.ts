@@ -1,6 +1,5 @@
 import type { FullTreeAlgorithm, FullTreePlan, StudyRangeSource, StudySeatRanges } from '../data/public/full-tree.ts'
 import type { GtoSpotPayload, GtoSpotQuery } from '../data/public/gto-library-types.ts'
-import type { LivePreflopAlgorithm, LivePreflopPlan } from '../data/public/live-preflop.ts'
 import type { IGtoLibraryRepository, IUserSettingsRepository } from '../data/storage/interfaces.ts'
 
 export class StudySeatRangeError extends Error {
@@ -13,15 +12,12 @@ export interface SpotLookupOptions {
   cachePolicy: 'prefer' | 'bypass' | 'only'
   actorPos?: string
   villainPos?: string
-  wantsLivePreflop: boolean
-  algorithm: LivePreflopAlgorithm
 }
 
 interface SpotLookupResult {
   found: boolean
   precomputed: boolean
   fallbackToClientSolver: boolean
-  livePreflop?: LivePreflopPlan
   query: GtoSpotQuery
   spot: GtoSpotPayload | null
 }

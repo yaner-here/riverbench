@@ -44,12 +44,6 @@ export interface GtoWasmExports {
   gto_output_data: () => number
   gto_output_size: () => number
   gto_rank_hand: (variant: number, handPtr: number, handLen: number, boardPtr: number) => number
-  gto_sample_preflop: (modelPtr: number, modelLen: number, tracePtr: number, traceLen: number,
-    seed: number, iterations: number, evaluations: number) => number
-  gto_sample_preflop_create: (modelPtr: number, modelLen: number, tracePtr: number, traceLen: number, seed: number) => number
-  gto_sample_preflop_step: (id: number, iterations: number) => number
-  gto_sample_preflop_report: (id: number, evaluationsLow: number, evaluationsHigh: number) => number
-  gto_sample_preflop_destroy: (id: number) => void
   gto_solve_full_tree: (modelPtr: number, modelLen: number, tracePtr: number, traceLen: number) => number
   gto_compact_create: (modelPtr: number, modelLen: number, flags: number) => number
   gto_compact_step: (sessionId: number, batchIterations: number) => number
@@ -163,7 +157,7 @@ export interface CompactSolveRow {
 }
 
 export interface CompactSolveOutput {
-  engine: 'cpp17'
+  engine: 'cpp23'
   schema: string
   public_nodes: number
   compatible_deals: number
@@ -278,7 +272,7 @@ function buildWasmImports(getMemory: () => WebAssembly.Memory | null): WebAssemb
 function finalizeInstance(instance: WebAssembly.Instance): GtoWasmExports {
   const exports = instance.exports as unknown as GtoWasmExports
   exports._initialize?.()
-  if (exports.gto_engine_abi?.() !== 0x43505018) {
+  if (exports.gto_engine_abi?.() !== 0x43505019) {
     throw new Error('C++23 GTO WASM version mismatch. Refresh the page.')
   }
   cachedExports = exports
@@ -536,7 +530,7 @@ export function createCompactWasmSession(
       const jsonText = readWasmOutputString(wasm, trace)
       if (trace) trace.outputJson = jsonText
       const result = JSON.parse(jsonText) as CompactSolveOutput
-      if (result.engine !== 'cpp17' || !Object.hasOwn(WASM_STOP_LABELS, result.stop_reason)) {
+      if (result.engine !== 'cpp23' || !Object.hasOwn(WASM_STOP_LABELS, result.stop_reason)) {
         throw new Error('Invalid C++23 WASM solve result')
       }
       return result

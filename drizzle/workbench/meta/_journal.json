@@ -5,57 +5,8 @@
     {
       "idx": 0,
       "version": "6",
-      "when": 1795676859280,
-      "tag": "0000_productive_wraith",
-      "breakpoints": true
-    },
-    {
-      "idx": 1,
-      "version": "6",
-      "when": 1795700000000,
-      "tag": "0001_analyze_integrity",
-      "breakpoints": true
-    },
-    {
-      "idx": 2,
-      "version": "6",
-      "when": 1795871000000,
-      "tag": "0002_practice_hand_identity",
-      "breakpoints": true
-    },
-    {
-      "idx": 3,
-      "version": "6",
-      "when": 1795871000001,
-      "tag": "0003_nullable_batch_all_in_ev",
-      "breakpoints": true
-    },
-    {
-      "idx": 4,
-      "version": "6",
-      "when": 1795871000002,
-      "tag": "0004_practice_running_totals",
-      "breakpoints": true
-    },
-    {
-      "idx": 5,
-      "version": "6",
-      "when": 1795871000003,
-      "tag": "0005_practice_hand_grain",
-      "breakpoints": true
-    },
-    {
-      "idx": 6,
-      "version": "6",
-      "when": 1795871000004,
-      "tag": "0006_range_strategies",
-      "breakpoints": true
-    },
-    {
-      "idx": 7,
-      "version": "6",
-      "when": 1795871000005,
-      "tag": "0007_integer_primary_keys",
+      "when": 1796633729976,
+      "tag": "0000_current",
       "breakpoints": true
     }
   ]

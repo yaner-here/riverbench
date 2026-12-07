@@ -69,7 +69,7 @@ function setupBrowser() {
       ev: 1, eq: 0.5, eqr: 1, weight: 1,
     }
     return Response.json({ found: true, spot: {
-      modelId: query.model_id, actorPos: query.actor_pos, villainPos: query.villain_pos,
+      modelId: query.model_id, actorPos: query.actor_pos, villainPos: query.villainPos,
       gametype: query.gametype, preflopActions: query.preflop_actions, flopActions: query.flop_actions,
       turnActions: query.turn_actions, riverActions: query.river_actions,
       spotKey: url.search, depth: query.depth, board, potBb: 10, stackBb: 40, exactPrecomputed: true,
@@ -491,13 +491,13 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     await button('dialog[open] button', '应用并开始训练')
     await ready()
     const q = await evaluate('window.trainerRequests[0]')
-    expect(q).toMatchObject({ actor_pos: 'UTG', villain_pos: 'HJ', preflop_actions: 'R2.5-C-F-F-F-F' })
+    expect(q).toMatchObject({ actor_pos: 'UTG', villainPos: 'HJ', preflop_actions: 'R2.5-C-F-F-F-F' })
     expect(q.board).toMatch(/^AsKs[2-9TJQ]s$/)
   }, 20_000)
 
   test('single-street turn completion shows equity and persists an exercise without a winner', async () => {
     await open({ fh_start_spot: 'custom_spot', fh_trainer_mode: 'stop_end_of_street', board: 'As7d2c9h',
-      preflop_actions: 'F-F-F-R2.5-F-C', flop_actions: 'X-X', turn_actions: 'X', history_spot: '3', hand_tmp: 'AhAd' })
+      preflop_actions: 'F-F-F-R2.5-F-C', flop_actions: 'X-X', turn_actions: 'X', history_spot: '3', holeCards: 'AhAd' })
     await ready()
     await click(table(0) + ' ' + action)
     const write = await evaluateUntil(`${decisionWrites}[0]`, 'turn decision')
@@ -514,7 +514,7 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
       board: 'AsKd7c4h', depth: '40', preflop_actions: 'F-F-R2.5-R7.5-F-F-C',
       flop_actions: 'X-B33-C', turn_actions: 'X', history_spot: '4',
     }
-    await open({ fh_start_spot: 'custom_spot', fh_trainer_mode: 'single_spot', heroPos: 'BTN', hand_tmp: 'AhAd', ...spot })
+    await open({ fh_start_spot: 'custom_spot', fh_trainer_mode: 'single_spot', heroPos: 'BTN', holeCards: 'AhAd', ...spot })
     await ready()
     expect(await evaluate('window.trainerRequests[0]')).toMatchObject(spot)
     await click(table(0) + ' ' + action)
@@ -557,7 +557,7 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
   test('SB facing a BTN open gets legal actions and the linked combo on a preflop library miss', async () => {
     await open({
       test_cfr: '1', fh_start_spot: 'preflop', preflop_actions: 'F-F-F-R2.5',
-      history_spot: '4', heroPos: 'SB', villainPos: 'BTN', hand_tmp: 'AsAd',
+      history_spot: '4', heroPos: 'SB', villainPos: 'BTN', holeCards: 'AsAd',
     })
     await evaluateUntil(exists('[data-tst="trainer-action-C"]'), 'preflop call action', 40_000)
     expect(await readTableChips()).toMatchObject({ pot: 4, collected: 0, chips: { SB: 0.5, BB: 1, BTN: 2.5 } })
@@ -587,7 +587,7 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
   test('an out-of-range linked turn hand displays missing strategy without recording a grade', async () => {
     await open({
       test_cfr: '1', board: 'JsTh4h6c', depth: '100', heroPos: 'BB', villainPos: 'BTN',
-      preflop_actions: 'F-F-F-R2.5-F-C', flop_actions: 'X-B33-C', history_spot: '3', hand_tmp: '7d2c',
+      preflop_actions: 'F-F-F-R2.5-F-C', flop_actions: 'X-B33-C', history_spot: '3', holeCards: '7d2c',
     })
     await evaluateUntil(exists('[data-tst="trainer-hand-strategy"][data-source="unavailable"]'), 'unavailable combo feedback')
     expect(await evaluate(exists('[data-tst="trainer-matrix-cell-72o"][data-coverage="out-of-range"][data-hero-hand="true"]'))).toBe(true)
@@ -601,7 +601,7 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
       const flopLink = {
         test_chips: '1', fh_start_spot: 'custom_spot', fh_trainer_mode: 'stop_end_of_hand',
         gametype: 'Cash6mGeneral_6mNL50R50', depth: '100', heroPos: 'BTN', villainPos: 'BB',
-        board: 'AsKd7c', preflop_actions: 'F-F-F-R2.5-F-R7-C', flop_actions: 'B20', history_spot: '1', hand_tmp: 'AhAd',
+        board: 'AsKd7c', preflop_actions: 'F-F-F-R2.5-F-R7-C', flop_actions: 'B20', history_spot: '1', holeCards: 'AhAd',
       }
       await open(flopLink)
       const call = '[data-tst="trainer-action-C"]'
@@ -650,7 +650,7 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
       await open({
         test_chips: '1', fh_start_spot: 'custom_spot', fh_trainer_mode: 'single_spot',
         gametype: 'Cash6mGeneral_6mNL50R50', depth: '100', heroPos: 'BB', villainPos: 'BTN',
-        board: '9h6s4c', preflop_actions: 'F-F-F-R2.5-F-C', flop_actions: 'B65-R11.3', history_spot: '2', hand_tmp: 'AhAd',
+        board: '9h6s4c', preflop_actions: 'F-F-F-R2.5-F-C', flop_actions: 'B65-R11.3', history_spot: '2', holeCards: 'AhAd',
       })
       await evaluateUntil(exists(`${trainerPokerTable} [data-tst="table-pot"][data-amount-bb="20.4"]`), 'the flop raise')
       for (const width of [1440, 390, 320]) {
@@ -811,9 +811,9 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
         river: { algorithm: 'full-cfr-plus', cache: 'bypass', wasmBudget: { iterations: 1 } },
       }))`)
       await send('Network.setCookie', { name: 'rw_locale', value: 'en', url: origin })
-      await send('Page.navigate', { url: origin + '/solutions/plo?variant=plo4' })
+      await send('Page.navigate', { url: origin + '/study/plo?variant=plo4' })
       const riverPreset = '[data-tst="plo-preset-river-ak742-ip"]'
-      await evaluateUntil(`location.pathname === '/solutions/plo' && ${exists(riverPreset)} &&
+      await evaluateUntil(`location.pathname === '/study/plo' && ${exists(riverPreset)} &&
         performance.getEntriesByType('resource').some(entry => new URL(entry.name).pathname === '/solutions/spot-solution/')`,
         'PLO presets after hydration')
       await click(riverPreset)
@@ -832,7 +832,7 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
   test('Study reports the sampled river certificate, threshold and actual stopping round', async () => {
     const key = 'riverbench.study-solver-settings.v1'
     const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', { source: `
-      localStorage.setItem('${key}', JSON.stringify({ river: { algorithm: 'full-vanilla',
+      localStorage.setItem('${key}', JSON.stringify({ river: { algorithm: 'full-cfr',
         cache: 'bypass', wasmBudget: { iterations: 9, nashConvTarget: 10000 } } }))
     ` })
     try {
@@ -1138,7 +1138,7 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     await open({
       test_cfr: '1', board: 'JsTh4h6c', depth: '100', heroPos: 'BB', villainPos: 'BTN',
       preflop_actions: 'F-F-F-R2.5-F-C', flop_actions: 'X-B33-C', history_spot: '3',
-      hand_tmp: '7h7d', fh_groups_selection: 'manual', fh_groups: '77', fh_trainer_mode: 'single_spot',
+      holeCards: '7h7d', fh_groups_selection: 'manual', fh_groups: '77', fh_trainer_mode: 'single_spot',
     }, locale)
     await ready()
     expect(await evaluate('document.documentElement.dataset.locale')).toBe(locale)
@@ -1205,7 +1205,7 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
   }, 50_000)
 
   test('stopping while a strategy is loading cancels the pending request and leaves no decision', async () => {
-    await open({ board: 'AsKd7c', test_pending_solve: '1', hand_tmp: 'AhAd' })
+    await open({ board: 'AsKd7c', test_pending_solve: '1', holeCards: 'AhAd' })
     await evaluateUntil('window.trainerRequests.length > 0', 'pending strategy request')
     await click('[data-tst=btn-stop-session]')
     await click('[data-tst=btn-confirm-stop-session]')
@@ -1215,7 +1215,7 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
   })
 
   test('stopping reports a failed write and retries the same result exactly once', async () => {
-    await open({ board: 'AsKd7c', fh_trainer_mode: 'single_spot', hand_tmp: 'AhAd' })
+    await open({ board: 'AsKd7c', fh_trainer_mode: 'single_spot', holeCards: 'AhAd' })
     await ready()
     await evaluate('window.trainerWriteMode = "fail"')
     await click(table(0) + ' ' + action)
@@ -1259,7 +1259,7 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
   test('stopping before the river keeps the dealt hand and its decisions as partial', async () => {
     await open({
       fh_start_spot: 'custom_spot', fh_trainer_mode: 'stop_end_of_hand', heroPos: 'BB', villainPos: 'BTN',
-      board: 'AsKd7c', hand_tmp: 'AhAd', preflop_actions: 'F-F-F-R2.5-F-C', history_spot: '0',
+      board: 'AsKd7c', holeCards: 'AhAd', preflop_actions: 'F-F-F-R2.5-F-C', history_spot: '0',
     })
     await ready()
     await click(table(0) + ' ' + action)
@@ -1371,7 +1371,7 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
   test('a two-table practice link deals both tables at the linked node', async () => {
     await open({
       fh_start_spot: 'custom_spot', fh_trainer_tables: '2', fh_trainer_mode: 'single_spot',
-      depth: '40', board: 'AsKd7c4h', hand_tmp: 'AhAd', history_spot: '3', preflop_actions: 'F-F-F-R2.5-F-C', flop_actions: 'X-X', turn_actions: 'X',
+      depth: '40', board: 'AsKd7c4h', holeCards: 'AhAd', history_spot: '3', preflop_actions: 'F-F-F-R2.5-F-C', flop_actions: 'X-X', turn_actions: 'X',
     })
     await ready()
     await ready(1)

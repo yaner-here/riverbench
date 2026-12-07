@@ -11,13 +11,12 @@ export interface CreateDrizzleStorageOptions {
   workbenchDbPath: string
   gtoDbPath: string
   readonlyGto?: boolean
-  migrateLegacyGto?: boolean
   seedDefaults?: boolean
 }
 
 const PUBLIC_WORKBENCH_DRILLS = [
   {
-    legacyId: 'rwb-public-btn-vs-bb-srp',
+    presetKey: 'rwb-public-btn-vs-bb-srp',
     name: 'BTN Open vs BB Defend (SRP 100bb Flop C-Bet)',
     format: 'Cash',
     tags: ['Postflop', 'SRP', 'IP C-Bet'],
@@ -32,7 +31,7 @@ const PUBLIC_WORKBENCH_DRILLS = [
     },
   },
   {
-    legacyId: 'rwb-public-bb-vs-co-3bet',
+    presetKey: 'rwb-public-bb-vs-co-3bet',
     name: 'BTN Open vs BB 3-Bet (100bb 4-Bet Defense)',
     format: 'Cash',
     tags: ['3-Bet Pot', 'Defense', 'Preflop'],
@@ -47,7 +46,7 @@ const PUBLIC_WORKBENCH_DRILLS = [
     },
   },
   {
-    legacyId: 'rwb-public-sb-limp-bb',
+    presetKey: 'rwb-public-sb-limp-bb',
     name: '6-Max NL25 Short-Stack SRP (30bb Flop Defense)',
     format: 'Cash',
     tags: ['Shortstack', 'SRP', 'NL25'],
@@ -62,7 +61,7 @@ const PUBLIC_WORKBENCH_DRILLS = [
     },
   },
   {
-    legacyId: 'rwb-public-mtt-40bb-iso',
+    presetKey: 'rwb-public-mtt-40bb-iso',
     name: 'MTT 8-Max 40bb ICM Pressure Spots',
     format: 'Mtt',
     tags: ['MTT', '40bb', 'ICM'],
@@ -77,7 +76,7 @@ const PUBLIC_WORKBENCH_DRILLS = [
     },
   },
   {
-    legacyId: 'rwb-public-spins-20bb',
+    presetKey: 'rwb-public-spins-20bb',
     name: 'Spin & Go 3-Max 20bb BTN vs BB SRP',
     format: 'Spins',
     tags: ['Spin & Go', 'Shortstack'],
@@ -99,7 +98,6 @@ function seedDefaultEntities(db: WorkbenchDb) {
     const demoPass = Bun.password.hashSync('player123')
     const demo = db.insert(users)
       .values({
-        legacyId: 'user-demo-player',
         email: 'player@example.com',
         displayName: 'Player Demo',
         passwordHash: demoPass,
@@ -122,7 +120,7 @@ function seedDefaultEntities(db: WorkbenchDb) {
 
   db.insert(practiceDrills)
     .values(PUBLIC_WORKBENCH_DRILLS.map((drill, sortOrder) => ({
-      legacyId: drill.legacyId,
+      presetKey: drill.presetKey,
       userId: null,
       isPublic: 1,
       name: drill.name,
@@ -136,19 +134,20 @@ function seedDefaultEntities(db: WorkbenchDb) {
       createdAt: now,
       updatedAt: now,
     })))
-    .onConflictDoNothing({ target: practiceDrills.legacyId })
+    .onConflictDoNothing({ target: practiceDrills.presetKey })
     .run()
 }
 
 export function createDrizzleStorageContext(options: CreateDrizzleStorageOptions): IStorageContext {
   const wb = openWorkbenchSqlite(options.workbenchDbPath)
-  if (options.seedDefaults !== false) {
-    seedDefaultEntities(wb.db)
+  let gtoHandle
+  try {
+    if (options.seedDefaults !== false) seedDefaultEntities(wb.db)
+    gtoHandle = openGtoLibrarySqlite(options.gtoDbPath, { readonly: options.readonlyGto ?? true })
+  } catch (error) {
+    wb.sqlite.close()
+    throw error
   }
-  const gtoHandle = openGtoLibrarySqlite(options.gtoDbPath, {
-    readonly: options.readonlyGto ?? true,
-    migrateLegacy: options.migrateLegacyGto,
-  })
   const gto = new DrizzleGtoLibraryRepository(gtoHandle.db)
   const userRepo = new DrizzleUserRepository(wb.db)
   const settings = new DrizzleUserSettingsRepository(wb.db)

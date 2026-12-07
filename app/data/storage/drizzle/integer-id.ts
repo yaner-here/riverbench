@@ -11,19 +11,14 @@ export function numericId(value: string | number): number | undefined {
 }
 
 export function recordId(
-  id: AnySQLiteColumn<{ data: number }>, alias: AnySQLiteColumn<{ data: string }>, value: string | number,
+  id: AnySQLiteColumn<{ data: number }>, value: string | number,
 ): SQL {
   const parsed = numericId(value)
-  if (parsed === undefined) return typeof value === 'string' ? eq(alias, value) : sql`0`
-  if (typeof value === 'number') return eq(id, parsed)
-  return eq(id, sql`coalesce(
-    (select ${id} from ${id.table} where ${id} = ${parsed}),
-    (select ${id} from ${id.table} where ${alias} = ${value})
-  )`)
+  return parsed === undefined ? sql`0` : eq(id, parsed)
 }
 
 export function resolveUserId(db: WorkbenchDb, value: string | number): number | undefined {
-  return db.select({ id: users.id }).from(users).where(recordId(users.id, users.legacyId, value)).get()?.id
+  return db.select({ id: users.id }).from(users).where(recordId(users.id, value)).get()?.id
 }
 
 export function requireUserId(db: WorkbenchDb, value: string | number): number {

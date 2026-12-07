@@ -110,7 +110,7 @@ const guides = {
           '打开「GTO 参考」查看对应场景的参考范围。「范围评价」逐格对照当前草稿，修改、撤销或重做时会实时更新匹配度。',
           '为策略命名并保存后，可以再次载入编辑，也可以在策略研究的自定义设置中导入对应的行动范围。',
         ],
-        links: [['打开范围构建器', routes.practice.section.href({ section: 'range' })]],
+        links: [['打开范围构建器', routes.practice.section.href({ section: 'range-builder' })]],
       },
       {
         title: '沿对局集、手牌与逐步决策复盘并追踪统计',

@@ -23,10 +23,7 @@ export function getActionColor({ kind, code }: Pick<SpotAction, 'kind' | 'code'>
 }
 
 function raiseSize(action: SpotAction): number {
-  if (action.sizeBb != null && Number.isFinite(action.sizeBb)) return action.sizeBb
-  // Older packed actions may only encode their size in the action code.
-  const encoded = /^R(\d+(?:\.\d+)?)$/.exec(action.code)
-  return encoded ? Number(encoded[1]) : NaN
+  return action.sizeBb ?? NaN
 }
 
 export function actionColorMap(actions: readonly SpotAction[]): Record<string, string> {

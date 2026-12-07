@@ -34,7 +34,7 @@ export function installDomGlobals() {
   }
 
   const win = {
-    location: { pathname: '/study/study' },
+    location: { pathname: '/study/strategy' },
     localStorage: {
       getItem: (k: string) => store.get(k) ?? null,
       setItem: (k: string, v: string) => store.set(k, v),

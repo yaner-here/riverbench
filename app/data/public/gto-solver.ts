@@ -1,5 +1,4 @@
 import { createStudySpotPreview } from './spot-preview.ts'
-import { matchesSampledPreflopSpot } from './preflop-spot.ts'
 import { solveStudyFullTree, type TablePlanBuilder } from './planned-solution.ts'
 import type { FullTreeAlgorithm, FullTreeBudget, FullTreePlan } from './full-tree.ts'
 import type { WasmSolveTrace } from './wasm-solver.ts'
@@ -12,11 +11,11 @@ import type { GtoSpotPayload, GtoSpotQuery, SpotAction } from './gto-library-typ
 import { hasConditionalGtoStats } from './gto-sample-evidence.ts'
 import { DEFAULT_HOLDEM_BET_PCTS, headsUpBettingNode, postflopHistoryCode, simulateHandProgression } from './hand-progression.ts'
 import { normalizeBrowserSolve, normalizeSpotSolution } from './normalize-solution.ts'
-import { cards, cardText, grid, handClass, parseRange } from './poker.js'
+import { cards, cardText, handClass, parseRange } from './poker.js'
 import { runBrowserCfrSolve } from './solver-client.ts'
 import type { SpotSolutionModel } from './spot-solution.ts'
 import { conditionStudyHoldemRange } from './study-range-conditioning.ts'
-import { defaultStudyHoldemRange, studyHoldemPresetRange, usesNl25StudyPresets } from './study-holdem-ranges.ts'
+import { defaultStudyHoldemRange } from './study-holdem-ranges.ts'
 import { jsCardToNative, nativeCardToJs } from './wasm-solver.ts'
 
 export type CachePolicy = 'prefer' | 'only' | 'bypass'
@@ -41,8 +40,6 @@ export interface GtoSolverRequest {
   location: Location
   model: BrowserSolveRequest
   policy: CachePolicy
-  /** Allow a legacy strategy for the published game's default profile. */
-  acceptPublishedProfile: boolean
   requireActionEvs?: boolean
   requiredCombo?: string
   continuation?: SolverCursor
@@ -71,7 +68,6 @@ export function prepareTableSolve(location: Location, options: {
   seatRanges?: Ranges
   locks?: BrowserSolveRequest['locks']
   lockSource?: SpotSolutionModel
-  acceptPublishedProfile?: boolean
   requireActionEvs?: boolean
 }, state = simulateHandProgression(location)): GtoSolverRequest & { fullTree: NonNullable<GtoSolverRequest['fullTree']> } {
   const preview = options.lockSource ?? createStudySpotPreview({ ...location, flopActions: location.flopActions ?? '',
@@ -81,18 +77,13 @@ export function prepareTableSolve(location: Location, options: {
   const activeRanges = Object.fromEntries(state.currentActivePositions.map(seat => [seat, manualRanges[seat] ??
     (variant === 'nlhe' ? conditionStudyHoldemRange(defaultStudyHoldemRange(state.preflop, seat, location), state, state.street, seat) : '*')]))
   const ranges = { ...manualRanges, ...activeRanges }
-  const preset = usesNl25StudyPresets(location)
-  const legacyRangesMatch = !preset || (state.street !== 'preflop' || Boolean(location.preflopActions)) &&
-    (options.policy === 'only' || !state.currentActivePositions.some(pos => studyHoldemPresetRange(state.preflop, pos, location)))
   const actorPos = state.actorPos ?? preview.actorPos
   const villainPos = state.villainPos
   const model: BrowserSolveRequest = { variant, board: location.board, pot: preview.potBb, stack: preview.stackBb,
     actorPos, villainPos, facingBetBb: state.facingBetBb, numOpponents: state.currentActivePositions.length - 1,
     oopRange: ranges[actorPos] ?? '*', ipRange: ranges[villainPos] ?? '*' }
   return { location, model, policy: options.policy, requireActionEvs: options.requireActionEvs,
-    acceptPublishedProfile: options.sampling !== false && !options.parentId && legacyRangesMatch && (options.acceptPublishedProfile ?? true) && !Object.keys(manualRanges).length &&
-      !options.locks?.length && options.budget?.iterations === undefined && options.budget?.nashConvTarget === undefined && options.budget?.maxSeatGainTarget === undefined,
-    fullTree: { preview, sampling: options.sampling, algorithm: options.algorithm ?? (state.street === 'preflop' ? 'cfr_plus' : 'vanilla'), budget: options.budget ?? {},
+    fullTree: { preview, sampling: options.sampling, algorithm: options.algorithm ?? (state.street === 'preflop' ? 'cfr_plus' : 'cfr'), budget: options.budget ?? {},
       ranges, manualRanges, parentId: options.parentId, locks: options.locks } }
 }
 
@@ -194,8 +185,7 @@ export async function gtoModelId({ location, model, fullTree }: Pick<GtoSolverRe
     lockedHands: locked && model.variant !== 'nlhe'
       ? fullTree.locks!.map(lock => fullTree.preview.combos.find(c => c.hand === lock.hand)?.combo) : undefined,
   }
-  const multiwayHoldem = Boolean(location.board) && (model.variant ?? 'nlhe') === 'nlhe' && (model.numOpponents ?? 1) >= 2
-  const version = fullTree ? (multiwayHoldem ? 'table-v5' : 'table-v4') : 'postflop-v3'
+  const version = fullTree ? 'table-v6' : 'postflop-v4'
   const json = JSON.stringify([version, publicLine, model, table], (_, value) =>
     value && typeof value === 'object' && !Array.isArray(value)
       ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value)
@@ -232,26 +222,11 @@ export class ApiCachedSolver implements GtoSolverProvider {
   constructor(private readonly lookup = lookupPublishedSpot) {}
   async solve(req: GtoSolverRequest, id: string, { signal }: SolveControls) {
     const cached = await this.lookup({ ...req.location, modelId: id }, signal, req.model)
-    if (!cached || (cached.modelId ? cached.modelId !== id : !req.acceptPublishedProfile || req.continuation) ||
+    if (!cached || cached.modelId !== id ||
       cached.actorPos !== req.model.actorPos || cached.villainPos !== req.model.villainPos ||
       (req.requireActionEvs && !hasConditionalGtoStats(cached)) ||
       (req.model.canRaise === false && req.model.facingBetBb && cached.actions.some(a => a.kind === 'raise' || a.kind === 'allin'))) return
     if (!Array.isArray(cached.combos) || !cached.matrix || !Array.isArray(cached.actions)) return
-    if (req.fullTree && !cached.modelId) {
-      const state = simulateHandProgression(req.location)
-      if (state.street === 'preflop' && !matchesSampledPreflopSpot(cached, req.location, state.preflop)) return
-      if (state.street !== 'preflop' && state.currentActivePositions.length > 2) return
-    }
-    if (!cached.modelId && req.location.board && req.model.variant === 'nlhe') {
-      const state = simulateHandProgression(req.location)
-      if (state.isMultiwayPreflop) {
-        const legal = new Set(parseRange('*', cards(req.location.board)).map(({ a, b }) => handClass(a, b)))
-        if (state.currentActivePositions.length !== 2 || grid.some(hand => {
-          const cell = cached.matrix[hand]
-          return legal.has(hand) ? !cell?.combos || !cached.actions.some(a => cell.probs[a.code] > 0) : cell?.combos > 0
-        })) return
-      }
-    }
     const evaluated = req.requiredCombo
       ? cached.combos.filter(row => sameCombo(row.combo, req.requiredCombo!))
       : [...cached.combos, ...Object.values(cached.ploBuckets ?? cached.matrix).filter(cell => cell.combos > 0)]
@@ -260,20 +235,18 @@ export class ApiCachedSolver implements GtoSolverProvider {
         (req.requireActionEvs && !Number.isFinite(row.actionEvs?.[action.code])))))) return
     const result = normalizeSpotSolution(cached)
     result.solvedInBrowser = false
-    const solutionId = cached.modelId ?? 'library:' + cached.spotKey
+    const solutionId = cached.modelId
     if (!req.fullTree) {
-      result.solverCursor = cursorFor(req.model, cached.modelId ?? 'library:' + cached.spotKey, req.location)
+      result.solverCursor = cursorFor(req.model, cached.modelId, req.location)
       result.solverCursor.source = 'database'
       result.solverCursor.tree = cached.strategyTree
     }
-    if (cached.modelId) {
-      result.fullTreeEvidence = cached.fullTreeEvidence
-      result.iterations = cached.iterations
-      result.browserConvergence = cached.convergence
-      result.rangeCoverage = cached.rangeCoverage
-      result.handCoverage = cached.handCoverage
-    }
-    result.solverProvenance = { source: 'database', solutionId, match: cached.modelId ? 'model' : 'published-profile',
+    result.fullTreeEvidence = cached.fullTreeEvidence
+    result.iterations = cached.iterations
+    result.browserConvergence = cached.convergence
+    result.rangeCoverage = cached.rangeCoverage
+    result.handCoverage = cached.handCoverage
+    result.solverProvenance = { source: 'database', solutionId, match: 'model',
       ...(req.fullTree?.parentId && { parentId: req.fullTree.parentId }) }
     return result
   }

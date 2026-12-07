@@ -19,7 +19,7 @@ namespace {
 
     std::string model(const std::string &state, const std::string &seats) {
         std::string text = "river-gto-v2 mode cash 30 2 variant nlhe utility chip_ev "
-                           "limits 64 1 175000 18000000 128 25000 algorithm cfr_plus state " +
+                           "limits 64 1 175000 18000000 128 25000 backend cfr_plus state " +
                            state + " straddle -1 0 rake 0 board 0 deck 0 seats " + seats;
         for(int i = 0; i < 4; ++i) { text += " street_tree " + std::to_string(i) + " max_raises " + (i ? "0" : "1") + " bets 0 oop_bets 0 ip_bets 0 raises 0 oop_raises 0 ip_raises 0"; }
         return text + " locks 0";
@@ -32,7 +32,7 @@ namespace {
 
     void check_sampled_preflop_responses() {
         const std::string opening = "river-gto-v2 mode cash 100 100 variant nlhe utility chip_ev "
-                                    "limits 1 1 32 0 8 25000 algorithm cfr_plus state 0 1 1 100 100 100 0 0 1 0 "
+                                    "limits 1 1 32 0 8 25000 backend mccfr update_rule cfr_plus state 0 1 1 100 100 100 0 0 1 0 "
                                     "straddle -1 0 rake 0 board 0 deck 0 seats 2 "
                                     "seat 9950 50 50 0 0 -1 1 hand 1 Ah Ad seat 9900 100 100 0 0 -1 1 hand 1 Ks Kh "
                                     "street_tree 0 max_raises 3 bets 0 oop_bets 0 ip_bets 0 raises 1 2 to 738 allin oop_raises 0 ip_raises 0 "
@@ -62,9 +62,9 @@ namespace {
                                   "turn 9c act 1 check act 2 check act 0 check river Jh act 1 raise:9 act 2 call 0 sampled_study";
 
         bool positive_gain = false;
-        for(const auto *algorithm: {"vanilla", "cfr_plus", "dcfr"}) {
+        for(const auto *algorithm: {"cfr", "cfr_plus", "dcfr"}) {
             auto input = toy;
-            input.replace(input.find("algorithm cfr_plus"), 18, std::string("algorithm ") + algorithm);
+            input.replace(input.find("backend cfr_plus"), 16, std::string("backend mccfr update_rule ") + algorithm);
             const auto out = solve(input, trace);
             expect(out.at("rows").array().size() == 1 && out.at("pot").integer() == 21 && out.at("call").integer() == 9, "expected one river decision against two all-in opponents");
             expect(out.at("iterations").integer() == 1 && out.at("stopReason").text() == "iteration_limit", "sampled estimate must preserve the solve budget");
@@ -90,6 +90,7 @@ namespace {
         expect(positive_gain, "the oracle must exercise a fitted response with a positive gain");
 
         // Both AA combos have the same payoff against KK/JJ. Only AcAs may deviate.
+        toy.replace(toy.find("backend cfr_plus"), 16, "backend mccfr update_rule cfr_plus");
         auto mixed = toy;
         const std::string one_hand = "1 hand 1 Ah Ad";
         mixed.replace(mixed.find(one_hand), one_hand.size(), "2 hand 1 Ah Ad hand 1 Ac As");
@@ -163,7 +164,7 @@ int main() {
         // Early stopping exercises large caller budgets without a long test.
         auto budget_model = short_blind;
         budget_model.replace(budget_model.find("limits 64"), 9, "limits 100001");
-        budget_model.replace(budget_model.find("algorithm cfr_plus"), 18, "algorithm vanilla");
+        budget_model.replace(budget_model.find("backend cfr_plus"), 16, "backend cfr");
         const auto work_offset = budget_model.find("18000000");
         const auto target_trace = blind_trace + " target_nash_conv 1000000";
         for(const auto *work: {"4294967296", "18446744073709551615", "unlimited", "0"}) {

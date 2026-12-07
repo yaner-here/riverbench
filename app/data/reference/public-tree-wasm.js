@@ -14,7 +14,7 @@ export function indexPublicTree(tree, ranges) {
 }
 
 // The C ABI reads parent-first nodes and edge-major chance and utility tables.
-// The JS adapter preserves the public node IDs and the legacy response schema.
+// The JS adapter preserves the public node IDs and the response schema.
 export function solvePublicTreeWithWasm({ nodes, root, rangeSizes, na, nb, ww, iterations, qProb, terminal }) {
   const metadata = new Int32Array(nodes.length * 5)
   const children = new Int32Array(nodes.reduce((count, node) => count + node.nk, 0))

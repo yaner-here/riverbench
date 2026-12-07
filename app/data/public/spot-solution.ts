@@ -2,13 +2,12 @@ import type {
   ComboItem, GtoBlockerImpact, GtoBreakdownBucket, GtoSampleEvidence, GtoSpotPayload, MatrixCell, SpotAction,
 } from './gto-library-types.ts'
 import type { FullTreeEvidence } from './full-tree.ts'
-import type { LivePreflopEvidence } from './live-preflop.ts'
 import { grid } from './poker.js'
 import type { BrowserSolveRequest, BrowserSolveResult } from './solver-client.ts'
 
 export interface SpotSolutionModel {
   solverCursor?: import('./gto-solver.ts').SolverCursor
-  solverProvenance?: { source: 'wasm' | 'database'; solutionId: string; match: 'subtree' | 'resolve' | 'root' | 'model' | 'published-profile'; parentId?: string }
+  solverProvenance?: { source: 'wasm' | 'database'; solutionId: string; match: 'subtree' | 'resolve' | 'root' | 'model'; parentId?: string }
   spotKey: string
   gametype: string
   depth: string
@@ -28,7 +27,6 @@ export interface SpotSolutionModel {
   gtoLibrarySource?: NonNullable<GtoSpotPayload['solverSource']> | 'unspecified'
   libraryReachSource?: GtoSpotPayload['reachSource']
   sampleEvidence?: GtoSampleEvidence
-  livePreflopEvidence?: LivePreflopEvidence
   fullTreeEvidence?: FullTreeEvidence
   preflopActionPreview?: boolean
   solvedInBrowser: boolean

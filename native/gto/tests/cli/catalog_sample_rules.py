@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 rounds = 8
 with TemporaryDirectory() as tmp:
     model = Path(tmp) / "forced-call.gto"
-    for rule in ("vanilla", "cfr_plus", "dcfr"):
+    for rule in ("cfr", "cfr_plus", "dcfr"):
         model.write_text(
             f"river-gto-v2 mode custom 0 1 variant nlhe utility chip_ev "
             f"limits {rounds} 1 1000 100000 32 100 algorithm {rule} "
@@ -24,12 +24,16 @@ with TemporaryDirectory() as tmp:
             assert out["algorithm"] == rule
             root, = out["strategy"]
             assert root["actions"] == ["fold", "call"], root
-            power = {"vanilla": 0, "cfr_plus": 1, "dcfr": 2}[rule]
-            # The legacy parallel CFR and CFR+ sampler freezes four rounds per batch.
+            power = {"cfr": 0, "cfr_plus": 1, "dcfr": 2}[rule]
+            # The parallel CFR and CFR+ sampler freezes four rounds per batch.
             first = 4 if threads > 1 and rule != "dcfr" else 1
             mass = lambda n: sum(t**power for t in range(1, n + 1))
             expected_fold = .5 * mass(first) / mass(rounds)
             assert abs(root["probabilities"][0] - expected_fold) < 1e-12, (rule, threads, root, expected_fold)
+        if rule == "cfr":
+            assert subprocess.run([sys.argv[1], "sample", model, "146", "--algorithm", "vanilla"], capture_output=True).returncode
+            assert subprocess.run([sys.argv[1], "solve", model, "--vanilla"], capture_output=True).returncode
+            assert json.loads(subprocess.check_output([sys.argv[1], "solve", model, "--cfr"]))["algorithm"] == rule
         if rule == "dcfr":
             forced = json.loads(subprocess.check_output([sys.argv[1], "sample", model, "146", "--cfr-plus"]))
             assert forced["algorithm"] == "cfr_plus"

@@ -3,24 +3,12 @@ import { createController } from 'remix/router'
 import { routes } from '../../routes.ts'
 import { notFound, renderPage } from '../../shell/render-page.tsx'
 
-const analyzeSections = new Set(['hands', 'results', 'stats', 'reports', 'uploads', 'guide'])
+const analyzeSections = new Set(['hands', 'uploads', 'guide'])
 
 export default createController(routes.analyze, {
   actions: {
     index(context) {
       return renderPage(context, 'analyze', 'hands')
-    },
-    v4Hands(context) {
-      const tab = context.params.tab
-      if (tab === 'table') return renderPage(context, 'analyze', 'hands')
-      if (tab === 'results' || tab === 'stats') return renderPage(context, 'analyze', tab)
-      return notFound()
-    },
-    v4Uploads(context) {
-      return renderPage(context, 'analyze', 'uploads')
-    },
-    v4UploadsAll(context) {
-      return renderPage(context, 'analyze', 'uploads')
     },
     reportsIndex(context) {
       return renderPage(context, 'analyze', 'reports')

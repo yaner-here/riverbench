@@ -7,7 +7,7 @@ namespace riverbench::spot {
         solver::Problem problem;
         solver::SolveOptions options{solver::Mode::compact, solver::Algorithm::dcfr, {}};
         double prize_pool = 0;
-        std::string backend; // Explicit v2 spot backend. Empty uses the legacy algorithm/trace selection.
+        std::string backend;
     };
 
     std::string root_history(const solver::Problem &problem);

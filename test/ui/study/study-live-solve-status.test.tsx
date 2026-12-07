@@ -40,7 +40,7 @@ test('Study highlights a missed live convergence target while the details are cl
     nodes: 130, combinationsBySeat: { UTG: 169, BB: 2 }, checkdownSamples: 32, jointHands: 400,
   }
   const render = (fullTreeEvidence: FullTreeEvidence) => renderToString(<StudySolveStatus spot={{
-    ...preview, solvedInBrowser: true, solverEngine: 'cpp17', fullTreeEvidence, elapsedMs: 120, iterations: 8,
+    ...preview, solvedInBrowser: true, solverEngine: 'cpp23', fullTreeEvidence, elapsedMs: 120, iterations: 8,
   }} />)
 
   const missed = await render(evidence)
@@ -66,12 +66,12 @@ test('Study solve details show compact sampled training metadata and no unsuppor
     combinationsBySeat: { BB: 1128, BTN: 1128 }, actorClassCoverage: { solved: 169, input: 169 },
     checkdownSamples: 32, jointHands: 400, conditionedActions: 6,
     sampledStudy: {
-      updateRule: 'vanilla', trainingDealsPerSeed: 196608, evaluationDealsPerSeed: 98304,
+      updateRule: 'cfr', trainingDealsPerSeed: 196608, evaluationDealsPerSeed: 98304,
       maxFrequencyDrift: 0.0062, unstableClasses: 1025, lastStrategyStreet: 3,
     },
   }
   const html = await renderToString(<StudySolveStatus spot={{
-    ...preview, solvedInBrowser: true, solverEngine: 'cpp17', fullTreeEvidence, elapsedMs: 5990, iterations: 48,
+    ...preview, solvedInBrowser: true, solverEngine: 'cpp23', fullTreeEvidence, elapsedMs: 5990, iterations: 48,
   }} />)
   const status = html.split('data-tst="study-solve-status">')[1]!.split('</span>')[0]!
   expect(status.replace(/<[^>]*>/g, '').trim()).toBe('RiverBench GTO (WASM) · 采样 MCCFR · 5.990s')
@@ -96,7 +96,7 @@ test('Study solve details show compact sampled training metadata and no unsuppor
   expect(pooledDetails).not.toContain('摊牌权益')
   expect(pooledDetails).not.toContain('后续街策略分组')
 
-  const estimated = { ...preview, solvedInBrowser: true, solverEngine: 'cpp17' as const, fullTreeEvidence: {
+  const estimated = { ...preview, solvedInBrowser: true, solverEngine: 'cpp23' as const, fullTreeEvidence: {
     ...fullTreeEvidence, evUnit: '奖金池百分点' as const, sampledStudy: {
       ...fullTreeEvidence.sampledStudy!, nashConvEstimate: { gain: -0.12, standardError: 0.03, validationDealsPerSeed: 2048 },
     },
@@ -131,7 +131,7 @@ test('Study compares the single-street result before rounding NashConv for displ
     preflopActions: 'F-F-F-R2.5-F-C', flopActions: 'X-X', turnActions: 'X-X', riverActions: '', historySpot: 4,
   })
   const render = (nashConvBb: number) => renderToString(<StudySolveStatus spot={{
-    ...preview, solvedInBrowser: true, solverEngine: 'cpp17', solverBackend: 'wasm_fast_cfr',
+    ...preview, solvedInBrowser: true, solverEngine: 'cpp23', solverBackend: 'wasm_fast_cfr',
     exploitabilityBb100: 0, iterations: 20,
     browserConvergence: { stopReason: 'iteration_limit', nashConvTarget: 0.000001, nashConvBb, iterationBudget: 31 },
   }} />)

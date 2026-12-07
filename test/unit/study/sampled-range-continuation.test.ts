@@ -75,6 +75,5 @@ test('independent and inherited inputs have distinct cache entries', async () =>
   const options = { policy: 'prefer', seatRanges: { BB: '93s', BTN: '54s' } } as const
   const child = { ...location, flopActions: 'B33' }
   const inherited = prepareTableSolve(child, { ...options, parentId: 'parent' })
-  expect(inherited.acceptPublishedProfile).toBe(false)
   expect(await gtoModelId(inherited)).not.toBe(await gtoModelId(prepareTableSolve(child, options)))
 })

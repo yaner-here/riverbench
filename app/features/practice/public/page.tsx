@@ -43,9 +43,9 @@ export function extractPracticeSessionId(subpage?: string): string | null {
 export function normalizePracticeSub(subpage?: string): PracticeViewSub {
   if (extractPracticeSessionId(subpage)) return 'session-detail'
   const s = subpage ?? 'play'
-  if (s === 'trainer' || s === 'connected' || s === 'drills') return 'trainer'
-  if (s === 'range' || s === 'range-builder') return 'range-builder'
-  if (s === 'sessions' || s === 'tree-history') return 'sessions'
+  if (s === 'trainer') return 'trainer'
+  if (s === 'range-builder') return 'range-builder'
+  if (s === 'sessions') return 'sessions'
   if (s === 'stats' || s === 'hands') return s
   return 'play'
 }

@@ -43,7 +43,7 @@ namespace gto {
         std::size_t max_nodes = 1'000'000;
         std::size_t max_depth = 512;
         std::size_t max_work = 2'000'000'000; // Approximate player-node visits over the solve.
-        Algorithm algorithm = Algorithm::vanilla;
+        Algorithm algorithm = Algorithm::cfr;
         std::vector<InformationSetLock> locks{};
         std::size_t max_cells = 256'000'000; // Strategy cell budget for compact postflop solver.
         bool single_precision = false;       // Store 32-bit float regrets/averages in compact solver.

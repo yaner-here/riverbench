@@ -195,7 +195,7 @@ export class DrizzleUserSettingsRepository implements IUserSettingsRepository {
     if (ownerId === undefined) return false
     return Boolean(this.db
       .delete(savedSpots)
-      .where(and(recordId(savedSpots.id, savedSpots.legacyId, id), eq(savedSpots.userId, ownerId)))
+      .where(and(recordId(savedSpots.id, id), eq(savedSpots.userId, ownerId)))
       .returning({ id: savedSpots.id })
       .get())
   }

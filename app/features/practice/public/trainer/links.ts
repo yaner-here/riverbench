@@ -37,7 +37,7 @@ export function parseTrainerUrlParams(search: string): TrainerUrlInit {
   if (turnActions) patch.customTurnActions = turnActions
   if (riverActions) patch.customRiverActions = riverActions
 
-  const boardRaw = (q.get('board') ?? q.get('board_tmp') ?? '').replace(/\s+/g, '')
+  const boardRaw = (q.get('board') ?? '').replace(/\s+/g, '')
   const boardCards: [string, string, string, string, string] = ['', '', '', '', '']
   for (let i = 0; i < 5 && i * 2 + 1 < boardRaw.length; i++) {
     boardCards[i] = boardRaw.slice(i * 2, i * 2 + 2)
@@ -93,11 +93,11 @@ export function parseTrainerUrlParams(search: string): TrainerUrlInit {
     else if (preflopActions.includes('C')) patch.preflopAction = 'limp'
   }
 
-  const heroPos = q.get('heroPos') ?? q.get('hero_pos') ?? q.get('fh_hero_tmp') ?? positions?.[1]
+  const heroPos = q.get('heroPos') ?? positions?.[1]
   if (heroPos && (SEAT_POSITIONS as readonly string[]).includes(heroPos)) {
     patch.heroPos = heroPos as SeatPos
   }
-  const villainPos = q.get('villainPos') ?? q.get('villain_pos') ?? positions?.[2]
+  const villainPos = q.get('villainPos') ?? positions?.[2]
   if (villainPos && (SEAT_POSITIONS as readonly string[]).includes(villainPos)) {
     patch.villainPos = villainPos as SeatPos
   }
@@ -105,7 +105,7 @@ export function parseTrainerUrlParams(search: string): TrainerUrlInit {
   const dialogs = q.get('dialogs') ?? ''
   const openSettingsModal = dialogs.includes('trainer-advanced-filter-dialog')
   const drillId = q.get('drillId')
-  const heroCardsStr = (q.get('hand_tmp') ?? q.get('holeCards') ?? '').replace(/\s+/g, '')
+  const heroCardsStr = (q.get('holeCards') ?? '').replace(/\s+/g, '')
   const autoStart = Boolean(
     gametype || boardRaw || drillId || startSpot === 'custom_spot' || startSpot === 'preflop' || q.has('preflop_actions'),
   )

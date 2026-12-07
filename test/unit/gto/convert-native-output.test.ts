@@ -150,11 +150,11 @@ test('scenario import preserves computed range weights and fractional counts', (
     nativeOutput: { strategy },
   })
   const { reachSource: _reachSource, effectiveRangeCombos: _effectiveRangeCombos, ...legacy } = preflop
-  const [importedPreflop, importedFlop, importedLegacy] = normalizeSolvedScenarioSpots([preflop, flop, legacy])
+  const [importedPreflop, importedFlop] = normalizeSolvedScenarioSpots([preflop, flop])
 
   expect(importedPreflop).toEqual({ ...preflop, solverSource: 'native_cfr' })
   expect(importedFlop).toEqual({ ...flop, solverSource: 'native_cfr' })
-  expect(importedLegacy?.actions.every((action) => Number.isInteger(action.combosCount))).toBe(true)
+  expect(() => normalizeSolvedScenarioSpots([legacy])).toThrow('Missing range reach source')
   expect(importedPreflop?.effectiveRangeCombos).toBeCloseTo(10 / 9, 12)
   expect(importedPreflop?.actions.find((action) => action.code === 'C')?.combosCount).toBeCloseTo(11 / 18, 12)
 })

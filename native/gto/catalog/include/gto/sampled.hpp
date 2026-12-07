@@ -25,13 +25,12 @@ namespace gto::poker {
         std::size_t threads = 1;
         Abstraction abstraction = Abstraction::none;
         std::size_t buckets = 64;         // Strength buckets for bucketed and canonical_preflop.
-        bool cfr_plus = false;            // Legacy C++ option for callers without an explicit rule.
         bool initial_street_only = false; // Emit initial-street rows only and bypass forced 1-action postflop infosets.
         std::size_t eval_iterations = 0;  // Deals per active seat in each of the response fitting and scoring batches.
         // Keep per-row EV and equity for the root actor. Omit table utilities and NashConv.
         bool evaluate_root_actor_only = false;
         bool unbounded_search = false;
-        Algorithm algorithm = Algorithm::vanilla;
+        Algorithm algorithm = Algorithm::cfr;
     };
 
     struct SampledRowEvaluation {

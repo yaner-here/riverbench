@@ -4,6 +4,14 @@
 
 ---
 
+## Breaking changes
+
+Use `cfr`, `cfr_plus` or `dcfr` for the solver update rule. Catalog models and replay traces use v2. Spot solves declare a backend and sampled solves declare an update rule. Use the full-tree plan API for preflop Hold’em and Omaha. The dedicated preflop query parameters, worker message, and WASM exports have been removed. Rebuild the browser module with `bun run build`.
+
+Use `/study/strategy`, `/study/plo`, `/practice/trainer`, `/practice/range-builder` and `/analyze/reports` for navigation. Read account preferences with `GET /accounts/settings/` and write them with `PATCH /accounts/settings/`. Use the numeric IDs returned by the practice API for subsequent reads. UUID write keys identify retries.
+
+Start Workbench with a new `RW_WORKBENCH_DB` path and retain prior databases separately. Regenerate the offline strategy library with `bun run db:build-gto`. Model-specific lookups require a matching model ID. Use a new path for any solve cache whose primary key is text.
+
 ## Quick Start
 
 Requires **Bun >= 1.3.14**, CMake, Ninja, and the Emscripten SDK. Activate the SDK so `emcmake` is on `PATH`.

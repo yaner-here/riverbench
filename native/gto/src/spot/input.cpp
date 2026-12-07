@@ -148,9 +148,7 @@ namespace riverbench::spot {
 
     Model read_model(std::string_view text, bool compact) {
         Tokens in(text);
-        const auto version = in.word();
-        const bool v2 = version == "river-gto-v2";
-        require(v2 || version == "river-gto-v1", "unknown browser model version");
+        in.expect("river-gto-v2");
         Model model;
         auto &p = model.problem;
         auto &o = model.options;
@@ -177,18 +175,18 @@ namespace riverbench::spot {
         o.budget.max_depth = in.count(1024);
         o.budget.max_joint_hands = in.count(3'000'000);
         o.budget.max_policy_cells = 1'000'000;
-        if(v2 && in.consume("backend")) {
-            require(!compact, "named backends require a spot solve");
-            model.backend = in.word();
-            if(model.backend == "mccfr") {
-                o.algorithm = Algorithm::cfr;
-                if(in.consume("update_rule")) o.algorithm = input::algorithm(in.word());
-            }
-        } else if(v2) {
+        if(compact) {
             in.expect("algorithm");
             o.algorithm = input::algorithm(in.word());
+            require(o.budget.iterations, "iterations must be positive");
+        } else {
+            in.expect("backend");
+            model.backend = in.word();
+            if(model.backend == "mccfr") {
+                in.expect("update_rule");
+                o.algorithm = input::algorithm(in.word());
+            }
         }
-        require(!model.backend.empty() || o.budget.iterations, "iterations must be positive");
         in.expect("state");
         p.state.actor = in.count(9);
         p.postflop_first = in.count(9);
@@ -201,7 +199,7 @@ namespace riverbench::spot {
         p.allow_limp = opening_limp == 1;
         p.allow_small_blind_complete = opening_limp == 2;
         p.allow_cold_call = in.flag();
-        if(v2) p.state.raises_this_street = in.count(256);
+        p.state.raises_this_street = in.count(256);
         in.expect("straddle");
         const auto straddler = in.chips();
         const auto straddle = in.chips();
@@ -237,12 +235,8 @@ namespace riverbench::spot {
         }
         for(std::size_t st = 0; st < p.sizing.size(); ++st) {
             auto &street = p.sizing[st];
-            in.expect(v2 ? "street_tree" : "raises");
+            in.expect("street_tree");
             require(in.count(3) == st, "street sizing out of order");
-            if(!v2) {
-                street.bets = street.raises = sizes(in);
-                continue;
-            }
             in.expect("max_raises");
             const auto cap = in.chips();
             require(cap >= -1, "invalid raise cap");
@@ -254,13 +248,11 @@ namespace riverbench::spot {
             street.oop_raises = optional_sizes(in, "oop_raises");
             street.ip_raises = optional_sizes(in, "ip_raises");
         }
-        if(v2) {
-            validate(p);
-            in.expect("locks");
-            const auto locks = in.count(4096);
-            for(std::size_t i = 0; i < locks; ++i) read_lock(in, p);
-        }
-        if(v2 && in.consume("preflop_sizes")) {
+        validate(p);
+        in.expect("locks");
+        const auto locks = in.count(4096);
+        for(std::size_t i = 0; i < locks; ++i) read_lock(in, p);
+        if(in.consume("preflop_sizes")) {
             const auto count = in.count(4096);
             for(std::size_t i = 0; i < count; ++i) {
                 in.expect("preflop_size");
@@ -346,10 +338,8 @@ namespace riverbench::spot {
         if(trace.consume("target_max_seat_gain")) options.target_max_seat_gain = input::nash_target(trace.word(), double(problem.chips_per_bb));
         if(trace.consume("sampled_preflop")) sampling = SamplingMode::opening;
         else if(trace.consume("sampled_study")) sampling = SamplingMode::general;
-        if(!model.backend.empty()) {
-            require(model.backend == "mccfr" || sampling == SamplingMode::none, "sampling trace requires the mccfr backend");
-            if(model.backend == "mccfr" && sampling == SamplingMode::none) sampling = SamplingMode::general;
-        }
+        require(model.backend == "mccfr" || sampling == SamplingMode::none, "sampling trace requires the mccfr backend");
+        if(model.backend == "mccfr" && sampling == SamplingMode::none) sampling = SamplingMode::general;
         if(options.target_max_seat_gain) require(sampling == SamplingMode::general && target_street == 0 && problem.variant == Variant::nlhe && std::holds_alternative<ChipEv>(problem.utility), "invalid preflop response-bound target");
         if(sampling != SamplingMode::none) {
             require(!options.checkdown_samples && !options.checkdown_exact && (!options.target_nash_conv || (sampling == SamplingMode::general && target_street > 0)), "invalid sampled spot trace");

@@ -25,13 +25,13 @@ type HandRow = typeof practiceHands.$inferSelect
 type DecisionRow = typeof practiceDecisions.$inferSelect
 
 function mapRangeStrategy(
-  { id, userId: _userId, legacyId: _legacyId, ...strategy }: typeof rangeStrategies.$inferSelect,
+  { id, userId: _userId, ...strategy }: typeof rangeStrategies.$inferSelect,
 ): RangeStrategyRecord {
   return { ...strategy, id: String(id) }
 }
 
 function mapRangeAttempt(row: typeof rangeBuilderAttempts.$inferSelect): RangeBuilderAttemptRecord {
-  const { id, userId, legacyId: _legacyId, difficulty, ...attempt } = row
+  const { id, userId, difficulty, ...attempt } = row
   return { ...attempt, id: String(id), userId: String(userId), difficulty: difficulty as RangeBuilderAttemptRecord['difficulty'] }
 }
 
@@ -40,7 +40,7 @@ function mapDrill(r: typeof practiceDrills.$inferSelect): PracticeDrillRecord {
     id: String(r.id),
     userId: r.userId === null ? null : String(r.userId),
     isPublic: r.isPublic === 1,
-    ...(r.isPublic === 1 && r.legacyId ? { presetKey: r.legacyId } : {}),
+    ...(r.isPublic === 1 && r.presetKey ? { presetKey: r.presetKey } : {}),
     name: r.name,
     format: r.format as PracticeDrillRecord['format'],
     tags: JSON.parse(r.tagsJson) as string[],
@@ -58,7 +58,7 @@ function mapSession(r: typeof practiceSessions.$inferSelect): PracticeSessionRec
   return {
     id: String(r.id),
     userId: String(r.userId),
-    drillId: r.drillId === null ? r.legacyDrillId : String(r.drillId),
+    drillId: r.drillId === null ? null : String(r.drillId),
     name: r.name,
     format: r.format,
     handsCount: r.handsCount,
@@ -152,7 +152,7 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
           : or(eq(practiceDrills.isPublic, 1), eq(practiceDrills.userId, userId))
 
     const conds = [scopeCond!]
-    if (opts?.id) conds.push(recordId(practiceDrills.id, practiceDrills.legacyId, opts.id))
+    if (opts?.id) conds.push(recordId(practiceDrills.id, opts.id))
     if (opts?.format && opts.format !== 'any') {
       conds.push(sql`lower(${practiceDrills.format}) = ${opts.format.toLowerCase()}`)
     }
@@ -242,7 +242,7 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
     const existing = this.db
       .select()
       .from(practiceDrills)
-      .where(and(recordId(practiceDrills.id, practiceDrills.legacyId, id), eq(practiceDrills.userId, userId)))
+      .where(and(recordId(practiceDrills.id, id), eq(practiceDrills.userId, userId)))
       .get()
     if (!existing) return null
     const updateFields: Partial<typeof practiceDrills.$inferInsert> = {}
@@ -271,7 +271,7 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
     const userId = this.ownerId(userKey)
     const deleted = this.db
       .delete(practiceDrills)
-      .where(and(recordId(practiceDrills.id, practiceDrills.legacyId, id), eq(practiceDrills.userId, userId)))
+      .where(and(recordId(practiceDrills.id, id), eq(practiceDrills.userId, userId)))
       .returning({ id: practiceDrills.id })
       .all()
     return deleted.length > 0
@@ -300,7 +300,7 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
   getPracticeSession(userKey: string, id: string): PracticeSessionRecord | null {
     const userId = this.ownerId(userKey)
     const session = this.db.select().from(practiceSessions)
-      .where(and(eq(practiceSessions.userId, userId), recordId(practiceSessions.id, practiceSessions.writeKey, id))).get()
+      .where(and(eq(practiceSessions.userId, userId), recordId(practiceSessions.id, id))).get()
     return session ? mapSession(session) : null
   }
 
@@ -318,13 +318,12 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
       }
 
       const drill = input.drillId ? tx.select({ id: practiceDrills.id }).from(practiceDrills)
-        .where(and(recordId(practiceDrills.id, practiceDrills.legacyId, input.drillId),
+        .where(and(recordId(practiceDrills.id, input.drillId),
           or(eq(practiceDrills.userId, userId), eq(practiceDrills.isPublic, 1)))).get() : undefined
       const created = tx.insert(practiceSessions).values({
         writeKey,
         userId,
         drillId: drill?.id ?? null,
-        legacyDrillId: drill ? null : input.drillId,
         name: input.name,
         format: input.format,
         scoreSum: 0,
@@ -347,7 +346,7 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
     const existing = this.db
       .select()
       .from(practiceSessions)
-      .where(and(recordId(practiceSessions.id, practiceSessions.writeKey, id), eq(practiceSessions.userId, userId)))
+      .where(and(recordId(practiceSessions.id, id), eq(practiceSessions.userId, userId)))
       .get()
     if (!existing) return null
     const updateFields: Partial<typeof practiceSessions.$inferInsert> = {}
@@ -428,7 +427,7 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
     if (filter?.sessionId) {
       const s = practiceSessions
       const session = this.db.select({ id: s.id }).from(s)
-        .where(and(eq(s.userId, userId), recordId(s.id, s.writeKey, filter.sessionId)))
+        .where(and(eq(s.userId, userId), recordId(s.id, filter.sessionId)))
       conds.push(inArray(practiceHands.sessionId, session))
     }
     if (filter?.format && filter.format !== 'any') {
@@ -470,7 +469,7 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
     const userId = this.ownerId(userKey)
     return this.db.transaction((tx) => {
       const hand = tx.select().from(practiceHands)
-        .where(and(eq(practiceHands.userId, userId), recordId(practiceHands.id, practiceHands.writeKey, id))).get()
+        .where(and(eq(practiceHands.userId, userId), recordId(practiceHands.id, id))).get()
       if (!hand) return null
       const decisions = tx.select().from(practiceDecisions).where(eq(practiceDecisions.handId, hand.id))
         .orderBy(asc(practiceDecisions.actionIndex)).all()
@@ -483,7 +482,7 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
     const { writeKey, sessionId, format, potType, heroPos, holeCards, board, revision, actions, status, result, decision } = input
     return this.db.transaction((tx) => {
       const session = tx.select().from(practiceSessions)
-        .where(and(recordId(practiceSessions.id, practiceSessions.writeKey, sessionId), eq(practiceSessions.userId, userId))).get()
+        .where(and(recordId(practiceSessions.id, sessionId), eq(practiceSessions.userId, userId))).get()
       if (!session) throw new Error('无效的练习场次 sessionId。')
 
       const hand = tx.select().from(practiceHands).where(eq(practiceHands.writeKey, writeKey)).get()
@@ -550,7 +549,7 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
     const updated = this.db
       .update(practiceHands)
       .set({ starred: starred ? 1 : 0 })
-      .where(and(recordId(practiceHands.id, practiceHands.writeKey, id), eq(practiceHands.userId, userId)))
+      .where(and(recordId(practiceHands.id, id), eq(practiceHands.userId, userId)))
       .returning({ id: practiceHands.id })
       .all()
     return updated.length > 0
@@ -693,7 +692,7 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
 
   updateRangeStrategy(userKey: string, id: string, input: Partial<RangeStrategyInput>): RangeStrategyRecord | null {
     const userId = this.ownerId(userKey)
-    const existing = and(eq(rangeStrategies.userId, userId), recordId(rangeStrategies.id, rangeStrategies.legacyId, id))
+    const existing = and(eq(rangeStrategies.userId, userId), recordId(rangeStrategies.id, id))
     const row = this.db.update(rangeStrategies)
       .set({ ...input, updatedAt: Date.now() })
       .where(existing)

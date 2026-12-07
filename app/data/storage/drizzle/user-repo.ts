@@ -28,7 +28,7 @@ export class DrizzleUserRepository implements IUserRepository {
   constructor(private readonly db: WorkbenchDb) {}
 
   findById(id: string): UserRecord | null {
-    const row = this.db.select().from(users).where(recordId(users.id, users.legacyId, id)).get()
+    const row = this.db.select().from(users).where(recordId(users.id, id)).get()
     return row ? mapUser(row) : null
   }
 
@@ -66,7 +66,7 @@ export class DrizzleUserRepository implements IUserRepository {
         ...(patch.monthlyHandLimit !== undefined ? { monthlyHandLimit: patch.monthlyHandLimit } : {}),
         updatedAt: now,
       })
-      .where(recordId(users.id, users.legacyId, id))
+      .where(recordId(users.id, id))
       .returning()
       .get()
     return updated ? mapUser(updated) : null

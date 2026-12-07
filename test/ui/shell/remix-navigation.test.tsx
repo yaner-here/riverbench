@@ -85,20 +85,20 @@ test('Analyze and Study top-level destinations mark active nav link cleanly', as
   expect(studyHtml).toMatch(/href="\/study\/strategy"[^>]*aria-current="page"/)
 })
 
-test('legacy Study URLs redirect to the canonical strategy route with the complete query', async () => {
+test('Study index redirects to the canonical strategy route with the complete query', async () => {
   const { router } = await import('../../../app/router.ts')
   const query = '?gametype=Cash6mGeneral_6mNL25R25&depth=30&board=Ts7h3s&preflop_actions=F-F-F-R2.5-F-C&history_spot=0&tag=a%20b&tag=c'
-  for (const path of ['/study', '/study/study']) {
+  for (const path of ['/study']) {
     const response = await router.fetch(new Request(`http://127.0.0.1${path}${query}`))
     expect(response.status).toBe(308)
     expect(response.headers.get('Location')).toBe('/study/strategy' + query)
   }
 })
 
-test('Study aliases, strategy and reports preserve the signed-out login redirect', async () => {
+test('Study index, strategy and reports preserve the signed-out login redirect', async () => {
   const { router } = await import('../../../app/router.ts')
   const cookie = (await logoutCookie.serialize('1')).split(';')[0]!
-  for (const route of ['/study', '/study/study', '/study/strategy', '/study/reports']) {
+  for (const route of ['/study', '/study/strategy', '/study/reports']) {
     const response = await router.fetch(new Request('http://127.0.0.1' + route, { headers: { cookie } }))
     expect(response.status).toBe(302)
     expect(response.headers.get('Location')).toBe('/login')

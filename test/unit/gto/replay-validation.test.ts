@@ -11,12 +11,13 @@ const job: Job = { ...spot, actorSeat: 1, model: reference, source: reference,
   threshold: { nashConv: .05, units: 'chips' } }
 const nativeProfile: Profile = { variant: 'nlhe', seats: 2, depths: new Set([50, 100, 200]) }
 
-const start = `river-gto-v1
+const start = `river-gto-v2
 mode ${profile} 100 2
 variant nlhe
 utility chip_ev
 limits 100 2 100000 2000000000 32 100
-state 0 1 1 2 2 2 0 1 1
+algorithm cfr
+state 0 1 1 2 2 2 0 1 1 0
 straddle -1 0
 rake 1 0 0 0
 board 0
@@ -26,25 +27,27 @@ seat 199 1 1 0 0 -1 1
 hand 1 Qs Qd
 seat 198 2 2 0 0 -1 1
 hand 1 Ks Kh
-raises 0 2 to 4 to 5
-raises 1 1 to 4
-raises 2 0
-raises 3 0
+street_tree 0 max_raises -1 bets 1 2 to 4 to 5 oop_bets 0 ip_bets 0 raises 1 2 to 4 to 5 oop_raises 0 ip_raises 0
+street_tree 1 max_raises -1 bets 1 1 to 4 oop_bets 0 ip_bets 0 raises 1 1 to 4 oop_raises 0 ip_raises 0
+street_tree 2 max_raises -1 bets 1 0 oop_bets 0 ip_bets 0 raises 1 0 oop_raises 0 ip_raises 0
+street_tree 3 max_raises -1 bets 1 0 oop_bets 0 ip_bets 0 raises 1 0 oop_raises 0 ip_raises 0
+locks 0
 `
 const final = start.replace('state 0 1 1 2 2 2', 'state 1 1 1 2 0 2')
   .replace('board 0', 'board 3 As Kd 7c').replace('seat 199 1 1', 'seat 195 5 0').replace('seat 198 2 2', 'seat 195 5 0')
-const trace = `river-gto-trace-v1
+const trace = `river-gto-trace-v2
 seats 2 BTN BB
 forced BTN BTN BB 1 2
-actions 2
+steps 3
 act BTN raise:5
 act BB call
-flop 3 As Kd 7c
+flop As Kd 7c
+stop flop BB
 `
 
 function report(button = 'BTN') {
-  return { schema: 'river-gto-replay/v1', profile, variant: 'nlhe', depth_bb: 100, chips_per_bb: 2,
-    actor_seat: 1, actor_pos: 'BB', postflop_first: 1, odd_chip_first: 1, minimum_bet: 2,
+  return { schema: 'river-gto-replay/v2', profile, variant: 'nlhe', depth_bb: 100, chips_per_bb: 2,
+    street: 1, initial_street_raises: 0, actor_seat: 1, actor_pos: 'BB', postflop_first: 1, odd_chip_first: 1, minimum_bet: 2,
     external_dead_pot: 0, current_bet: 0, last_full_raise: 2, pot: 10, action_history: '/0=raise:5/1=call/board,20,45,51',
     board: ['As', 'Kd', '7c'], actions: ['check', 'raise:4'],
     seats: [button, 'BB'].map(position => ({ position, stack: 195, committed: 5, street_committed: 0,
@@ -106,7 +109,6 @@ const sizingSnapshot: EmitModelOptions = {
 }
 const openingAction = { seatPos: 'BTN', action: 'raise:5' }
 const sizingTraces = [
-  emitProfileReplayTrace({ ...options, actions: [openingAction], target: { kind: 'preflop', expectedActorPos: 'BB' } }),
   emitProfileReplayTrace({ ...options, steps: [{ kind: 'act', ...openingAction }], stop: { street: 'preflop', expectedActorPos: 'BB' } }),
 ]
 const sizingReport = { ...report(), current_bet: 5, last_full_raise: 3, pot: 7, street: 0, initial_street_raises: 1,
@@ -117,13 +119,13 @@ const sizingReport = { ...report(), current_bet: 5, last_full_raise: 3, pot: 7, 
   ],
 }
 
-test('both replay proofs require the exact preflop sizing continuation at the snapshot', () => {
+test('replay proofs require the exact preflop sizing continuation at the snapshot', () => {
   const snapshot = emitCatalogGtoModel(sizingSnapshot)
   const missing = emitCatalogGtoModel({ ...sizingSnapshot, preflopSizes: [] })
   const changed = snapshot.replace('to 12 allin', 'to 13 allin')
   const wrongPrefix = snapshot.replace('preflop_size /1=raise:12 0', 'preflop_size /0=raise:50/1=call 0')
-  for (const [index, sizingTrace] of sizingTraces.entries()) {
-    const replay = { ...sizingReport, schema: `river-gto-replay/v${index + 1}` }
+  for (const sizingTrace of sizingTraces) {
+    const replay = sizingReport
     expect(checkReplay(sizingStart, sizingTrace, snapshot, replay, sizingJob, sizingSpot, nativeProfile).actions)
       .toEqual(sizingReport.actions)
     for (const mismatch of [missing, changed, wrongPrefix]) {
@@ -142,7 +144,6 @@ test('batch inspection and the model emitter validate preflop-only sizing rules'
   expect(() => inspectModel(snapshot.replace('/1=raise:12', '-'), sizingJob, nativeProfile)).toThrow('Duplicate')
   expect(() => inspectModel(snapshot.replace('/1=raise:12', '/2=raise:12'), sizingJob, nativeProfile)).toThrow('public history')
   expect(() => inspectModel(snapshot.replace('to 12 allin', 'pot 0 allin'), sizingJob, nativeProfile)).toThrow('size amount')
-  expect(() => emitCatalogGtoModel({ ...sizingSnapshot, formatVersion: 1 })).toThrow('require a v2 preflop model')
   expect(() => emitCatalogGtoModel({ ...sizingSnapshot, board: ['As', 'Kd', '7c'] })).toThrow('require a v2 preflop model')
 
   const postflop = emitCatalogGtoModel({ ...options, board: ['As', 'Kd', '7c'] })

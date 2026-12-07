@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "40c7f30c-6b14-4ed4-8148-ab105bea37a5",
+  "id": "f02b9438-8d99-4901-a88e-63a555a1e374",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "gto_flop_reports": {
@@ -172,8 +172,15 @@
       "columns": {
         "id": {
           "name": "id",
-          "type": "text",
+          "type": "integer",
           "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "mode_key": {
+          "name": "mode_key",
+          "type": "text",
+          "primaryKey": false,
           "notNull": true,
           "autoincrement": false
         },
@@ -272,7 +279,54 @@
           "default": 0
         }
       },
-      "indexes": {},
+      "indexes": {
+        "gto_game_modes_mode_key_unique": {
+          "name": "gto_game_modes_mode_key_unique",
+          "columns": [
+            "mode_key"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "gto_model_solutions": {
+      "name": "gto_model_solutions",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "model_id": {
+          "name": "model_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "payload_zstd": {
+          "name": "payload_zstd",
+          "type": "blob",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "gto_model_solutions_model_id_unique": {
+          "name": "gto_model_solutions_model_id_unique",
+          "columns": [
+            "model_id"
+          ],
+          "isUnique": true
+        }
+      },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
@@ -281,10 +335,17 @@
     "gto_nodes": {
       "name": "gto_nodes",
       "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
         "spot_key": {
           "name": "spot_key",
           "type": "text",
-          "primaryKey": true,
+          "primaryKey": false,
           "notNull": true,
           "autoincrement": false
         },
@@ -395,6 +456,13 @@
         }
       },
       "indexes": {
+        "gto_nodes_spot_key_unique": {
+          "name": "gto_nodes_spot_key_unique",
+          "columns": [
+            "spot_key"
+          ],
+          "isUnique": true
+        },
         "uq_gto_node_lookup": {
           "name": "uq_gto_node_lookup",
           "columns": [

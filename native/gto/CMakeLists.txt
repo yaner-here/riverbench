@@ -32,11 +32,9 @@ if(EMSCRIPTEN)
   set(exports _gto_engine_abi _gto_alloc _gto_free _gto_last_error _gto_output_data _gto_output_size
     _gto_rank_hand _gto_solve_full_tree)
   if(RIVER_ENABLE_CFR)
-    target_sources(river-gto-wasm PRIVATE src/wasm/packed.cpp catalog/src/preflop.cpp)
-    target_link_libraries(river-gto-wasm PRIVATE catalog_engine)
+    target_sources(river-gto-wasm PRIVATE src/wasm/packed.cpp)
     list(APPEND exports _gto_solve_river_tree _gto_solve_public_tree
-      _gto_compact_create _gto_compact_step _gto_compact_is_done _gto_compact_finalize _gto_compact_destroy
-      _gto_sample_preflop _gto_sample_preflop_create _gto_sample_preflop_step _gto_sample_preflop_report _gto_sample_preflop_destroy)
+      _gto_compact_create _gto_compact_step _gto_compact_is_done _gto_compact_finalize _gto_compact_destroy)
   endif()
   list(JOIN exports "','" export_list)
   foreach(target river_gto river_gto_input river-gto-wasm)

@@ -20,7 +20,7 @@ import { buildPracticeTrainerHref, parseStudySearchParams } from '../../../app/f
 import { DEFAULT_SOLVED_NLH_SPOT as DEFAULT_OFFLINE_SPOT } from '../../../app/features/study/public/spot/default-solved-spot.ts'
 
 describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
-  test('SSR renders canonical Study, legacy Solutions and Play while removed sections return 404', async () => {
+  test('SSR renders Study and Play while removed sections return 404', async () => {
     const routesToCheck: Array<[string, string[]]> = [
       [
         '/study/strategy',
@@ -44,11 +44,11 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
         ],
       ],
       ['/study/reports', ['id="study-data-reports"', 'data-tst="study-report-filters"', '全部翻牌']],
-      ['/solutions?strategy_view=strategy', ['id="study-data-overview"', 'rw-matrix-13x13']],
-      ['/solutions?strategy_view=reports', ['翻牌聚合', '全部翻牌', '子集 25', '彩虹面', 'rw-matrix-13x13']],
+      ['/study/strategy', ['id="study-data-overview"', 'rw-matrix-13x13']],
+      ['/study/reports', ['翻牌聚合', '全部翻牌', '子集 25', '彩虹面', 'rw-matrix-13x13']],
       ['/study/breakdown', ['成牌/听牌', 'id="study-data-breakdown"', '当前节点暂无策略数据。', 'rw-matrix-13x13']],
       ['/study/custom?data_tab=reports', ['id="study-data-reports"', 'data-tst="study-report-filters"', 'data-tst="study-range-settings-open"']],
-      ['/solutions/plo', ['PLO4', 'PLO5', 'PLO4Cash6m500zSimpleAI', 'data-tst="plo-custom-board"']],
+      ['/study/plo', ['PLO4', 'PLO5', 'PLO4Cash6m500zSimpleAI', 'data-tst="plo-custom-board"']],
       ['/play', ['本地扑克练习', '进入 GTO 训练器', '打开手牌复盘']],
     ]
 
@@ -64,12 +64,12 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
       if (path === '/study/strategy') {
         expect(html).not.toContain('data-tst="study-report-filters"')
       }
-      if (path === '/solutions/plo') {
+      if (path === '/study/plo') {
         expect(html).not.toContain('data-tst="plo-study-result"')
       }
     }
 
-    for (const removed of ['/study/plans', '/study/coaching', '/study/spot', '/coaching/previous', '/weekly-practice', '/study-plans/dashboard']) {
+    for (const removed of ['/solutions', '/solutions/plo', '/study/study', '/practice/drills', '/study/plans', '/study/coaching', '/study/spot', '/coaching/previous', '/weekly-practice', '/study-plans/dashboard']) {
       const res = await router.fetch(new Request(`http://127.0.0.1${removed}`))
       expect({ removed, status: res.status }).toEqual({ removed, status: 404 })
     }
@@ -233,7 +233,7 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
   test('Raise colors deepen with amount and share shades for equal sizes', () => {
     const actions = [
       { code: 'R9', sizeBb: 9 },
-      { code: 'R2.6', sizeBb: null },
+      { code: 'R2.6', sizeBb: 2.6 },
       { code: 'R2', sizeBb: 2 },
       { code: 'other-2.6', sizeBb: 2.6 },
     ].map((action) => ({ ...action, label: action.code, kind: 'raise' as const, totalFreq: 0.25, combosCount: 1 }))

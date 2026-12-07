@@ -1,5 +1,5 @@
 import type { HandHistoryRecord } from '../../../../data/public/hand-history-types.ts'
-import { parseHandReplay, type ParsedStreetActionGroup, parseCardPairs } from '../replay/hand-replay.ts'
+import { parseHandReplay, parseCardPairs } from '../replay/hand-replay.ts'
 import { postflopBetCode } from '../../../../data/public/hand-progression/postflop.ts'
 import { routes } from '../../../../routes.ts'
 
@@ -27,24 +27,7 @@ function encodeRecordedStreetActions(
     }
     return s.type === 'bet' ? 'B' : 'R'
   })
-  if (actions.length) return actions.join('-')
-  try {
-    const groups = JSON.parse(hand.actionsJson) as ParsedStreetActionGroup[]
-    const grp = Array.isArray(groups) ? groups.find((g) => g.street === street) : undefined
-    if (grp?.actions?.length) {
-      return grp.actions
-        .map((a) => {
-          if (a.type === 'fold') return 'F'
-          if (a.type === 'check') return 'X'
-          if (a.type === 'call') return 'C'
-          const prefix = a.type === 'bet' ? 'B' : 'R'
-          // Legacy action groups have no pre-action pot. R encodes an absolute BB target.
-          return a.amountBb != null ? `R${Number(a.amountBb.toFixed(2))}` : prefix
-        })
-        .join('-')
-    }
-  } catch {}
-  return ''
+  return actions.join('-')
 }
 
 function resolveHandGametype(hand: HandHistoryRecord): string | null {

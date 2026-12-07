@@ -1012,7 +1012,7 @@ describe('Study action rail and strategy inspector', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ appearance }),
     })
-    const url = ctx.baseUrl + '/study/study?gametype=Cash6mGeneral_6mNL50R50&depth=100&board=AsKd7c&preflop_actions=F-F-F-R2.5-F-C'
+    const url = ctx.baseUrl + '/study/strategy?gametype=Cash6mGeneral_6mNL50R50&depth=100&board=AsKd7c&preflop_actions=F-F-F-R2.5-F-C'
     try {
       expect((await save({ ...original, colors })).ok).toBe(true)
       const html = await (await fetch(url)).text()
@@ -1058,7 +1058,7 @@ describe('Study action rail and strategy inspector', () => {
       console.warn('No headless Chrome/Edge executable found. Skipping Study raise color check.')
       return
     }
-    await browser.navigate(`${ctx.baseUrl}/study/study?gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=F-F-F-R2.5-F-C&board=AsKd7c&flop_actions=B33`)
+    await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=F-F-F-R2.5-F-C&board=AsKd7c&flop_actions=B33`)
     const selector = '[data-tst="matrix-action-frequency-RAI"]'
     const raises = `[...document.querySelectorAll('[data-tst^="matrix-action-frequency-R"]')].filter(el => !el.matches('${selector}'))`
     // A cold WASM solve must finish before the legend contains the raise sizes.
@@ -1385,7 +1385,7 @@ describe('Study action rail and strategy inspector', () => {
       expect(await browser.eval(`document.querySelector('${custom} [data-tst="cfr_solve_btn"]').disabled`)).toBe(true)
       expect(await browser.eval(`document.getElementById('study-range-settings-reason').textContent`)).toContain('缓存')
       expect(await browser.eval(`Boolean(document.querySelector('${studyRangeInput}:enabled'))`)).toBe(true)
-      await configureStudySolver(browser, { 'flop-algorithm': 'full-vanilla', 'flop-cache': 'prefer' })
+      await configureStudySolver(browser, { 'flop-algorithm': 'full-cfr', 'flop-cache': 'prefer' })
       expect(await browser.eval(customOpen)).toBe(false)
     } finally {
       await browser.eval(`localStorage.removeItem('riverbench.study-solver-settings.v1')`)
@@ -1447,7 +1447,7 @@ describe('Study action rail and strategy inspector', () => {
       console.warn('No headless Chrome/Edge executable found. Skipping Study hand filter check.')
       return
     }
-    await browser.navigate(`${ctx.baseUrl}/study/study`)
+    await browser.navigate(`${ctx.baseUrl}/study/strategy`)
     const readFilters = () => browser.eval<Record<string, { disabled: boolean; pressed: boolean; opacity: number }>>(`(() => {
       const buttons = document.querySelectorAll('[data-tst="study-section-filters"] .rw-filter-pill');
       return Object.fromEntries([...buttons].map((button) => {
@@ -1495,7 +1495,7 @@ describe('Study action rail and strategy inspector', () => {
       return
     }
     await browser.setViewport(1440, 900)
-    await browser.navigate(`${ctx.baseUrl}/study/study`)
+    await browser.navigate(`${ctx.baseUrl}/study/strategy`)
     const panel = '[data-tst="study-inline-nodelock"]'
     const sliders = `${panel} input[type="range"]`
     const rangeValues = () => browser.eval<string[]>(`[...document.querySelectorAll('${sliders}')].map(input => input.value)`)

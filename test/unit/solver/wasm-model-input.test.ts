@@ -15,7 +15,7 @@ describe('TypeScript inputs for WASM', () => {
 
   test.each(['2c', '2c3h', '2c3h4s5d9cTh', '2c2c4s'])('both solvers reject incomplete or invalid board %s', board => {
     expect(() => prepareWasmSolveContext({ ...compact, board })).toThrow()
-    expect(() => prepareFullTreePlan({ ...table, board }, 'vanilla', 1)).toThrow('公共牌')
+    expect(() => prepareFullTreePlan({ ...table, board }, 'cfr', 1)).toThrow('公共牌')
   })
 
   test('percentage raises use the pot after calling, absolute targets stay in BB, and the stack caps both', () => {
@@ -51,7 +51,7 @@ describe('TypeScript inputs for WASM', () => {
   })
 
   test('coverage deduplicates classes after board and opponent blockers', () => {
-    const plan = prepareFullTreePlan({ ...table, board: '2c3h4s' }, 'vanilla', 1, null, {
+    const plan = prepareFullTreePlan({ ...table, board: '2c3h4s' }, 'cfr', 1, null, {
       SB: 'AsQs,7c7d:0.25,7h7s:0.75,4s4d', BB: 'AsAh', BTN: 'JcJd',
     })
     expect(plan.actorPos).toBe('SB')
@@ -61,7 +61,7 @@ describe('TypeScript inputs for WASM', () => {
 
   test('an implicit uniform river range excludes every class containing a fully blocked rank', () => {
     const plan = prepareFullTreePlan({ ...table, board: 'AsAhAcAd2c', flopActions: 'X-X-X', turnActions: 'X-X-X' },
-      'vanilla', 1, null, { SB: '*', BB: '*', BTN: '*' })
+      'cfr', 1, null, { SB: '*', BB: '*', BTN: '*' })
     expect(plan.combinationsBySeat.SB).toBe(47 * 46 / 2)
     expect(plan.actorRangeClasses).toBe(12 * 12)
   })

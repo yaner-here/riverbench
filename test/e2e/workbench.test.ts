@@ -36,7 +36,7 @@ describe('Workbench routes and interactions', () => {
         '/play',
         '/study/strategy',
         '/study/reports',
-        '/solutions/plo',
+        '/study/plo',
         '/practice/play',
         '/practice/trainer',
         '/practice/range-builder',
@@ -45,8 +45,8 @@ describe('Workbench routes and interactions', () => {
         '/practice/stats',
         '/practice/hands',
         '/analyze/hands',
-        '/analyze/results',
-        '/analyze/stats',
+        '/analyze/reports',
+        '/analyze/reports',
         '/analyze/uploads',
         '/analyze/reports',
         '/user/account',
@@ -209,8 +209,8 @@ describe('Workbench routes and interactions', () => {
       await verifyRouteBothViewports(cdp, '/play')
       await sweepVisibleButtons(cdp)
 
-      // 3. Study Solutions (/study/study)
-      await verifyRouteBothViewports(cdp, '/study/study')
+      // 3. Study Solutions (/study/strategy)
+      await verifyRouteBothViewports(cdp, '/study/strategy')
       const controls = '[data-tst="study-controls"]'
       const inspector = '[data-tst="study-right-inspector"]'
       const reportPanel = '#study-data-reports'
@@ -530,7 +530,7 @@ describe('Workbench routes and interactions', () => {
       expect(await readMatrixStats()).toEqual(rangeStats)
 
       // 4. Study Reports & PLO
-      for (const route of ['/study/reports', '/solutions/plo']) {
+      for (const route of ['/study/reports', '/study/plo']) {
         await verifyRouteBothViewports(cdp, route)
         await sweepVisibleButtons(cdp, { skipTsts: ['cfr_solve_btn', 'hsboard_btn_prefill_ai'] })
       }
@@ -741,14 +741,6 @@ describe('Workbench routes and interactions', () => {
       )
       expect(unifiedSections).toEqual({ results: true, stats: true, gto: true })
       await sweepVisibleButtons(cdp, { skipTexts: ['删除', '清空'] })
-
-      // Legacy aliases (/analyze/results, /analyze/stats) resolve to the same unified reports page
-      for (const alias of ['/analyze/results', '/analyze/stats']) {
-        await verifyRouteBothViewports(cdp, alias)
-        expect(await cdp.eval<boolean>(`Boolean(document.querySelector('[data-tst="analyze-unified-reports"]'))`)).toBe(
-          true,
-        )
-      }
 
       await verifyRouteBothViewports(cdp, '/analyze/uploads')
       await sweepVisibleButtons(cdp, { skipTexts: ['删除', '清空'] })

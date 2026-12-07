@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { projectPreflopRanges } from '../../../scripts/gto/posterior.ts'
+import { projectMultiStreetRanges } from '../../../scripts/gto/posterior.ts'
 
 const board = ['As', 'Kd', '7c']
 const afterOpen = '/0=raise:5'
@@ -22,7 +22,7 @@ function fixture() {
   const kings = ['Ks', 'Kh']
   const nines = ['9s', '9d']
   return {
-    chipsPerBb: 2, board: [...board],
+    chipsPerBb: 2,
     startingRanges: [
       { stack: 200, streetCommitted: 0, folded: false, hands: [
         { cards: queens, weight: 2 }, { cards: jacks, weight: 1 },
@@ -35,8 +35,8 @@ function fixture() {
         { cards: kings, weight: 1 }, { cards: nines, weight: 3 },
       ] },
     ],
-    trace: [{ seat: 0, action: 'raise:5', legacyAction: 'R2.5' }, { seat: 1, action: 'fold', legacyAction: 'F' },
-      { seat: 2, action: 'call', legacyAction: 'C' }],
+    steps: [{ kind: 'action' as const, seat: 0, action: 'raise:5', legacyAction: 'R2.5' }, { kind: 'action' as const, seat: 1, action: 'fold', legacyAction: 'F' },
+      { kind: 'action' as const, seat: 2, action: 'call', legacyAction: 'C' }, { kind: 'deal' as const, cards: board }],
     strategy: [
       strategyRow(0, queens, '', ['fold', 'raise:5'], [.75, .25]),
       strategyRow(0, jacks, '', ['fold', 'raise:5'], [.25, .75]),
@@ -52,7 +52,7 @@ function fixture() {
 }
 
 test('preflop posterior independently weights each observed decision and preserves folded dead cards', () => {
-  const projected = projectPreflopRanges(fixture())
+  const projected = projectMultiStreetRanges(fixture())
   expect(projected.actorSeat).toBe(2)
   expect(projected.publicHistory).toBe(atFlop)
   expect(projected.ranges[0]).toMatchObject({ seat: 0, folded: false, startingHands: 4, blockedHands: 1, eliminatedByActions: 1 })
@@ -78,36 +78,36 @@ test('preflop posterior independently weights each observed decision and preserv
 
 test('preflop posterior does not infer actions, chip sizes, or a flop root from unrelated strategy rows', () => {
   const wrongSize = fixture()
-  wrongSize.trace[0]!.legacyAction = 'R2.6'
-  expect(() => projectPreflopRanges(wrongSize)).toThrow('legacy action label')
+  wrongSize.steps[0]!.legacyAction = 'R2.6'
+  expect(() => projectMultiStreetRanges(wrongSize)).toThrow('legacy action')
 
   const wrongActor = fixture()
-  wrongActor.trace[1]!.seat = 2
-  expect(() => projectPreflopRanges(wrongActor)).toThrow('Trace actor disagrees')
+  wrongActor.steps[1]!.seat = 2
+  expect(() => projectMultiStreetRanges(wrongActor)).toThrow('Step actor disagrees')
 
   const missingAction = fixture()
   missingAction.strategy[0]!.actions = ['fold', 'raise:6']
-  expect(() => projectPreflopRanges(missingAction)).toThrow('is absent')
+  expect(() => projectMultiStreetRanges(missingAction)).toThrow('is absent')
 
   const missingHand = fixture()
   missingHand.strategy.splice(0, 1)
-  expect(() => projectPreflopRanges(missingHand)).toThrow('Missing native strategy row')
+  expect(() => projectMultiStreetRanges(missingHand)).toThrow('Missing native strategy row')
 
   const missingRoot = fixture()
   missingRoot.strategy = missingRoot.strategy.filter(row => !row.information_set.endsWith(atFlop))
-  expect(() => projectPreflopRanges(missingRoot)).toThrow('no unique actor at the exact flop root')
+  expect(() => projectMultiStreetRanges(missingRoot)).toThrow('no unique actor at target history')
 
   const ambiguous = fixture()
   ambiguous.strategy.push(strategyRow(0, ['Qs', 'Qd'], atFlop, ['check'], [1]))
-  expect(() => projectPreflopRanges(ambiguous)).toThrow('no unique actor')
+  expect(() => projectMultiStreetRanges(ambiguous)).toThrow('no unique actor')
 })
 
 test('a restricted deck must preserve the same flop chance for every surviving private deal', () => {
   const runoutDeck = ['As', 'Kd', '7c', '2c', '3d', '4h', '5s']
-  expect(projectPreflopRanges({ ...fixture(), runoutDeck })).toEqual(projectPreflopRanges(fixture()))
-  expect(() => projectPreflopRanges({ ...fixture(), runoutDeck: [...runoutDeck, 'Qs'] }))
+  expect(projectMultiStreetRanges({ ...fixture(), runoutDeck })).toEqual(projectMultiStreetRanges(fixture()))
+  expect(() => projectMultiStreetRanges({ ...fixture(), runoutDeck: [...runoutDeck, 'Qs'] }))
     .toThrow(/restricted|availability|varies|deck/i)
-  expect(() => projectPreflopRanges({ ...fixture(), runoutDeck: runoutDeck.slice(1) }))
+  expect(() => projectMultiStreetRanges({ ...fixture(), runoutDeck: runoutDeck.slice(1) }))
     .toThrow(/exact flop|restricted|deck/i)
 })
 
@@ -117,5 +117,5 @@ test('a folded seat may foreclose every joint deal after conditioning', () => {
   impossible.startingRanges[0]!.hands = [{ cards: queens, weight: 1 }]
   impossible.startingRanges[1]!.hands = [{ cards: queens, weight: 1 }]
   impossible.strategy.push(strategyRow(1, queens, afterOpen, ['fold', 'call'], [1, 0]))
-  expect(() => projectPreflopRanges(impossible)).toThrow('no compatible joint private deal')
+  expect(() => projectMultiStreetRanges(impossible)).toThrow('no compatible joint deal')
 })

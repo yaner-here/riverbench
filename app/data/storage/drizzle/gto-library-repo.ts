@@ -76,8 +76,9 @@ export class DrizzleGtoLibraryRepository implements IGtoLibraryRepository {
           spot.board === board && spot.preflopActions === query.preflopActions && spot.flopActions === flopActions &&
           spot.turnActions === turnActions && spot.riverActions === riverActions && spot.historySpot === historySpot) return spot
       }
+      return null
     }
-    const findAtHistorySpot = (index: number) => this.db
+    const row = this.db
       .select()
       .from(gtoNodes)
       .where(
@@ -89,16 +90,10 @@ export class DrizzleGtoLibraryRepository implements IGtoLibraryRepository {
           eq(gtoNodes.turnActions, turnActions),
           eq(gtoNodes.riverActions, riverActions),
           eq(gtoNodes.board, board),
-          eq(gtoNodes.historySpot, index),
+          eq(gtoNodes.historySpot, historySpot),
         ),
       )
       .get()
-
-    let row = findAtHistorySpot(historySpot)
-    // Older flop rows can store the branch under index 0.
-    if (!row && historySpot !== 0 && board && turnActions === '' && riverActions === '') {
-      row = findAtHistorySpot(0)
-    }
 
     if (!row) return null
     const rawJson = decoder.decode(Bun.zstdDecompressSync(new Uint8Array(row.payloadZstd)))

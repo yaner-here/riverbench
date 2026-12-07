@@ -83,7 +83,7 @@ test('explicit weighted ranges take precedence over a precomputed trainer policy
       board: 'As7s2d', potBb: 5.5, stackBb: 97.5, potType: 'SRP',
       actorPos: 'BB', villainPos: 'BTN', heroRelPos: 'OOP', difficulty: 'standard',
     } as const
-    expect((await resolveTrainerSpotSolution(request)).sourceMode).toBe('precomputed')
+    expect((await resolveTrainerSpotSolution(request)).sourceMode).toBe('browser-cfr')
 
     const heroRange = 'AsAd:0.5,KhKc:0.75'
     const villainRange = 'QhQd:0.5'
@@ -169,7 +169,7 @@ test('a precomputed policy that lacks conditional EV cannot enter EV scoring', a
 test('trainer solution and report caches evict the oldest results after 64 entries', async () => {
   const settings = { ...DEFAULT_TRAINER_SETTINGS, gametype: 'Cash6mGeneral_CacheTest' }
   const blueprint = pickSpotBlueprint(settings, [], () => 0)
-  const hit = Object.assign(async () => Response.json({ found: true, spot: publishedCheck(blueprint.actorPos, blueprint.villainPos), rows: [] }), { preconnect: fetch.preconnect })
+  const hit = Object.assign(async (input: RequestInfo | URL) => Response.json({ found: true, spot: { ...publishedCheck(blueprint.actorPos, blueprint.villainPos), modelId: new URL(String(input), 'http://localhost').searchParams.get('model_id') }, rows: [] }), { preconnect: fetch.preconnect })
   const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(hit)
   try {
     const load = async (index: number) => {

@@ -97,15 +97,13 @@ test('every RiverBench workspace sub-route returns HTTP 200', async () => {
     '/practice',
     '/practice/play',
     '/practice/trainer',
-    '/practice/range',
+
     '/practice/sessions',
     '/practice/stats',
-    '/practice/drills',
+
     '/practice/hands',
     '/analyze',
     '/analyze/hands',
-    '/analyze/results',
-    '/analyze/stats',
     '/analyze/reports',
     '/analyze/uploads',
     '/user',

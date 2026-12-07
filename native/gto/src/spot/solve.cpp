@@ -66,8 +66,8 @@ namespace riverbench::spot {
         for(const auto &row: result.strategy) supported[row.decision.seat].insert(hand_key(row.decision.hand));
         auto active = std::views::iota(size_t{0}, p.seats.size()) | std::views::filter([&](size_t seat) { return !p.seats[seat].folded; });
         std::ostringstream out;
-        out << std::setprecision(std::numeric_limits<double>::max_digits10) << "{\"engine\":\"cpp17\",\"schema\":\"river-gto-compact-" << street_name << "/v1\""
-            << ",\"variant\":" << std::quoted(variant) << ",\"algorithm\":" << std::quoted(solver::algorithm_name(result.algorithm, "vanilla")) << ",\"chips_per_bb\":" << p.chips_per_bb << ",\"iterations\":" << result.iterations_completed
+        out << std::setprecision(std::numeric_limits<double>::max_digits10) << "{\"engine\":\"cpp23\",\"schema\":\"river-gto-compact-" << street_name << "/v1\""
+            << ",\"variant\":" << std::quoted(variant) << ",\"algorithm\":" << std::quoted(solver::algorithm_name(result.algorithm)) << ",\"chips_per_bb\":" << p.chips_per_bb << ",\"iterations\":" << result.iterations_completed
             << ",\"stop_reason\":" << std::quoted(stop_reason_name(result.stop_reason)) << ",\"nodes\":" << result.nodes << ",\"public_nodes\":" << result.nodes << ",\"compatible_deals\":" << result.joint_hands << ",\"supported_hands\":";
         array(out, active, [&](size_t seat) { out << supported[seat].size(); });
         out << ",\"nash_conv\":" << result.evaluation.nash_conv << ",\"constrained_nash_conv\":" << result.evaluation.nash_conv << ",\"locked_information_sets\":" << p.locks.size() << ",\"expected_utilities\":";
@@ -92,12 +92,12 @@ namespace riverbench::spot {
         const auto &seat = p.seats[actor];
         const auto root = root_history(p);
         std::ostringstream out;
-        const std::string name = !model.backend.empty() ? model.backend : sampling == SamplingMode::none ? solver::algorithm_name(o.algorithm, "vanilla") : "mccfr";
+        const auto &name = model.backend;
         if(name == "mccfr") o.budget.max_policy_cells = 12'000'000;
         auto result = solve_policy(p, name, o, progress, sampling);
         if(const auto *error = std::get_if<Error>(&result)) throw *error;
         const auto &policy = std::get<Policy>(result);
-        out << std::setprecision(std::numeric_limits<double>::max_digits10) << "{\"engine\":\"cpp17\",\"algorithm\":" << std::quoted(name);
+        out << std::setprecision(std::numeric_limits<double>::max_digits10) << "{\"engine\":\"cpp23\",\"algorithm\":" << std::quoted(name);
         if(policy.cfr_update) out << ",\"cfrUpdate\":" << std::quoted(input::cfr_update_name(*policy.cfr_update));
         out << ",\"iterations\":" << policy.iterations << ",\"stopReason\":" << std::quoted(stop_reason_name(policy.stop_reason)) << ",\"nodes\":" << policy.nodes << ",\"jointHands\":" << policy.joint_hands
             << ",\"checkdownSamples\":" << o.checkdown_samples << ",\"nashConv\":";

@@ -1,18 +1,37 @@
 import { Database } from 'bun:sqlite'
 import { describe, expect, test } from 'bun:test'
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { projectRoot } from '../../support/project-root.ts'
-import { drizzle } from 'drizzle-orm/bun-sqlite'
-import { migrate } from 'drizzle-orm/bun-sqlite/migrator'
 
-import { openGtoLibrarySqlite } from '../../../app/data/storage/drizzle/connection.ts'
+import { openGtoLibrarySqlite, openWorkbenchSqlite } from '../../../app/data/storage/drizzle/connection.ts'
 import { gtoFlopReports, gtoGameModes, gtoNodes } from '../../../app/data/storage/drizzle/schema.ts'
 import { createDrizzleStorageContext } from '../../../app/data/storage/index.ts'
 import { importMultiFormatHands } from '../../../app/data/hand-history-importer.ts'
 import { SAMPLE_POKERSTARS_HAND } from '../../fixtures/sample-hand-history.ts'
 import { practiceHandWrite } from '../../fixtures/practice-hand.ts'
+
+test('opening an obsolete database fails without rewriting its contents', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rb-obsolete-schema-'))
+  try {
+    for (const [file, sql, open] of [
+      ['workbench', 'CREATE TABLE users (id TEXT)', openWorkbenchSqlite],
+      ['gto', 'CREATE TABLE gto_game_modes (id TEXT)', (path: string) => openGtoLibrarySqlite(path, { readonly: false })],
+    ] as const) {
+      const path = join(dir, file)
+      const sqlite = new Database(path, { create: true })
+      sqlite.exec(sql)
+      sqlite.close()
+      const before = readFileSync(path)
+      expect(() => open(path)).toThrow()
+      if (file === 'gto') expect(() => openGtoLibrarySqlite(path)).toThrow()
+      expect(readFileSync(path)).toEqual(before)
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
 
 test('grading rolls the hand back if the batch summary fails', () => {
   withTempStorage((ctx, dir) => {
@@ -35,70 +54,6 @@ test('grading rolls the hand back if the batch summary fails', () => {
       sqlite.close()
     }
   })
-})
-
-test('migrating cumulative decision records preserves actions, stars and archived scores', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'rw-legacy-practice-'))
-  const legacyMigrations = join(dir, 'legacy-migrations')
-  const workbenchDbPath = join(dir, 'wb.sqlite')
-  try {
-    cpSync(join(projectRoot, 'drizzle/workbench'), legacyMigrations, { recursive: true })
-    const journalPath = join(legacyMigrations, 'meta/_journal.json')
-    const journal = JSON.parse(readFileSync(journalPath, 'utf8')) as { entries: Array<{ idx: number }> }
-    journal.entries = journal.entries.filter(({ idx }) => idx <= 4)
-    writeFileSync(journalPath, JSON.stringify(journal))
-
-    const old = new Database(workbenchDbPath)
-    const firstAction = { street: 'flop', actor: 'BB', label: 'Bet 33%', code: 'B33', potBb: 9, isHero: true }
-    const latestActions = [
-      firstAction,
-      { street: 'flop', actor: 'BTN', label: 'Call', code: 'C', potBb: 12, isHero: false },
-      { street: 'turn', actor: 'BB', label: 'Check', code: 'X', potBb: 15, isHero: true },
-    ]
-    try {
-      old.exec('PRAGMA foreign_keys=ON')
-      migrate(drizzle(old), { migrationsFolder: legacyMigrations })
-      old.query(`INSERT INTO users (id,email,display_name,password_hash,created_at,updated_at)
-        VALUES ('old-user','legacy@example.invalid','Legacy','fixture',1,1)`).run()
-      old.query(`INSERT INTO practice_sessions (id,user_id,name,format,hands_count,moves_count,grading_counts_json,created_at)
-        VALUES ('old-session','old-user','Legacy session','Cash',2,3,'{}',1)`).run()
-      const insert = old.query(`INSERT INTO practice_hands (
-        id,user_id,session_id,hand_id,format,pot_type,hero_pos,hole_cards,board,grade,gto_score,ev_loss_bb,
-        ev_loss_pot_pct,freq_diff_pct,actions_json,spot_url,starred,created_at
-      ) VALUES (?, 'old-user','old-session',?,'Cash','SRP','BB','7h7d',?,?,?,?,0,0,?,'/study/strategy',?,?)`)
-      insert.run('old-move-1', 'old-hand', 'AsKd7c', 'best', 100, 0, JSON.stringify([firstAction]), 0, 2)
-      insert.run('old-move-2', 'old-hand', 'AsKd7c4h', 'mistake', 40, 2, JSON.stringify(latestActions), 1, 3)
-      insert.run('legacy-without-hand-id', null, 'AsKd7c', 'best', 100, 0, '[]', 0, 4)
-    } finally {
-      old.close()
-    }
-
-    const migrated = createDrizzleStorageContext({ workbenchDbPath, gtoDbPath: ':memory:', seedDefaults: false })
-    try {
-      const restored = migrated.practice.getPracticeHand('old-user', 'old-hand')
-      expect(restored).toMatchObject({ status: 'partial', board: 'AsKd7c4h', starred: true, actions: latestActions })
-      expect(restored?.decisions).toMatchObject([
-        { id: expect.any(Number), board: 'AsKd7c', actionIndex: 0, gtoScore: 100 },
-        { id: expect.any(Number), board: 'AsKd7c4h', actionIndex: 2, gtoScore: 40 },
-      ])
-      const standalone = migrated.practice.getPracticeHand('old-user', 'legacy-without-hand-id')
-      expect(standalone).toMatchObject({ status: 'partial', board: 'AsKd7c', actions: [], decisions: [], grade: null })
-      expect(migrated.practice.getPracticeSession('old-user', 'old-session')).toMatchObject({ handsCount: 2, movesCount: 2 })
-      const fresh = new Database(workbenchDbPath)
-      try {
-        expect(fresh.query('SELECT count(*) AS n FROM practice_legacy_decisions').get()).toEqual({ n: 3 })
-        expect(fresh.query(`SELECT grade, gto_score FROM practice_legacy_decisions WHERE legacy_id = 'legacy-without-hand-id'`).get())
-          .toEqual({ grade: 'best', gto_score: 100 })
-        expect(fresh.query('PRAGMA foreign_key_check').all()).toEqual([])
-      } finally {
-        fresh.close()
-      }
-    } finally {
-      migrated.close()
-    }
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
 })
 
 function withTempStorage(fn: (ctx: ReturnType<typeof createDrizzleStorageContext>, dir: string) => void) {
@@ -841,8 +796,8 @@ describe('Drizzle SQLite storage & multi-user isolation', () => {
             preflopActions: 'F-F-F-R2.5-F-C',
             board: 'Ts7h3s',
             historySpot: 1,
-          })?.spotKey,
-        ).toBe('Cash6mGeneral_6mNL50R50|100|F-F-F-R2.5-F-C|0|Ts7h3s')
+          }),
+        ).toBeNull()
       } finally {
         gtoReadCtx.close()
       }

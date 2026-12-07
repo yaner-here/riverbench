@@ -44,7 +44,7 @@ export function StudyNashConvStatus(handle: Handle<{ spot?: SpotSolutionModel; p
     const { nashConv, nashConvUnit } = studyNashConv(spot, copy.prizePoolPoints)
     const value = formatNashConv(nashConv, nashConvUnit)
     const offline = offlineNashConv(spot, copy)
-    const sampled = spot?.fullTreeEvidence?.algorithm === 'mccfr' || spot?.solverBackend === 'wasm_sampled_mccfr' || spot?.livePreflopEvidence
+    const sampled = spot?.fullTreeEvidence?.algorithm === 'mccfr' || spot?.solverBackend === 'wasm_sampled_mccfr'
     if (sampled && value === undefined && offline === undefined) return null
 
     const cached = spot?.gtoLibrarySource || spot?.exactPrecomputed

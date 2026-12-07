@@ -39,10 +39,10 @@ function localDb(run) {
 function seed(path, configs) {
   const db = new Database(path)
   try {
-    db.exec('CREATE TABLE solves (k TEXT PRIMARY KEY, result BLOB NOT NULL, at INTEGER NOT NULL);')
+    db.exec('CREATE TABLE solves (id INTEGER PRIMARY KEY AUTOINCREMENT, k TEXT NOT NULL UNIQUE, result BLOB NOT NULL, at INTEGER NOT NULL);')
     db.exec("CREATE TABLE training (x TEXT); INSERT INTO training VALUES ('fixture');")
     for (const cfg of configs) {
-      db.query('INSERT INTO solves VALUES (?,?,?)').run(key(cfg), payload, Date.now() + 1e9)
+      db.query('INSERT INTO solves (k,result,at) VALUES (?,?,?)').run(key(cfg), payload, Date.now() + 1e9)
     }
     db.exec('UPDATE solves SET at=2000000000000')
   } finally {
@@ -76,7 +76,7 @@ test('cached blob bytes and deterministic tied LRU survive restarts; touch outra
     }
   }))
 
-test('the legacy solve cache migrates to incrementing IDs while keeping keys and payloads', () =>
+test('the solve cache preserves incrementing IDs, keys and payloads across restarts', () =>
   localDb((path, createSolveCache) => {
     seed(path, ['seed-entry'])
     const readRows = () => {
@@ -316,10 +316,13 @@ test('manual trim counts compressed bytes and does not skip a newer oversized ro
 
 test('unexpected row count rolls back the entire trim transaction', () =>
   localDb((path) => {
-    seed(path, ['seed-entry'])
     const db = new Database(path)
     try {
-      db.query('INSERT INTO solves VALUES (NULL,?,?)').run(payload, 10)
+      // A malformed external table with a NULL key must not be partially trimmed.
+      db.exec('CREATE TABLE solves (k TEXT, result BLOB, at INTEGER)')
+      const insert = db.query('INSERT INTO solves VALUES (?,?,?)')
+      insert.run(key('seed-entry'), payload, 9)
+      insert.run(null, payload, 10)
       expect(trimSolveCache(path, 0).removeRows).toBe(2)
       expect(() => trimSolveCache(path, 0, { apply: true })).toThrow('trim was rolled back')
       expect(readSolveCacheStats(path).rows).toBe(2)

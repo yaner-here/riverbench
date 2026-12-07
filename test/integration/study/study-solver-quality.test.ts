@@ -208,22 +208,16 @@ test('compact reports real combination coverage and preserves sub-micro input we
 test('the browser method uses exactly the selected heads-up algorithm', () => {
   expect(postflopBrowserMethod('cfr_plus')).toEqual({ precisionMode: 'exact', compactAlgorithm: 'cfr_plus' })
   expect(postflopBrowserMethod('dcfr')).toEqual({ precisionMode: 'exact', compactAlgorithm: 'dcfr' })
-  expect(postflopBrowserMethod('fast')).toEqual({ precisionMode: 'fast' })
-  expect(postflopBrowserMethod('full-vanilla')).toBeUndefined()
+  expect(postflopBrowserMethod('full-cfr')).toBeUndefined()
 })
 
-test('legacy Compact CFR selections use DCFR and keep their per-street cache setting', () => {
+test('retired algorithm keys use the street default and preserve independent cache settings', () => {
   const settings = parseStudySolverSettings({
-    preflop: { algorithm: 'mccfr' },
-    flop: { algorithm: 'vanilla', cache: 'only' },
+    preflop: { algorithm: 'exact-vanilla' },
     turn: { algorithm: 'vanilla', cache: 'bypass' },
-    river: { algorithm: 'full-vanilla' },
   })
   expect(settings.preflop.algorithm).toBe('full-cfr-plus')
-  expect(settings.flop).toMatchObject({ algorithm: 'dcfr', cache: 'only' })
-  expect(settings.turn).toMatchObject({ algorithm: 'dcfr', cache: 'bypass' })
-  expect(postflopBrowserMethod(settings.turn.algorithm)).toEqual({ precisionMode: 'exact', compactAlgorithm: 'dcfr' })
-  expect(settings.river.algorithm).toBe('full-vanilla')
+  expect(settings.turn).toMatchObject({ algorithm: 'full-cfr', cache: 'bypass' })
 })
 
 test('a broad fast flop respects the configured iteration limit and ignores saved work multipliers', () => {

@@ -167,7 +167,7 @@ export function RangeStrategyImport(handle: Handle<RangeStrategyImportProps>) {
           ) : !strategies.length ? study ? (
             <p class="text-text-secondary">{text('我的策略为空', 'No saved strategies')}</p>
           ) : (
-            <a class="text-primary-main underline" href={routes.practice.section.href({ section: 'range' })}>
+            <a class="text-primary-main underline" href={routes.practice.section.href({ section: 'range-builder' })}>
               {text('到范围构建器保存策略', 'Save a strategy in the Range Builder')}
             </a>
           ) : renderCards(strategies, text('我的策略', 'My strategies'))}

@@ -10,8 +10,6 @@ import { GAME_MODES_CATALOG } from './baseline-gto-generator.ts'
 import { publishGtoLibrary } from './gto/publish-library.ts'
 
 const encoder = new TextEncoder()
-const r3 = (x: number) => Math.round(x * 1000) / 1000
-const r1 = (x: number) => Math.round(x * 10) / 10
 const sha256Hex = (buf: string | Uint8Array) => createHash('sha256').update(buf).digest('hex')
 const defaultDbPath = path.resolve(import.meta.dirname, '../data/gto-library.sqlite')
 
@@ -103,190 +101,17 @@ export interface OverlayCoverageSummary {
   elapsedMs: number
 }
 
-function maxCanonicalClassCombos(hc: string): number {
-  if (hc.length === 2) return 6
-  if (hc.endsWith('s')) return 4
-  return 12
-}
-
-/**
- * Normalizes joint-tree reach scalars from native `river-gto` batches into conditional
- * node range weights `[0, 1]` and combo counts across multi-branch preflop and postflop
- * trees without altering solver strategy probabilities (`probs`), `actionEvs`, `ev`, `eq`,
- * `eqr`, or `blockers`.
- */
 export function normalizeSolvedScenarioSpots(spots: GtoSpotPayload[]): GtoSpotPayload[] {
-  const normalizedByIndex = new Array<GtoSpotPayload>(spots.length)
-  const preflopIndicesByGroup = new Map<string, number[]>()
-
-  for (let i = 0; i < spots.length; i++) {
-    const raw = spots[i]!
-    // The converter already calculated the range weights and effective combo counts.
-    if (raw.solverSource === 'sampled_mccfr') {
-      if (raw.street !== 'preflop' || !normalizeSampleEvidence(raw.sampleEvidence)) {
-        throw new Error(`Invalid sampled preflop evidence for ${raw.spotKey}`)
+  return spots.map((spot) => {
+    if (spot.solverSource === 'sampled_mccfr') {
+      if (spot.street !== 'preflop' || !normalizeSampleEvidence(spot.sampleEvidence)) {
+        throw new Error(`Invalid sampled preflop evidence for ${spot.spotKey}`)
       }
-      normalizedByIndex[i] = { ...structuredClone(raw), exactPrecomputed: false }
-    } else if (raw.reachSource) {
-      normalizedByIndex[i] = { ...structuredClone(raw), exactPrecomputed: true, solverSource: 'native_cfr' }
+      return { ...structuredClone(spot), exactPrecomputed: false }
     }
-    if (raw.street === 'preflop') {
-      const gKey = `${raw.gametype}|${raw.depth}`
-      let list = preflopIndicesByGroup.get(gKey)
-      if (!list) {
-        list = []
-        preflopIndicesByGroup.set(gKey, list)
-      }
-      list.push(i)
-    }
-  }
-
-  for (const indices of preflopIndicesByGroup.values()) {
-    indices.sort((a, b) => spots[a]!.historySpot - spots[b]!.historySpot)
-    const processedInGroup: GtoSpotPayload[] = []
-
-    for (const idx of indices) {
-      const normalized = normalizedByIndex[idx]
-      if (normalized) {
-        processedInGroup.push(normalized)
-        continue
-      }
-      const spot: GtoSpotPayload = structuredClone(spots[idx]!)
-      spot.exactPrecomputed = true
-      spot.solverSource = 'native_cfr'
-      const cells = Object.values(spot.matrix)
-
-      let parentSpot: GtoSpotPayload | null = null
-      for (const prev of processedInGroup) {
-        if (prev.actorPos !== spot.actorPos || prev.spotKey === spot.spotKey) continue
-        const isPrefix =
-          prev.preflopActions === ''
-            ? spot.preflopActions.length > 0
-            : spot.preflopActions.startsWith(`${prev.preflopActions}-`)
-        if (!isPrefix) continue
-        if (!parentSpot || prev.preflopActions.length > parentSpot.preflopActions.length) {
-          parentSpot = prev
-        }
-      }
-
-      let priorActionCode: string | null = null
-      if (parentSpot) {
-        const suffix = parentSpot.preflopActions
-          ? spot.preflopActions.slice(parentSpot.preflopActions.length + 1)
-          : spot.preflopActions
-        priorActionCode = suffix.split('-')[0] ?? null
-      }
-
-      let activeCombosSum = 0
-      for (const cell of cells) {
-        if (cell.combos <= 0) {
-          cell.reach = 0
-          continue
-        }
-        if (priorActionCode && parentSpot) {
-          const parentCell = parentSpot.matrix[cell.hand]
-          const parentReach = parentCell?.reach ?? 1
-          const priorProb = parentCell?.probs[priorActionCode] ?? 0
-          cell.reach = r3(Math.min(1, Math.max(0.01, parentReach * priorProb)))
-        } else {
-          cell.reach = 1
-        }
-        activeCombosSum += cell.combos * cell.reach
-      }
-
-      if (spot.ploBuckets) {
-        let maxPloReach = 0
-        for (const pb of Object.values(spot.ploBuckets)) {
-          if (pb.combos > 0 && pb.reach > maxPloReach) maxPloReach = pb.reach
-        }
-        for (const pb of Object.values(spot.ploBuckets)) {
-          if (pb.combos <= 0) {
-            pb.reach = 0
-          } else if (priorActionCode && parentSpot?.ploBuckets?.[pb.hand]) {
-            const parentPb = parentSpot.ploBuckets[pb.hand]!
-            const pPrior = parentPb.probs[priorActionCode] ?? 0
-            pb.reach = r3(Math.min(1, Math.max(0.01, parentPb.reach * pPrior)))
-          } else if (maxPloReach > 0) {
-            pb.reach = r3(Math.min(1, Math.max(0.05, pb.reach / maxPloReach)))
-          } else {
-            pb.reach = 1
-          }
-        }
-      }
-
-      const comboScale = activeCombosSum > 0 ? activeCombosSum : spot.heroRangeCount
-      spot.heroRangeCount = Math.max(1, Math.round(comboScale))
-      for (const a of spot.actions) {
-        a.combosCount = Math.round(a.totalFreq * comboScale)
-      }
-      for (const b of spot.breakdown) {
-        b.combos = r1((b.pct / 100) * comboScale)
-      }
-
-      processedInGroup.push(spot)
-      normalizedByIndex[idx] = spot
-    }
-  }
-
-  for (let i = 0; i < spots.length; i++) {
-    if (normalizedByIndex[i]) continue
-    const spot: GtoSpotPayload = structuredClone(spots[i]!)
-    spot.exactPrecomputed = true
-    spot.solverSource = 'native_cfr'
-    const cells = Object.values(spot.matrix)
-
-    let maxReach = 0
-    for (const cell of cells) {
-      if (cell.combos > 0 && cell.reach > maxReach) maxReach = cell.reach
-    }
-    let activeCombosSum = 0
-    for (const cell of cells) {
-      if (cell.combos <= 0) {
-        cell.reach = 0
-        continue
-      }
-      if (maxReach > 0) {
-        cell.reach = r3(Math.min(1, Math.max(0.01, cell.reach / maxReach)))
-      } else {
-        cell.reach = r3(Math.min(1, cell.combos / maxCanonicalClassCombos(cell.hand)))
-      }
-      activeCombosSum += cell.combos * cell.reach
-    }
-
-    if (spot.ploBuckets) {
-      let maxPloReach = 0
-      for (const pb of Object.values(spot.ploBuckets)) {
-        if (pb.combos > 0 && pb.reach > maxPloReach) maxPloReach = pb.reach
-      }
-      for (const pb of Object.values(spot.ploBuckets)) {
-        if (pb.combos <= 0) pb.reach = 0
-        else if (maxPloReach > 0) pb.reach = r3(Math.min(1, Math.max(0.01, pb.reach / maxPloReach)))
-        else pb.reach = 1
-      }
-    }
-
-    let maxComboWeight = 0
-    for (const c of spot.combos) {
-      if (c.weight > maxComboWeight) maxComboWeight = c.weight
-    }
-    if (maxComboWeight > 0) {
-      for (const c of spot.combos) {
-        c.weight = r3(Math.min(1, Math.max(0.01, c.weight / maxComboWeight)))
-      }
-    }
-
-    const comboScale = spot.heroRangeCount > 0 ? spot.heroRangeCount : Math.max(1, Math.round(activeCombosSum))
-    for (const a of spot.actions) {
-      a.combosCount = Math.round(a.totalFreq * comboScale)
-    }
-    for (const b of spot.breakdown) {
-      b.combos = r1((b.pct / 100) * comboScale)
-    }
-
-    normalizedByIndex[i] = spot
-  }
-
-  return normalizedByIndex
+    if (!spot.reachSource) throw new Error(`Missing range reach source for ${spot.spotKey}`)
+    return { ...structuredClone(spot), exactPrecomputed: true, solverSource: 'native_cfr' }
+  })
 }
 
 export function discoverNativeResultDirs(exportsRoot = path.resolve(import.meta.dirname, '../exports')): string[] {

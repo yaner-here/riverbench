@@ -177,8 +177,7 @@ describe('Global Shell, Auth Gate, Dashboard & User Settings SSR + APIs', () => 
           body: JSON.stringify({ dashboardTilesJson: legacyOrder }),
         }),
       )
-      expect(putRes.status).toBe(200)
-      expect(await putRes.json()).toMatchObject({ dashboardTilesJson: legacyOrder })
+      expect(putRes.status).toBe(404)
 
       const customOrder = ['PracticeTrainer', 'StudySolutions_lib', 'UserAppearance']
       const patchRes = await app.fetch(
@@ -189,10 +188,10 @@ describe('Global Shell, Auth Gate, Dashboard & User Settings SSR + APIs', () => 
         }),
       )
       expect(patchRes.status).toBe(200)
-      const legacyRead = await app.fetch(new Request('http://127.0.0.1/account/settings/', {
+      const read = await app.fetch(new Request('http://127.0.0.1/accounts/settings/', {
         headers: { Cookie: setCookie },
       }))
-      expect(await legacyRead.json()).toMatchObject({ dashboardTilesJson: JSON.stringify(customOrder) })
+      expect(await read.json()).toMatchObject({ dashboardTilesJson: JSON.stringify(customOrder) })
 
       const shortcutsRes = await app.fetch(
         new Request('http://127.0.0.1/poker/shortcuts/available-shortcuts/', {
@@ -315,7 +314,7 @@ describe('Global Shell, Auth Gate, Dashboard & User Settings SSR + APIs', () => 
 
       for (const [path, method, locale] of [
         ['/accounts/settings/', 'PATCH', 'ja'],
-        ['/account/settings/', 'PUT', null],
+        ['/accounts/settings/', 'PATCH', null],
       ] as const) {
         const rejected = await app.fetch(new Request(`http://127.0.0.1${path}`, {
           method,

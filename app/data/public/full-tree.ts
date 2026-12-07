@@ -1,10 +1,10 @@
 import { Arena, jsCardToNative, nativeCardToJs, readLastWasmError, readWasmOutputString, WASM_STOP_LABELS, withGtoFullTreeProgress, type CompactSolveRow, type GtoWasmExports, type SpotWasmExports, type WasmSolveTrace, type WasmStopReason, type WasmTraceReceiver } from './wasm-solver.ts'
 
-export type FullTreeAlgorithm = 'vanilla' | 'cfr_plus' | 'dcfr'
+export type FullTreeAlgorithm = 'cfr' | 'cfr_plus' | 'dcfr'
 export type StudyRangeSource = 'independent' | 'parent-action'
 export type StudySeatRanges = Readonly<Record<string, string>>
 export const FULL_TREE_LABELS = {
-  vanilla: '全树 CFR', cfr_plus: '全树 CFR+', dcfr: '全树 DCFR',
+  cfr: '全树 CFR', cfr_plus: '全树 CFR+', dcfr: '全树 DCFR',
 } as const satisfies Record<FullTreeAlgorithm, string>
 
 export interface FullTreeBudget {
@@ -65,7 +65,7 @@ export interface FullTreePlan {
 }
 
 export interface FullTreeResult {
-  engine: 'cpp17'
+  engine: 'cpp23'
   algorithm: FullTreeAlgorithm | 'mccfr'
   iterations: number
   stopReason: WasmStopReason
@@ -148,7 +148,7 @@ export function solveSpotPolicy(plan: SpotPolicyPlan, wasm: SpotWasmExports, onP
     const outputJson = readWasmOutputString(wasm, wasmTrace)
     if (wasmTrace) wasmTrace.outputJson = outputJson
     const result = JSON.parse(outputJson) as Omit<SpotPolicyResult, 'elapsedMs'>
-    if (result.engine !== 'cpp17' || result.algorithm !== plan.backend || !Array.isArray(result.rows) || !result.rows.length ||
+    if (result.engine !== 'cpp23' || result.algorithm !== plan.backend || !Array.isArray(result.rows) || !result.rows.length ||
       !(result.stopReason === 'completed' || Object.hasOwn(WASM_STOP_LABELS, result.stopReason))) {
       throw new Error('C++23 WASM 没有返回当前模型的根节点策略。')
     }

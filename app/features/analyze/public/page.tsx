@@ -50,14 +50,14 @@ const RAIL_ITEMS: ReadonlyArray<{
   href: () => string
   badge?: boolean
 }> = [
-  { id: 'hands', icon: 'hands', href: () => routes.analyze.v4Hands.href({ tab: 'table' }) },
+  { id: 'hands', icon: 'hands', href: () => routes.analyze.section.href({ section: 'hands' }) },
   {
     id: 'reports',
     icon: 'gtoReports',
     href: () => routes.analyze.section.href({ section: 'reports' }),
     badge: true,
   },
-  { id: 'uploads', icon: 'uploads', href: () => routes.analyze.v4UploadsAll.href() },
+  { id: 'uploads', icon: 'uploads', href: () => routes.analyze.section.href({ section: 'uploads' }) },
 ]
 
 export const AnalyzePage = clientEntry(
@@ -1216,7 +1216,7 @@ export const AnalyzePage = clientEntry(
                   filters = { ...filters, batchId }
                   draftFilters = structuredClone(filters)
                   page = 1
-                  navigateToSection('hands', `${routes.analyze.v4Hands.href({ tab: 'table' })}?batchId=${encodeURIComponent(batchId)}`)
+                  navigateToSection('hands', `${routes.analyze.section.href({ section: 'hands' })}?batchId=${encodeURIComponent(batchId)}`)
                 }}
                 onImportDemo={() => {
                   void handleImportDemo()

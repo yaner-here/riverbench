@@ -56,10 +56,10 @@ export function StudySolverSettingsDialog(handle: Handle<{
         .find(checked)!.value as keyof typeof STUDY_PRIMARY_ALGORITHMS
       const compact = control('compact'), sampling = control('sampling')
       if (!defaults) {
-        if (primary === 'vanilla' || changed === sampling && sampling.checked) compact.checked = false
+        if (primary === 'cfr' || changed === sampling && sampling.checked) compact.checked = false
         if (changed === compact && compact.checked) sampling.checked = false
       }
-      compact.disabled = primary === 'vanilla' || !checked(compact) && !handle.props.canCompact(street)
+      compact.disabled = primary === 'cfr' || !checked(compact) && !handle.props.canCompact(street)
       const help = form.querySelector<HTMLElement>(`#study-${street}-sampled-nash-conv-help`)
       if (help) help.hidden = !checked(sampling)
       return studyAlgorithmKey(primary, checked(compact), checked(sampling))
@@ -138,7 +138,7 @@ export function StudySolverSettingsDialog(handle: Handle<{
                         <dt>
                           <label class="rw-solver-setting-card" data-tst={`study-${street}-compact`}>
                             <input type="checkbox" name={`${street}-compact`} defaultChecked={options.compact}
-                              disabled={options.primary === 'vanilla' || !options.compact && !handle.props.canCompact(street)}
+                              disabled={options.primary === 'cfr' || !options.compact && !handle.props.canCompact(street)}
                               aria-describedby={`study-${street}-compact-help`} />
                             <span>Compact</span>
                           </label>

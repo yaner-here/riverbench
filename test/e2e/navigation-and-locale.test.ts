@@ -213,7 +213,7 @@ describe('Workspace navigation and language', () => {
         expect(await browser.eval(summaryLabel)).toBe(`${evidenceLabel} · UTG / BTN / SB / BB`)
         expect(await browser.eval(`document.querySelector('[data-tst="matrix-action-frequency-C"]')?.textContent`)).toBe('25.0%')
 
-        await browser.navigate(`${ctx.baseUrl}/solutions/plo?variant=plo4`)
+        await browser.navigate(`${ctx.baseUrl}/study/plo?variant=plo4`)
         expect(await browser.eval(`document.querySelector('[data-tst="plo-custom-board"]')?.textContent.trim()`)).toBe(customRiver)
         expect(await browser.eval(`document.querySelector('[data-tst="plo-preset-pre-utg"]')?.textContent.trim()`)).toBe(`${preflop} · UTG RFI`)
       }
@@ -354,7 +354,7 @@ describe('Workspace navigation and language', () => {
     }
 
     await browser.setViewport(1440, 900)
-    await browser.navigate(`${ctx.baseUrl}/study/study?board=AsKd7c`)
+    await browser.navigate(`${ctx.baseUrl}/study/strategy?board=AsKd7c`)
     await browser.clickSelector('[data-tst="board_picker_opener"]')
     await browser.clickSelector('[data-tst="board-picker-slot-0"]')
     expect(await browser.eval(`document.querySelectorAll('[data-tst="board-picker-deck-grid"] button').length`)).toBe(52)

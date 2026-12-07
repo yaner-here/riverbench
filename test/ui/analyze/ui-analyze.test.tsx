@@ -30,16 +30,12 @@ async function renderHtml(node: RemixNode) {
 
 describe('Analyze Workspace SSR & UI parity', () => {
   test('all canonical Analyze routes render 200 with unified 3-item left rail, active aria-current, and merged reports view', async () => {
-    const railHrefs = ['/analyze/v4/hands/table', '/analyze/reports', '/analyze/v4/uploads/all']
+    const railHrefs = ['/analyze/hands', '/analyze/reports', '/analyze/uploads']
     const cases: Array<[string, string, string, boolean]> = [
-      ['/analyze/v4/hands/table', '/analyze/v4/hands/table', '手牌', false],
-      ['/analyze/v4/hands/results', '/analyze/reports', '分析报告', true],
-      ['/analyze/v4/hands/stats', '/analyze/reports', '分析报告', true],
+      ['/analyze/hands', '/analyze/hands', '手牌', false],
       ['/analyze/reports/general/preflop/VPIP', '/analyze/reports', '分析报告', true],
-      ['/analyze/results', '/analyze/reports', '分析报告', true],
-      ['/analyze/stats', '/analyze/reports', '分析报告', true],
       ['/analyze/reports', '/analyze/reports', '分析报告', true],
-      ['/analyze/v4/uploads/all', '/analyze/v4/uploads/all', '上传', false],
+      ['/analyze/uploads', '/analyze/uploads', '上传', false],
     ]
 
     for (const [url, activeHref, label, isUnifiedReports] of cases) {

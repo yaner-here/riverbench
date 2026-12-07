@@ -98,7 +98,7 @@ import { StudyGameModeDialog, type GameModeOption } from './game-modes/game-mode
 import { StudySolverSettingsDialog } from './solver/settings-dialog.tsx'
 import { studyFoldSettlement } from './spot/fold-settlement.ts'
 import { cashStudyRake } from '../../../data/public/cash-study-rake.ts'
-import { studyHoldemPresetRange, usesNl25StudyPresets, usesStudyOpeningCharts } from '../../../data/public/study-holdem-ranges.ts'
+import { usesStudyOpeningCharts } from '../../../data/public/study-holdem-ranges.ts'
 import { NL25_SB_COMPLETE_PROFILE } from '../../../data/public/nl25-game-modes.ts'
 import { boardStreet, customHoldemSolveUnavailable, holdemStudyMethod, usesSeatRanges } from './solver/holdem-method.ts'
 import { solveStudyPloSpot } from './omaha/solver.ts'
@@ -162,7 +162,6 @@ export const StudyPage = clientEntry(
     let loadingSpot = false
     let solvingCfr = false
     let solveProgress = 0
-    let livePreflopSampling = false
     let solverSettings = parseStudySolverSettings(null)
     let statusMessage = studyCopy(locale()).loadingNode
 
@@ -330,7 +329,6 @@ export const StudyPage = clientEntry(
         cfrAbortController = null
       }
       solvingCfr = false
-      livePreflopSampling = false
       flushCfrProgressDom()
       if (nextStatus !== undefined) {
         ++requestSeq
@@ -391,7 +389,6 @@ export const StudyPage = clientEntry(
       reason: string,
       cacheKeyToSave?: string,
       describeFailure?: (err: unknown) => string,
-      livePreflop = false,
       cacheMissMessage?: string,
     ) => {
       cancelActiveCfr()
@@ -403,7 +400,6 @@ export const StudyPage = clientEntry(
       cfrAbortController = ctrl
       loadingSpot = false
       solvingCfr = true
-      livePreflopSampling = livePreflop
       solveProgress = 0
       statusMessage = reason
       flushCfrProgressDom()
@@ -431,7 +427,6 @@ export const StudyPage = clientEntry(
         if (seq === requestSeq) {
           if (cfrAbortController === ctrl) cfrAbortController = null
           solvingCfr = false
-          livePreflopSampling = false
           flushCfrProgressDom()
           void handle.update()
         }
@@ -443,13 +438,12 @@ export const StudyPage = clientEntry(
       algorithm: FullTreeAlgorithm,
       budget: FullTreeBudget,
       reason: string,
-      { cacheKey, locks, rangeInput, parent, policy = 'bypass', sampling = true, published = false, cacheMissMessage }: {
+      { cacheKey, locks, rangeInput, parent, policy = 'bypass', sampling = true, cacheMissMessage }: {
         parent?: SpotSolutionModel
         rangeInput: () => StudyRangeInput
         cacheMissMessage?: string
         policy?: CachePolicy
         sampling?: boolean
-        published?: boolean
         cacheKey?: string
         locks?: readonly NodelockEntry[]
       },
@@ -458,7 +452,7 @@ export const StudyPage = clientEntry(
         const input = rangeInput()
         const customInputs = JSON.stringify(customSeatRanges[preview.street])
         const request = prepareTableSolve(preview, { policy, algorithm, budget, sampling, locks: locks ? [...locks] : undefined,
-          lockSource: locks?.length ? preview : undefined, acceptPublishedProfile: published,
+          lockSource: locks?.length ? preview : undefined,
           seatRanges: input.ranges, parentId: input.kind === 'parent-action' ? input.parentId : undefined })
         const seatRanges = request.fullTree.ranges
         const solved = await gtoSolver.solve(request, { signal, onProgress,
@@ -467,7 +461,7 @@ export const StudyPage = clientEntry(
         appliedSeatRanges.set(solved, { input: { ...input, ranges: seatRanges }, customInputs, parent })
         if (locks?.length) fullTreeLockSource = solved
         return solved
-      }, reason, cacheKey, (error) => error instanceof Error ? error.message : String(error), false, cacheMissMessage)
+      }, reason, cacheKey, (error) => error instanceof Error ? error.message : String(error), cacheMissMessage)
     }
 
     const runCfrForSpot = (
@@ -485,7 +479,6 @@ export const StudyPage = clientEntry(
         cacheKeyToSave?: string
         continuation?: SolverCursor
         policy?: CachePolicy
-        published?: boolean
         customActions?: BrowserSolveRequest['customActions']
       },
     ): Promise<void> => {
@@ -573,7 +566,7 @@ export const StudyPage = clientEntry(
         ? copy.postflop[method.compactAlgorithm] : copy.solveStatus.fastMethod
       return solveStudySpot(async (onProgress, signal, runs) => {
         return gtoSolver.solve({ location: { ...spotMeta, board: req.board }, model: request,
-          continuation: meta?.continuation, policy: meta?.policy ?? 'bypass', acceptPublishedProfile: meta?.published ?? false, potType: spotMeta.potType,
+          continuation: meta?.continuation, policy: meta?.policy ?? 'bypass', potType: spotMeta.potType,
         }, { onProgress, signal,
           onWasmTrace: (wasm, workerInput) => {
             const seatRanges = { [oopSeat]: workerInput.oopRange, [ipSeat]: workerInput.ipRange }
@@ -679,8 +672,6 @@ export const StudyPage = clientEntry(
       const startingLine = preflopInput(handProg)
       const seatRanges = studyHoldemSeatRanges(handProg, customSeatRanges, rangeContext, startingLine)
       const customSolve = custom || handProg.currentActivePositions.some((seat) => Boolean(customSeatRanges[street][seat]?.trim()))
-      const usePresetInputs = usesNl25StudyPresets(rangeContext) &&
-        handProg.currentActivePositions.some((seat) => studyHoldemPresetRange(handProg.preflop, seat, rangeContext))
       const method = holdemStudyMethod(handProg, settings, street, customSolve)
       const fullTree = 'algorithm' in method ? method.algorithm : undefined
       const streetStatus = streetStatusFromProgression(boardCards.length, handProg)
@@ -753,7 +744,7 @@ export const StudyPage = clientEntry(
       const location = { gametype, depth, board, preflopActions, flopActions, turnActions, riverActions, historySpot }
       const continuation = fullTree && findStudyContinuation(appliedSeatRanges, previousSpot, location, handProg, customSeatRanges[street])
       const cacheKey = cachePolicy === 'prefer' && !customSolve && !continuation
-        ? `cpp17|${gametype}|${depth}|${preflopActions}|${flopActions}|${turnActions}|${riverActions}|${historySpot}|${board}|${locksKey}|${algorithm}|${wasmBudget.iterations ?? ''}|${nashConvKey}|${street === 'preflop' ? rangeStart ?? '' : ''}`
+        ? `cpp23|${gametype}|${depth}|${preflopActions}|${flopActions}|${turnActions}|${riverActions}|${historySpot}|${board}|${locksKey}|${algorithm}|${wasmBudget.iterations ?? ''}|${nashConvKey}|${street === 'preflop' ? rangeStart ?? '' : ''}`
         : undefined
       const createCurrentNodePreview = () => createStudySpotPreview(location, handProg)
       const showUnavailable = (message: string) => {
@@ -761,8 +752,6 @@ export const StudyPage = clientEntry(
         statusMessage = message
         void handle.update()
       }
-      const acceptsPublishedProfile = (policy?: CachePolicy) => !customSolve && (!usePresetInputs || policy === 'only') &&
-        wasmBudget.iterations === undefined && wasmBudget.nashConvTarget === undefined && wasmBudget.maxSeatGainTarget === undefined
       const solveFullTreeNode = (algorithm: FullTreeAlgorithm, policy?: CachePolicy) => {
         const preview = createCurrentNodePreview()
         const lockPreview = method.kind === 'sampled' && customSolve && customDraft.locks.length
@@ -775,7 +764,7 @@ export const StudyPage = clientEntry(
         if (lockPreview) fullTreeLockSource = lockPreview
         return runStudyFullTree(lockPreview ?? preview, algorithm, wasmBudget, reason, {
           sampling, cacheKey, cacheMissMessage: method.kind === 'unavailable' && cachePolicy !== 'only' ? studyCopy(locale()).solveStatus[method.reason] : undefined,
-          policy, published: !customSolve,
+          policy,
           locks: lockPreview ? customDraft.locks : undefined,
           parent: continuation?.parent,
           rangeInput: continuation?.rangeInput ?? (() => {
@@ -806,7 +795,7 @@ export const StudyPage = clientEntry(
               facingBetBb: handProg.facingBetBb,
             },
           }, {
-            policy, published: acceptsPublishedProfile(policy),
+            policy,
             displayPotBb: handProg.currentPotBb || pot,
             displayStackBb: handProg.actorStackBeforeBb || stack,
             reason,
@@ -835,7 +824,7 @@ export const StudyPage = clientEntry(
           facingBetBb: handProg.facingBetBb,
         }
         return runCfrForSpot({ node }, {
-          continuation, policy, published: acceptsPublishedProfile(policy), actorPos, villainPos, numOpponents,
+          continuation, policy, actorPos, villainPos, numOpponents,
           displayPotBb: handProg.currentPotBb,
           displayStackBb: handProg.actorStackBeforeBb,
           potType: locked ? 'Nodelocked CFR' : handProg.potType,
@@ -873,7 +862,7 @@ export const StudyPage = clientEntry(
       if (fullTree) await solveFullTreeNode(fullTree, cachePolicy)
       else if (method.kind === 'unavailable' && cachePolicy !== 'bypass') {
         // A stored strategy can still be inspected when this live method cannot run.
-        await solveFullTreeNode(fullTreeAlgorithm(settings.algorithm) ?? 'vanilla', 'only')
+        await solveFullTreeNode(fullTreeAlgorithm(settings.algorithm) ?? 'cfr', 'only')
       } else await solvePostflopNode(cachePolicy)
     }
 
@@ -1554,7 +1543,7 @@ export const StudyPage = clientEntry(
       if (!activeSpot) return
       const canLockSampled = activeSpot.street !== 'preflop' && Boolean(activeSpot.fullTreeEvidence?.sampledStudy)
       if (!canLockSampled && (activeSpot.fullTreeEvidence || fullTreeAlgorithm(solverSettings[activeSpot.street].algorithm))) return
-      if (!isPlo && (spot.preflopActionPreview || spot.sampleEvidence || spot.livePreflopEvidence)) return
+      if (!isPlo && (spot.preflopActionPreview || spot.sampleEvidence)) return
       const { actions } = activeSpot
       if (!actions.length) return
       const sum = actions.reduce((total, action) => total + Math.max(0, percentages[action.code] ?? 0), 0)
@@ -1594,7 +1583,7 @@ export const StudyPage = clientEntry(
     }
 
     const openRangeExport = () => {
-      if (spot.preflopActionPreview || (isMultiwayPreflop() && !spot.sampleEvidence && !spot.livePreflopEvidence &&
+      if (spot.preflopActionPreview || (isMultiwayPreflop() && !spot.sampleEvidence &&
         !spot.fullTreeEvidence && spot.solverBackend !== 'wasm_fast_cfr')) return
       const spacedBoard = parseBoardCards(spot.board)
         .map((c) => c.code)
@@ -1877,7 +1866,7 @@ export const StudyPage = clientEntry(
       const isRangeView = matrixView === 'ranges'
       const displayedProgress = solvingCfr ? solveProgress : 100
 
-      // ==================== MAIN STUDY SOLUTION WORKSPACE (/solutions, /study/*) ====================
+      // ==================== MAIN STUDY SOLUTION WORKSPACE (/study/*) ====================
       const activeModeObj = gameModes.find((m) => m.id === gametype) ?? DEFAULT_GAME_MODES[0]!
       const activePlayersCount = activeModeObj.players ?? inferPlayersCountFromGametype(gametype)
       const activeBoardStr = initializedBrowser ? board : spot.board
@@ -1901,8 +1890,7 @@ export const StudyPage = clientEntry(
       const preflopAnalysis = handProg.preflop
       const multiwayPreflop = boardCardsList.length === 0 && preflopAnalysis.activePositions.length >= 3
       const sampleEvidence = boardCardsList.length === 0 ? spot.sampleEvidence : undefined
-      const livePreflopEvidence = boardCardsList.length === 0 ? spot.livePreflopEvidence : undefined
-      const sampledPositions = sampleEvidence?.livePositions ?? livePreflopEvidence?.livePositions
+      const sampledPositions = sampleEvidence?.livePositions
       const actionPreview = Boolean(spot.preflopActionPreview)
       const fullTreeEvidence = spot.fullTreeEvidence
       const currentStreet = boardStreet(boardCardsList.length)
@@ -1935,7 +1923,7 @@ export const StudyPage = clientEntry(
         spot.board.toLowerCase() === activeBoardStr.toLowerCase() && spot.historySpot === historySpot &&
         spot.preflopActions === effectivePreflopActions && spot.flopActions === effectiveFlopActions &&
         spot.turnActions === effectiveTurnActions && spot.riverActions === effectiveRiverActions ? spot : undefined
-      const showSolveProgress = !livePreflopSampling && (solvingCfr || (showDecisionDetails && !multiwayPreflop))
+      const showSolveProgress = solvingCfr || (showDecisionDetails && !multiwayPreflop)
       const showPostflopWorkspace = boardCardsList.length >= 3 && !currentStreetStatus.closed
       const matrixOptionsAvailable = showStrategyDetails || showPostflopWorkspace
       const nodelockModeSupported = (!fullTreeSelected && !fullTreeEvidence) ||
@@ -2433,7 +2421,6 @@ export const StudyPage = clientEntry(
                 displayedProgress={displayedProgress}
                 showSolveProgress={showSolveProgress}
                 solvingCfr={solvingCfr}
-                livePreflopSampling={livePreflopSampling}
                 fullTreeSolving={fullTreeSolving}
                 cancelActiveCfr={cancelActiveCfr}
                 practiceHref={practiceHref}
@@ -2487,23 +2474,6 @@ export const StudyPage = clientEntry(
 
             <div class="flex flex-col gap-2.5 min-w-0" data-tst="study-controls">
               <div class="rw-surface flex flex-col min-w-0">
-                {livePreflopEvidence ? (
-                  <details class="border-b border-white/10 px-3 py-2 text-[11px] text-text-secondary" data-tst="study-live-preflop-evidence">
-                    <summary class="cursor-pointer text-text-primary">{copy.sampling.live} · {livePreflopEvidence.livePositions.join(' / ')}</summary>
-                    <dl class="grid gap-1 pt-2">
-                      <div><dt class="inline font-semibold">{copy.sampling.continuation}{' '}</dt><dd class="inline">{livePreflopEvidence.terminalDecision
-                        ? copy.sampling.terminal : copy.sampling.halfPot}</dd></div>
-                      <div><dt class="inline font-semibold">{copy.sampling.rangesBySeat}{' '}</dt><dd class="inline">{Object.entries(livePreflopEvidence.rangeSources)
-                        .map(([pos, source]) => `${pos} ${copy.sampling.ranges[source]}`).join(' · ')}</dd></div>
-                      <div><dt class="inline font-semibold">{copy.sampling.iterationsPerSeed}{' '}</dt><dd class="inline">
-                        {livePreflopEvidence.trainingIterations} / {livePreflopEvidence.evaluationIterations}
-                        {' · '}{copy.sampling.seeds}{' '}{livePreflopEvidence.seeds.join(copy.sampling.seedSeparator)}
-                      </dd></div>
-                      <div><dt class="inline font-semibold">{copy.sampling.stableCoverage}{' '}</dt><dd class="inline">{(livePreflopEvidence.stableMass * 100).toFixed(1)}%</dd></div>
-                      {livePreflopEvidence.evUnit === 'prize' ? <div>{copy.sampling.prizeBaseline}</div> : null}
-                    </dl>
-                  </details>
-                ) : null}
                 {sampleEvidence ? (
                   <details class="border-b border-white/10 px-3 py-2 text-[11px] text-text-secondary" data-tst="study-sampled-evidence">
                     <summary class="cursor-pointer text-text-primary">{copy.sampling.offline} · {sampleEvidence.livePositions.join(' / ')}</summary>

@@ -124,7 +124,7 @@ namespace {
     };
     void output(const SolveResult &r, const Problem &p, const SolveOptions &options, const std::optional<SolveTiming> &timing = std::nullopt) {
         auto &ev = r.evaluation;
-        std::cout << "{\"mode\":" << quote(r.mode == Mode::compact ? "compact" : "full_tree") << ",\"variant\":" << quote(variant_name(p.variant)) << ",\"algorithm\":" << quote(riverbench::solver::algorithm_name(r.algorithm, "cfr"))
+        std::cout << "{\"mode\":" << quote(r.mode == Mode::compact ? "compact" : "full_tree") << ",\"variant\":" << quote(variant_name(p.variant)) << ",\"algorithm\":" << quote(riverbench::solver::algorithm_name(r.algorithm))
                   << ",\"utility_unit\":" << quote(r.utility_unit == UtilityUnit::chips ? "chips" : "prize") << ",\"iterations\":" << r.iterations_completed << ",\"nodes\":" << r.nodes << ",\"work\":" << r.work << ",\"joint_hands\":" << r.joint_hands
                   << ",\"policy_cells\":" << r.policy_cells << ",\"expected_utility_by_seat\":";
         array_(ev.expected_utility_by_seat, [](auto v) { std::cout << v; });
@@ -241,7 +241,7 @@ int main(int argc, char **argv) {
         }
         require(argc >= 2, "usage: river-gto --help");
         const std::string cmd = argv[1];
-        if(cmd == "solve-spot" || cmd == "study") {
+        if(cmd == "solve-spot") {
             require(argc == 4, "usage: river-gto solve-spot MODEL TRACE");
             return solve_spot(argv[2], argv[3]);
         }

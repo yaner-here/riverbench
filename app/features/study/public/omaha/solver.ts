@@ -52,7 +52,7 @@ export async function solveStudyPloSpot(
   const edited = seatRanges && Object.values(seatRanges).some((range) => range.trim())
   const { solveStatus } = studyCopy(locale)
   const method = studyLiveMethod(settings, { canSample: true, canSolveHeadsUp: false })
-  const algorithm = 'algorithm' in method ? method.algorithm : 'vanilla'
+  const algorithm = 'algorithm' in method ? method.algorithm : 'cfr'
   if (locks?.length && (!previousSpot || Object.entries(meta).some(([key, value]) => key in previousSpot && previousSpot[key as keyof typeof previousSpot] !== value))) {
     throw new Error(studyPloCopy(locale).changedNode)
   }

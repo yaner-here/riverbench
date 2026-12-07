@@ -25,7 +25,7 @@ test.skipIf(!findBrowserExecutable())('Practice batch brush paints with the curr
       (weight) => [weight.previousElementSibling.textContent, weight.textContent],
     ))`)
 
-    await cdp.navigate(new URL('/practice/range', server.url).href)
+    await cdp.navigate(new URL('/practice/range-builder', server.url).href)
     await select('range_table_cell_0_0')
     await cdp.clickSelector(`${tst('gwbtn_painter')} button:nth-child(2)`)
     await cdp.clickSelector('[role="group"][aria-label="画笔频率权重"] button:nth-child(3)')
@@ -95,7 +95,7 @@ test.skipIf(!findBrowserExecutable())('Practice omits unverified UTG 100 BB refe
     const tst = (name: string) => `[data-tst="${name}"]`
     const select = (name: string) => cdp.clickSelector(tst(name))
     const openReference = async () => {
-      await cdp.navigate(new URL('/practice/range', server.url).href)
+      await cdp.navigate(new URL('/practice/range-builder', server.url).href)
       await select('range-editor-view-gto')
       const deadline = Date.now() + 8_000
       while (Date.now() < deadline) {
@@ -240,7 +240,7 @@ test.skipIf(!findBrowserExecutable())('Practice compares the live draft and prev
     ]
     const readScore = () => cdp.eval<string | undefined>(control('range-editor-assessment-score') + '?.textContent.trim()')
 
-    const practiceUrl = new URL('/practice/range', server.url).href
+    const practiceUrl = new URL('/practice/range-builder', server.url).href
     // The first route render compiles the shared client entry before CDP navigation.
     const warmup = await app.fetch(new Request(practiceUrl))
     await warmup.text()

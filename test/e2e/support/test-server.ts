@@ -11,7 +11,6 @@ import { openGtoLibrarySqlite } from '../../../app/data/storage/drizzle/connecti
 import { gtoFlopReports, gtoGameModes, gtoNodes } from '../../../app/data/storage/drizzle/gto-schema.ts'
 import { createDrizzleStorageContext } from '../../../app/data/storage/index.ts'
 import { createAppRouter } from '../../../app/router.ts'
-import { livePreflopAncestors } from '../../fixtures/live-preflop.ts'
 import { practiceHandWrite } from '../../fixtures/practice-hand.ts'
 
 export async function seedAndStartTestServer() {
@@ -161,13 +160,6 @@ export async function seedAndStartTestServer() {
       }
       gtoSeed.db.insert(gtoNodes).values({
         ...spot,
-        payloadZstd: Buffer.from(Bun.zstdCompressSync(new TextEncoder().encode(JSON.stringify(payload)))),
-      }).run()
-    }
-
-    for (const payload of livePreflopAncestors()) {
-      gtoSeed.db.insert(gtoNodes).values({
-        ...payload,
         payloadZstd: Buffer.from(Bun.zstdCompressSync(new TextEncoder().encode(JSON.stringify(payload)))),
       }).run()
     }

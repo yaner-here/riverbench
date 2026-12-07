@@ -24,10 +24,23 @@ function ensureParentDir(dbPath: string) {
 export function openWorkbenchSqlite(dbPath: string): { sqlite: Database; db: WorkbenchDb } {
   ensureParentDir(dbPath)
   const sqlite = new Database(dbPath, { create: true })
-  sqlite.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;')
-  const db = drizzle(sqlite, { schema })
-  migrate(db, { migrationsFolder: WORKBENCH_MIGRATIONS })
-  return { sqlite, db }
+  try {
+    if (sqlite.query("SELECT 1 FROM sqlite_schema WHERE name='users' AND NOT EXISTS (SELECT 1 FROM pragma_table_info('practice_drills') WHERE name='preset_key')").get()) {
+      throw new Error('Unsupported Workbench database schema. Use a new database path.')
+    }
+    sqlite.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;')
+    const db = drizzle(sqlite, { schema })
+    migrate(db, { migrationsFolder: WORKBENCH_MIGRATIONS })
+    return { sqlite, db }
+  } catch (error) {
+    sqlite.close()
+    throw error
+  }
+}
+
+function validateGtoSchema(sqlite: Database) {
+  sqlite.query('SELECT mode_key FROM gto_game_modes LIMIT 0').all()
+  sqlite.query('SELECT model_id FROM gto_model_solutions LIMIT 0').all()
 }
 
 function openWritableGtoLibrary(dbPath: string): { sqlite: Database; db: GtoDb } {
@@ -35,6 +48,9 @@ function openWritableGtoLibrary(dbPath: string): { sqlite: Database; db: GtoDb }
   const sqlite = new Database(dbPath, { create: true, readwrite: true })
   try {
     sqlite.exec(GTO_BUSY_TIMEOUT)
+    if (sqlite.query("SELECT 1 FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' LIMIT 1").get()) {
+      validateGtoSchema(sqlite)
+    }
     sqlite.exec('PRAGMA journal_mode = DELETE; PRAGMA synchronous = FULL;')
     // Drizzle reads the migration journal before its transaction starts.
     sqlite.exec('PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;')
@@ -48,19 +64,9 @@ function openWritableGtoLibrary(dbPath: string): { sqlite: Database; db: GtoDb }
   }
 }
 
-function canWriteGtoLibrary(dbPath: string): boolean {
-  try {
-    fs.accessSync(dbPath, fs.constants.W_OK)
-    fs.accessSync(path.dirname(dbPath), fs.constants.W_OK)
-    return true
-  } catch {
-    return false
-  }
-}
-
 export function openGtoLibrarySqlite(
   dbPath: string,
-  options: { readonly?: boolean; migrateLegacy?: boolean } = {},
+  options: { readonly?: boolean } = {},
 ): { sqlite: Database; db: GtoDb } {
   if (options.readonly === false) return openWritableGtoLibrary(dbPath)
   if (dbPath === ':memory:' || !fs.existsSync(dbPath)) return openWritableGtoLibrary(':memory:')
@@ -68,34 +74,10 @@ export function openGtoLibrarySqlite(
   const sqlite = new Database(dbPath, { readonly: true })
   try {
     sqlite.exec(GTO_BUSY_TIMEOUT)
-    const legacy = sqlite.query(
-      "SELECT 1 FROM pragma_table_info('gto_game_modes', 'main') WHERE name='id' AND upper(type)='TEXT' AND pk=1",
-    ).get()
-    const migrateLegacy = legacy && options.migrateLegacy && canWriteGtoLibrary(dbPath) &&
-      sqlite.query("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='__drizzle_migrations'").get()
-    if (!migrateLegacy) {
-      // Older read-only catalogs contain published profiles only.
-      if (!sqlite.query("SELECT 1 FROM sqlite_schema WHERE name='gto_model_solutions'").get()) {
-        sqlite.exec('CREATE TEMP VIEW gto_model_solutions AS SELECT NULL AS id, NULL AS model_id, NULL AS payload_zstd WHERE 0')
-      }
-      if (legacy) {
-        // Project legacy catalogs into the current read schema without writing the source file.
-        sqlite.exec(`
-          CREATE TEMP VIEW gto_game_modes AS
-          SELECT rowid AS id, id AS mode_key, variant, format, game_type, players, stack_bb, tree_style,
-            stakes, open_size, cash_drop, name, is_default, node_count, spot_count
-          FROM main.gto_game_modes;
-          CREATE TEMP VIEW gto_nodes AS SELECT rowid AS id, gto_nodes.* FROM main.gto_nodes;
-        `)
-      }
-      return { sqlite, db: drizzle(sqlite, { schema }) }
-    }
+    validateGtoSchema(sqlite)
+    return { sqlite, db: drizzle(sqlite, { schema }) }
   } catch (error) {
     sqlite.close()
     throw error
   }
-
-  sqlite.close()
-  openWritableGtoLibrary(dbPath).sqlite.close()
-  return openGtoLibrarySqlite(dbPath)
 }

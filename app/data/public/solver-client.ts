@@ -6,7 +6,6 @@ import {
   type BrowserSolveResult,
 } from './browser-cfr.ts'
 import { preloadGtoWasm, resolveGtoWasmUrl, type WasmSolveTrace, type WasmTraceReceiver } from './wasm-solver.ts'
-import type { LivePreflopOutcome, LivePreflopPlan, LivePreflopProgress } from './live-preflop.ts'
 import { solveFullTree, type FullTreePlan, type FullTreeResult } from './full-tree.ts'
 import type { CfrWorkerRequest } from './cfr-worker.ts'
 
@@ -170,60 +169,6 @@ export async function runRangeBuilderGrade(
     takePending(id)
     return gradeRangeBuilderGrid(userProbs, gtoMatrix, difficulty)
   }
-}
-
-export async function runLivePreflopSolve(
-  plan: LivePreflopPlan,
-  onProgress: (percent: number) => void,
-  signal: AbortSignal,
-  onSamplingProgress: (progress: LivePreflopProgress) => void,
-): Promise<LivePreflopOutcome> {
-  if (signal.aborted) throw createAbortError()
-  if (typeof Worker === 'undefined' || typeof WebAssembly === 'undefined') return { kind: 'unavailable' }
-  let worker: Worker
-  try {
-    // Each solve owns its Worker so cancellation interrupts a synchronous WASM call.
-    worker = new Worker(resolveWorkerHref(), { type: 'module' })
-  } catch {
-    return { kind: 'unavailable' }
-  }
-  return new Promise((resolve, reject) => {
-    const close = () => {
-      signal.removeEventListener('abort', abort)
-      worker.terminate()
-    }
-    const abort = () => {
-      close()
-      reject(createAbortError())
-    }
-    const finish = (outcome: LivePreflopOutcome) => {
-      close()
-      resolve(outcome)
-    }
-    signal.addEventListener('abort', abort, { once: true })
-    worker.onmessage = ({ data }) => {
-      if (data.id !== 'live-preflop') return
-      if (data.type === 'progress') {
-        onProgress(data.progress)
-      } else if (data.type === 'sampling-progress') {
-        onSamplingProgress(data.progress)
-      } else if (data.type === 'done') {
-        if (data.ok) finish(data.result)
-        else {
-          close()
-          reject(new Error(data.error))
-        }
-      }
-    }
-    worker.onerror = () => finish({ kind: 'unavailable' })
-    worker.onmessageerror = () => finish({ kind: 'unavailable' })
-    try {
-      const request: CfrWorkerRequest = { id: 'live-preflop', kind: 'sample-preflop', plan, wasmHref: resolveGtoWasmUrl() }
-      worker.postMessage(request)
-    } catch {
-      finish({ kind: 'unavailable' })
-    }
-  })
 }
 
 export async function runFullTreeSolve(plan: FullTreePlan, signal: AbortSignal, onProgress?: (percent: number) => void,

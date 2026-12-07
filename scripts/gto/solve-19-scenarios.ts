@@ -293,7 +293,7 @@ async function solveSingleScenario(
       '--uniform-private',
       '--buckets',
       String(preBuckets),
-      '--cfr+',
+      '--cfr-plus',
       '--initial-street-only',
       '--threads',
       String(threadsPerJob),

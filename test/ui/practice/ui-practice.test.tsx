@@ -23,11 +23,7 @@ async function renderHtml(node: RemixNode): Promise<string> {
 
 describe('Practice workspace rendering and session views', () => {
   test('SSR renders Practice Hub, Trainer, Range Builder, Drills, Sessions, Stats, and Hands cleanly', async () => {
-    expect(normalizePracticeSub('range')).toBe('range-builder')
     expect(normalizePracticeSub('range-builder')).toBe('range-builder')
-    expect(normalizePracticeSub('connected')).toBe('trainer')
-    expect(normalizePracticeSub('drills')).toBe('trainer')
-    expect(normalizePracticeSub('tree-history')).toBe('sessions')
     expect(normalizePracticeSub('sessions/sess-123')).toBe('session-detail')
     expect(extractPracticeSessionId('sessions/sess-123')).toBe('sess-123')
     expect(extractPracticeSessionId('/practice/sessions/sess%20456')).toBe('sess 456')
@@ -106,13 +102,6 @@ describe('Practice workspace rendering and session views', () => {
       expect(statsHtml).toContain(`href="/practice/hands?ffph_shortcut_type=${pot}"`)
     }
 
-    // 5. Legacy /practice/drills route resolves directly into Trainer with Drills sidebar, plus Sessions & Hands
-    const drillsHtml = await renderHtml(<PracticePage active subpage="drills" />)
-    expect(drillsHtml).toContain('data-tst="trainer-drills-sidebar"')
-    expect(drillsHtml).toContain('>练习预设</h2>')
-    expect(drillsHtml).toContain('data-tst="drills_table_new_drill"')
-    expect(drillsHtml).toContain('data-tst="btn-start-training"')
-
     const sessionsHtml = await renderHtml(<PracticePage active subpage="sessions" />)
     expect(sessionsHtml).toContain('>对局集</h1>')
     expect(sessionsHtml).toContain('data-tst="practice-records-switcher"')
@@ -132,7 +121,7 @@ describe('Practice workspace rendering and session views', () => {
     expect(handsHtml).toContain('所属对局集')
     expect(handsHtml).toContain('<th>决策</th>')
 
-    for (const html of [trainerHtml, rbHtml, statsHtml, drillsHtml, sessionsHtml, handsHtml]) {
+    for (const html of [trainerHtml, rbHtml, statsHtml, sessionsHtml, handsHtml]) {
       expect(html).not.toContain('← 练习中心')
     }
     expect(hubHtml).not.toContain('返回首页')

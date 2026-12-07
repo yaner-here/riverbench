@@ -82,7 +82,7 @@ function indexPolicy(rows: SampleRow[]) {
 async function sample(bin: string, solverSha: string, group: CoverageGroup, modelPath: string, threads: number) {
   const modelSha256 = sha256(readFileSync(modelPath))
   const args = ['sample', modelPath, String(seed), '--uniform-private', '--buckets', String(group.buckets),
-    '--cfr+', '--initial-street-only', '--threads', String(threads), '--eval', String(group.evalIterations)]
+    '--cfr-plus', '--initial-street-only', '--threads', String(threads), '--eval', String(group.evalIterations)]
   const identity = sha256(JSON.stringify({ solverSha, modelSha256, args }))
   const rawPath = modelPath + '.raw.json.gz'
   const receiptPath = modelPath + '.receipt.json'

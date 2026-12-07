@@ -142,8 +142,8 @@ async function main() {
   const catalogPath = join(output, 'catalog.json')
   const rangePath = join(output, 'ranges.json')
   const traceFor = (actions: typeof bbReplayActions | typeof utgReplayActions, expectedActorPos: Positions) =>
-    emitProfileReplayTrace({ profileId: spot.profile, chipsPerBb: pilot.chipsPerBb, actions,
-      target: { kind: 'preflop', expectedActorPos } })
+    emitProfileReplayTrace({ profileId: spot.profile, chipsPerBb: pilot.chipsPerBb, steps: actions.map(action => ({ kind: 'act', ...action })),
+      stop: { street: 'preflop', expectedActorPos } })
   await Promise.all([
     Bun.write(startPath, emitCatalogGtoModel(options)),
     Bun.write(tracePath, traceFor(bbReplayActions, pilot.actorPos)),
@@ -203,7 +203,7 @@ async function main() {
     // Batch receipts verify custody and model consistency. Release thresholds are applied across seeds below.
     await atomicJSON(manifestPath, { schema: 'river-gto-batch/v1', catalog, solverSha256, jobs: [{
       ...identity, model, source: await resource(sourcePath), threshold: { nashConv: 120000, units: 'chips' }, backend: 'sample',
-      sample: { seed, evalIterations: evaluations, cfrPlus: true, initialStreetOnly: true, abstraction: 'canonical_preflop', buckets },
+      sample: { seed, evalIterations: evaluations, algorithm: 'cfr_plus', initialStreetOnly: true, abstraction: 'canonical_preflop', buckets },
     }] })
     const evidence = join(directory, 'batch')
     const auditPath = join(directory, 'audit.json')

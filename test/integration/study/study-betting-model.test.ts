@@ -70,24 +70,24 @@ test('BTN and the original bettor can reraise HJ’s flop raise until a stack ru
   const input = { ...headsUp, board: 'Tc9cJc', preflopActions: 'C-C-C-R2.5-C-F-C-C-F',
     turnActions: '', riverActions: '' }
   for (const [flopActions, actor] of [['B33-F-R19', 'BTN'], ['B33-F-R19-C', 'SB']] as const) {
-    const plan = prepareFullTreePlan({ ...input, flopActions }, 'vanilla', 1)
+    const plan = prepareFullTreePlan({ ...input, flopActions }, 'cfr', 1)
     const result = solveFullTree(plan, getGtoWasmSync())
     expect(plan.actorPos).toBe(actor)
     expect(result.rows[0]!.actions).toContain('raise:3400')
     expect(result.rows[0]!.actions).toContain('raise:9750')
   }
-  const facingShove = prepareFullTreePlan({ ...input, flopActions: 'B33-F-R19-RAI-F' }, 'vanilla', 1)
+  const facingShove = prepareFullTreePlan({ ...input, flopActions: 'B33-F-R19-RAI-F' }, 'cfr', 1)
   expect(solveFullTree(facingShove, getGtoWasmSync()).rows[0]!.actions).toEqual(['fold', 'call'])
 })
 
 test('turn response on the reported line includes the legal minimum raise in native output', () => {
   const query = { ...headsUp, board: 'Tc9cJc7s', preflopActions: 'C-C-C-R2.5-C-F-C-C-F',
     flopActions: 'B33-F-R19-C-F', turnActions: 'X-B33', riverActions: '' }
-  const plan = prepareFullTreePlan(query, 'vanilla', undefined)
+  const plan = prepareFullTreePlan(query, 'cfr', undefined)
   expect(plan.conditionedActions).toBe(16)
   const effective = studyHoldemSeatRanges(simulateHandProgression(query), { preflop: {}, flop: {}, turn: {}, river: {} }, query)
-  expect(prepareFullTreePlan(query, 'vanilla', undefined, null, effective).model === plan.model).toBe(true)
-  const custom = prepareFullTreePlan(query, 'vanilla', undefined, null, { BTN: '*' })
+  expect(prepareFullTreePlan(query, 'cfr', undefined, null, effective).model === plan.model).toBe(true)
+  const custom = prepareFullTreePlan(query, 'cfr', undefined, null, { BTN: '*' })
   expect(custom.conditionedActions).toBeLessThan(plan.conditionedActions!)
   const result = solveFullTree(plan, getGtoWasmSync())
   const board = cards(query.board) as number[]
@@ -125,16 +125,16 @@ test('URL parsing and plan validation agree on the first illegal action', () => 
 test('straddle sets the first full raise increment and PKO uses bounty utility for every solver setting', () => {
   const straddle = PROFILE_SPECS_LIST.find(p => p.straddle)!
   const q = { gametype: straddle.id, depth: String(straddle.depthsBb[0]), preflopActions: '' }
-  const plan = prepareFullTreePlan(q, 'vanilla', 1)
+  const plan = prepareFullTreePlan(q, 'cfr', 1)
   expect(plan.model.split('\n').find(line => line.startsWith('state '))!.split(' ').slice(5,7)).toEqual(['200','200'])
-  expect(() => prepareFullTreePlan({ ...q, preflopActions: 'R3' }, 'vanilla', 1)).toThrow('R3')
+  expect(() => prepareFullTreePlan({ ...q, preflopActions: 'R3' }, 'cfr', 1)).toThrow('R3')
   const pko = PROFILE_SPECS_LIST.find(p => p.defaultUtility === 'chip_ev_pko')!
-  for (const algorithm of ['fast','cfr_plus','dcfr']) {
+  for (const algorithm of ['full-cfr','full-cfr-plus','full-dcfr']) {
     const method = studyLiveMethod(parseStudySolverSettings({ river: { algorithm } }).river,
       { canSample: true, canSolveHeadsUp: true, requiresTableUtility: true })
     expect(method.kind).toBe('sampled')
     if (method.kind !== 'sampled') throw Error('missing table utility')
-    expect(method.algorithm).toBe(algorithm === 'dcfr' ? 'dcfr' : 'cfr_plus')
+    expect(method.algorithm).toBe(algorithm === 'full-dcfr' ? 'dcfr' : algorithm === 'full-cfr' ? 'cfr' : 'cfr_plus')
     expect(prepareFullTreePlan({ gametype: pko.id, depth: String(pko.depthsBb[0]), preflopActions: '' }, method.algorithm, 1).model).toContain('utility chip_ev_pko')
   }
 })
@@ -146,7 +146,7 @@ test('five-way screenshot replays the eight actions and the same flop state in T
   expect(state.currentActivePositions).toEqual(['BB', 'UTG', 'HJ', 'CO', 'BTN'])
   const request = prepareTableSolve(spot, { policy: 'bypass' }, state)
   expect(request.model).toMatchObject({ actorPos: 'BB', pot: 13, stack: 27.5, facingBetBb: 0, numOpponents: 4 })
-  const plan = prepareFullTreePlan(spot, 'vanilla', 1)
+  const plan = prepareFullTreePlan(spot, 'cfr', 1)
   expect(plan.trace).toContain('act 0 call act 1 call act 2 raise:250 act 3 call act 4 fold act 5 call act 0 call act 1 call flop 5s Kc 7h')
   const native = solveFullTree(plan, getGtoWasmSync())
   expect(native).toMatchObject({ chipsPerBb: 100, pot: 1300, stack: 2750, call: 0 })
@@ -162,7 +162,7 @@ test('a BB ante reduces both the available call and the live all-in target', () 
   const preview = computePreflopFallbackSpot({ ...spot, historySpot: 8, solve: false })
   expect(preview.stackBb).toBe(48)
   expect(preview.actions.find(action => action.kind === 'call')?.sizeBb).toBe(48)
-  const native = solveFullTree(prepareFullTreePlan(spot, 'vanilla', 1), getGtoWasmSync())
+  const native = solveFullTree(prepareFullTreePlan(spot, 'cfr', 1), getGtoWasmSync())
   expect(native).toMatchObject({ pot: 5250, stack: 4800, call: 4800, allInTo: 4900 })
   expect(native.rows[0]!.actions).toEqual(['fold', 'call'])
 })
@@ -201,7 +201,7 @@ test('a clicked BB-sized WASM bet reaches the same child in Study, Trainer and t
     expect(replay.actorPos).toBe('BTN')
     expect(replay.facingBetBb).toBe(action.sizeBb!)
     const chips = Math.round(action.sizeBb! * 100)
-    const plan = prepareFullTreePlan(child, 'vanilla', 1, null, { BB: 'AsAh', BTN: 'QsQh' })
+    const plan = prepareFullTreePlan(child, 'cfr', 1, null, { BB: 'AsAh', BTN: 'QsQh' })
     expect(plan.trace).toContain('act 5 raise:' + chips)
     const native = solveFullTree(plan, getGtoWasmSync())
     expect([native.pot, native.call]).toEqual([550 + chips, chips])

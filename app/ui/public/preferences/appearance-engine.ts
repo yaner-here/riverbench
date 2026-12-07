@@ -283,18 +283,6 @@ export const COLOR_SLOT_GROUPS = [
 
 const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i
 
-// Browsers may have saved these short-lived palettes during appearance hydration.
-const RETIRED_ACTION_PALETTES = [
-  {
-    fold: '#696969', check: '#397949', call: '#187970', raise: '#a85853',
-    small: '#a0524d', medium: '#964944', large: '#833734', overbet: '#702624',
-  },
-  {
-    fold: '#ababab', check: '#69c27e', call: '#4dc0b5', raise: '#ffa39b',
-    small: '#f69b94', medium: '#ec928b', large: '#de857e', overbet: '#d07973',
-  },
-] as const
-
 export function normalizeAppearancePrefs(raw: unknown): AppearancePrefs {
   const base = createDefaultAppearancePrefs()
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return base
@@ -340,21 +328,6 @@ export function normalizeAppearancePrefs(raw: unknown): AppearancePrefs {
       const val = rawColors[key]
       if (typeof val === 'string' && HEX_COLOR_RE.test(val)) {
         colors[key] = val.toLowerCase()
-      }
-    }
-  }
-
-  // Existing accounts may have a saved copy of the previous default palette.
-  if (validPreset === 'default' && colors.fold === '#3f7197') colors.fold = base.colors.fold
-
-  const retiredPalette = RETIRED_ACTION_PALETTES.find((palette) =>
-    colors.fold === palette.fold && colors.check === palette.check && colors.overbet === palette.overbet,
-  )
-  if (validPreset !== 'custom' && retiredPalette) {
-    const presetColors = APPEARANCE_PRESETS.find((preset) => preset.id === validPreset)?.colors
-    for (const key of Object.keys(retiredPalette) as Array<keyof typeof retiredPalette>) {
-      if (colors[key] === retiredPalette[key] && (key !== 'call' || validPreset === 'default')) {
-        colors[key] = presetColors?.[key] ?? base.colors[key]
       }
     }
   }
@@ -506,21 +479,7 @@ export function applyAppearancePrefs(
 
     // Theme palette tokens are defined in CSS (:root and :root[data-theme='light'])
     // as the single source of truth; root color-scheme + data-theme drive all theme switching.
-    // Keep only the 3 explicit compatibility overrides verified by existing unit tests
-    // (test/ui/shell/ui-shell-user-dashboard.test.tsx M15) without duplicating the full 22-token table.
     root.style.colorScheme = prefs.theme
-    const lightCompatTokens = [
-      ['--palette-paper-elevation5', '#cbd5e1'],
-      ['--palette-paper-elevation9', '#64748b'],
-      ['--palette-primary-main', '#047857'],
-    ] as const
-    for (const [prop, value] of lightCompatTokens) {
-      if (prefs.theme === 'light') {
-        s.setProperty(prop, value)
-      } else {
-        s.removeProperty(prop)
-      }
-    }
 
     root.setAttribute('data-deck-colors', String(prefs.deckColors))
     root.setAttribute('data-card-theme', prefs.cardTheme)

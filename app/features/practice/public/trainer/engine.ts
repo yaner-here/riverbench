@@ -101,7 +101,6 @@ export async function resolveTrainerSpotSolution(params: {
   const boardNorm = (params.board ?? '').replace(/\s+/g, '')
   const heroOverride = params.heroRange?.trim() ?? ''
   const villainOverride = params.villainRange?.trim() ?? ''
-  const hasExplicitRanges = Boolean(heroOverride || villainOverride)
   const cacheKey = [
     params.gametype,
     params.depth,
@@ -166,7 +165,6 @@ export async function resolveTrainerSpotSolution(params: {
     betSizes: params.difficulty === 'simple' ? [50] : [33, 75, 125], iterations: 180,
   }, params.continuation?.ranges ?? { ...params.seatRanges, [params.actorPos]: heroOverride || params.seatRanges?.[params.actorPos] || '', [params.villainPos]: villainOverride || params.seatRanges?.[params.villainPos] || '' })
   const result = await gtoSolver.solve({ location, model, policy,
-    acceptPublishedProfile: Boolean(params.preflopActions) && !hasExplicitRanges && !Object.keys(params.seatRanges ?? {}).length && params.difficulty !== 'simple',
     requireActionEvs: requireConditionalStats, continuation: params.continuation, potType: params.potType }, { signal: params.signal })
   const moved = !model.bettingNode && result.solvedInBrowser ? params.committedBb ?? 0 : 0
   const spot: SpotSolutionPayload = { ...result, heroInputRange: oop ? model.oopRange : model.ipRange,

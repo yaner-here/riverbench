@@ -32,7 +32,7 @@ namespace riverbench::spot {
         policy.stop_reason = target_reached ? StopReason::target_reached : StopReason::iteration_limit;
         if(model_nash_conv && model_nash_conv->exhaustive) policy.nash_conv = model_nash_conv->value;
         opening = opening_model;
-        update_rule = algorithm_name(options.algorithm, "vanilla");
+        update_rule = algorithm_name(options.algorithm);
         policy.sampling.emplace(std::move(static_cast<SamplingEvidence &>(*this)));
         return policy;
     }

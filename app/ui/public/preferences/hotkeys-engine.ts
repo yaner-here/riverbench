@@ -449,7 +449,7 @@ function detectActiveRouteCategory(): HotkeyCategory | null {
   if (page === 'practice') return 'practice'
   if (page === 'analyze') return 'replayer'
   const path = typeof window !== 'undefined' ? window.location.pathname : ''
-  if (path.startsWith('/study') || path.startsWith('/solutions')) return 'study'
+  if (path.startsWith('/study')) return 'study'
   if (path.startsWith('/practice')) return 'practice'
   if (path.startsWith('/analyze')) return 'replayer'
   return null

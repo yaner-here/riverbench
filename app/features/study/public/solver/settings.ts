@@ -9,25 +9,24 @@ export type StudyStreet = typeof STUDY_STREETS[number]
 
 export const STUDY_STREET_LABELS = { preflop: '翻前', flop: '翻牌', turn: '转牌', river: '河牌' } as const
 export const STUDY_CACHE_LABELS = { prefer: '缓存优先', only: '仅查离线缓存', bypass: '跳过缓存' } as const
-const EXACT_METHODS = { 'exact-vanilla': 'vanilla', 'exact-cfr-plus': 'cfr_plus', 'exact-dcfr': 'dcfr' } as const
+const EXACT_METHODS = { 'exact-cfr': 'cfr', 'exact-cfr-plus': 'cfr_plus', 'exact-dcfr': 'dcfr' } as const
 const FULL_TREE_METHODS = {
-  'full-vanilla': 'vanilla', 'full-cfr-plus': 'cfr_plus', 'full-dcfr': 'dcfr',
+  'full-cfr': 'cfr', 'full-cfr-plus': 'cfr_plus', 'full-dcfr': 'dcfr',
 } as const
 const FULL_TREE_OPTIONS = {
-  'exact-vanilla': FULL_TREE_LABELS.vanilla, 'exact-cfr-plus': FULL_TREE_LABELS.cfr_plus, 'exact-dcfr': FULL_TREE_LABELS.dcfr,
-  'full-vanilla': FULL_TREE_LABELS.vanilla,
+  'exact-cfr': FULL_TREE_LABELS.cfr, 'exact-cfr-plus': FULL_TREE_LABELS.cfr_plus, 'exact-dcfr': FULL_TREE_LABELS.dcfr,
+  'full-cfr': FULL_TREE_LABELS.cfr,
   'full-cfr-plus': FULL_TREE_LABELS.cfr_plus,
   'full-dcfr': FULL_TREE_LABELS.dcfr,
 } as const
 export const STUDY_PREFLOP_ALGORITHM_LABELS = FULL_TREE_OPTIONS
 export const POSTFLOP_ALGORITHM_LABELS = {
-  fast: '单街 CFR+（摊牌延续）',
   cfr_plus: 'Compact CFR+', dcfr: 'Compact DCFR',
   ...FULL_TREE_OPTIONS,
 } as const
 export const STUDY_SOLVER_SETTINGS_KEY = 'riverbench.study-solver-settings.v1'
 export const DEFAULT_STUDY_ALGORITHMS = {
-  preflop: 'full-cfr-plus', flop: 'full-vanilla', turn: 'full-vanilla', river: 'full-vanilla',
+  preflop: 'full-cfr-plus', flop: 'full-cfr', turn: 'full-cfr', river: 'full-cfr',
 } as const
 
 type CachePolicy = keyof typeof STUDY_CACHE_LABELS
@@ -42,18 +41,13 @@ export function parseStudySolverSettings(raw: unknown): StudySolverSettings {
   const input = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
   const read = <T extends string>(street: StudyStreet, options: Record<T, string>, fallback: T): StreetSettings<T> => {
     const row = input[street]
-    const { algorithm, cache, allowAutoMccfr, wasmBudget } = row && typeof row === 'object' ? row as Record<string, unknown> : {}
+    const { algorithm, cache, wasmBudget } = row && typeof row === 'object' ? row as Record<string, unknown> : {}
     const budget = wasmBudget && typeof wasmBudget === 'object' ? wasmBudget as Record<string, unknown> : {}
     const maxSeatGainTarget = street === 'preflop' ? parseNashConvTarget(budget.maxSeatGainTarget) : undefined
     const nashConvTarget = budget.nashConvTarget === null ? null : parseNashConvTarget(budget.nashConvTarget)
-    // An older setting could explicitly disallow live sampling while using Auto.
-    const legacyWithoutSampling = algorithm === 'auto' && allowAutoMccfr === false
-    const selected = street === 'preflop' ? algorithm
-      : legacyWithoutSampling || algorithm === 'fast' ? 'cfr_plus' : algorithm === 'vanilla' ? 'dcfr' : algorithm
     return {
-      algorithm: typeof selected === 'string' && Object.hasOwn(options, selected) ? selected as T : fallback,
-      cache: street === 'preflop' && legacyWithoutSampling ? 'only'
-        : typeof cache === 'string' && Object.hasOwn(STUDY_CACHE_LABELS, cache) ? cache as CachePolicy : 'prefer',
+      algorithm: typeof algorithm === 'string' && Object.hasOwn(options, algorithm) ? algorithm as T : fallback,
+      cache: typeof cache === 'string' && Object.hasOwn(STUDY_CACHE_LABELS, cache) ? cache as CachePolicy : 'prefer',
       wasmBudget: {
         ...(maxSeatGainTarget === undefined ? {} : { maxSeatGainTarget }),
         iterations: parseWasmIterationBudget(budget.iterations),
@@ -75,7 +69,6 @@ export function postflopNashConvTarget(budget: FullTreeBudget): number | undefin
 
 export function postflopBrowserMethod(algorithm: PostflopAlgorithm):
   Pick<BrowserSolveRequest, 'precisionMode' | 'compactAlgorithm'> | undefined {
-  if (algorithm === 'fast') return { precisionMode: 'fast' }
   if (algorithm === 'cfr_plus' || algorithm === 'dcfr') {
     return { precisionMode: 'exact', compactAlgorithm: algorithm }
   }
@@ -95,7 +88,7 @@ export function studyAlgorithmOptions(algorithm: PostflopAlgorithm) {
 }
 
 export function studyAlgorithmKey(primary: FullTreeAlgorithm, compact: boolean, sampling: boolean) {
-  if (compact && primary !== 'vanilla') return primary
+  if (compact && primary !== 'cfr') return primary
   const suffix = primary === 'cfr_plus' ? 'cfr-plus' : primary
   return sampling ? `full-${suffix}` as const : `exact-${suffix}` as const
 }

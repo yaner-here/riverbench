@@ -181,12 +181,12 @@ describe('RiverBench APIs & multi-user auth isolation', () => {
     await withTestApp(async (app) => {
       for (const routePath of [
         '/login',
-        '/solutions?strategy_view=strategy',
-        '/solutions/plo',
-        '/analyze/v4/hands/table',
-        '/analyze/v4/hands/results',
-        '/analyze/v4/hands/stats',
-        '/analyze/v4/uploads/all',
+        '/study/strategy',
+        '/study/plo',
+        '/analyze/hands',
+        '/analyze/reports',
+        '/analyze/reports',
+        '/analyze/uploads',
         '/analyze/reports/general/preflop/VPIP',
         '/subscription',
         '/subscription/tier-overview',
@@ -576,9 +576,8 @@ test('sampled Study plans preserve ICM utility with NashConv early stopping disa
   expect(response.status).toBe(200)
   const result = await response.json() as { plan: { model: string; trace: string; nashConvTarget?: number } }
   query.set('full_tree_algorithm', 'vanilla')
-  const legacy = await request()
-  expect(legacy.status).toBe(200)
-  expect(await legacy.json()).toEqual(result)
+  expect((await request()).status).toBe(400)
+  query.set('full_tree_algorithm', 'cfr')
   expect(result.plan.model).toContain('utility icm\n')
   expect(result.plan.trace).not.toContain('target_nash_conv')
   expect(result.plan.nashConvTarget).toBeUndefined()

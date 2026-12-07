@@ -1,5 +1,4 @@
 const studySections = new Set([
-  'study',
   'strategy',
   'ranges',
   'breakdown',

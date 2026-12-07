@@ -155,30 +155,12 @@ function initializeSolveCacheTable(db: Database, createLru: boolean): void {
   db.transaction(() => {
     const columns = db.query<{ name: string; type: string; pk: number }, []>('PRAGMA main.table_info(solves)').all()
     const primaryKey = columns.find(({ pk }) => pk === 1)
-    let needsLru = createLru
     if (columns.length === 0) {
       db.exec('CREATE TABLE solves ' + columnsSql)
-    } else if (columns.length === 3 && primaryKey?.name === 'k' && primaryKey.type.toUpperCase() === 'TEXT') {
-      if (solveTableHasDependents(db)) {
-        throw Error('Refusing to migrate a solves table with triggers or inbound foreign keys.')
-      }
-      const indexes = db.query<{ name: string }, []>(
-        "SELECT name FROM sqlite_schema WHERE type='index' AND tbl_name='solves' AND sql IS NOT NULL",
-      ).all()
-      if (indexes.some(({ name }) => name !== 'solves_lru')) {
-        throw Error('Refusing to migrate a solves table with custom indexes.')
-      }
-      needsLru ||= indexes.length > 0
-      db.exec('CREATE TABLE __new_solves ' + columnsSql)
-      db.exec(`
-        INSERT INTO __new_solves (k, result, at) SELECT k, result, at FROM solves ORDER BY at, k;
-        DROP TABLE solves;
-        ALTER TABLE __new_solves RENAME TO solves;
-      `)
     } else if (primaryKey?.name !== 'id' || primaryKey.type !== 'INTEGER') {
       throw Error('Expected a solver cache table with a supported primary key.')
     }
-    if (needsLru) db.exec('CREATE INDEX IF NOT EXISTS solves_lru ON solves(at,k);')
+    if (createLru) db.exec('CREATE INDEX IF NOT EXISTS solves_lru ON solves(at,k);')
   }).immediate()
 }
 
@@ -255,7 +237,7 @@ export function createLazySolveCache(dbPath?: string): SolveCache {
   function ensure() {
     if (!inner) {
       const explicitDb = dbPath ?? process.env.GTO_DB
-      // Requirement A2: Do NOT cache dynamic solves to disk unless GTO_DB is explicitly provided for legacy tests.
+      // Persist the solve cache only when a database path is configured.
       inner = explicitDb
         ? createSolveCache(explicitDb)
         : createSolveCache(':memory:', { maxBytes: 0 })

@@ -28,7 +28,7 @@ function readAccountSettings(context: AppContext, account: AccountService) {
   return json(account.getSettings(actor.user.id))
 }
 
-async function saveAccountSettings(context: AppContext, account: AccountService, allowLegacyJsonFields = false) {
+async function saveAccountSettings(context: AppContext, account: AccountService) {
   const actor = requireActorUser(context)
   if (!actor.ok) return actor.response
   try {
@@ -45,7 +45,7 @@ async function saveAccountSettings(context: AppContext, account: AccountService,
     const fields = ['appearance', 'hotkeys', 'gameSettings', 'dashboardTiles', 'trainerPrefs']
     const encoded = Object.fromEntries(fields.map((field) => {
       const column = `${field}Json`
-      const value = allowLegacyJsonFields && body[column] !== undefined ? body[column] : JSON.stringify(body[field])
+      const value = JSON.stringify(body[field])
       return [column, value]
     }))
     return json(account.upsertSettings(actor.user.id, {
@@ -54,7 +54,7 @@ async function saveAccountSettings(context: AppContext, account: AccountService,
       ...encoded,
     }))
   } catch (err) {
-    return json({ error: err instanceof Error ? err.message : allowLegacyJsonFields ? '保存设置失败。' : '更新设置失败。' }, 400)
+    return json({ error: err instanceof Error ? err.message : '更新设置失败。' }, 400)
   }
 }
 
@@ -163,10 +163,6 @@ export function createAccountActions(account: AccountService) {
         },
       })
     },
-
-    accountSettingsGet: getSettings,
-
-    accountSettingsPut: (context: AppContext) => saveAccountSettings(context, account, true),
 
     accountsSettingsGet: getSettings,
 

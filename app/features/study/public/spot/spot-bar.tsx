@@ -32,7 +32,6 @@ type StudySpotBarProps = {
   displayedProgress: number
   showSolveProgress: boolean
   solvingCfr: boolean
-  livePreflopSampling: boolean
   fullTreeSolving: boolean
   cancelActiveCfr: (nextStatus?: string) => void
   practiceHref: string
@@ -72,7 +71,6 @@ export function StudySpotBar(handle: Handle<StudySpotBarProps>) {
       displayedProgress,
       showSolveProgress,
       solvingCfr,
-      livePreflopSampling,
       fullTreeSolving,
       cancelActiveCfr,
       practiceHref,
@@ -191,7 +189,7 @@ export function StudySpotBar(handle: Handle<StudySpotBarProps>) {
           </span>
         ) : null}
         <div class="rw-study-solve-status" data-tst="study-solve-header">
-          {!pending && !statusMessage && currentSpot?.solvedInBrowser && currentSpot.solverEngine === 'cpp17' ? (
+          {!pending && !statusMessage && currentSpot?.solvedInBrowser && currentSpot.solverEngine === 'cpp23' ? (
             <StudySolveStatus spot={currentSpot} />
           ) : (
             <span role="status" data-tst="study-solve-status" class="min-w-0 break-words text-right text-text-secondary">
@@ -223,7 +221,7 @@ export function StudySpotBar(handle: Handle<StudySpotBarProps>) {
                 type="button"
                 data-tst="study-stop-solve"
                 class="rounded border border-white/15 px-1.5 py-0.5 text-[10px] text-text-secondary hover:border-white/30 hover:text-text-primary"
-                mix={on('click', () => cancelActiveCfr(fullTreeSolving ? copy.stoppedFullTree : livePreflopSampling ? copy.stoppedSampling : copy.stoppedBrowserCfr))}
+                mix={on('click', () => cancelActiveCfr(fullTreeSolving ? copy.stoppedFullTree : copy.stoppedBrowserCfr))}
               >
                 {copy.stop}
               </button>

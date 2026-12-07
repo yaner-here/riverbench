@@ -94,7 +94,7 @@ test('counts a limp-reraise opportunity and excludes BB from limp opportunities'
   })
 })
 
-test('does not expose a fabricated heads-up EV for a multiway preflop all-in, including legacy rows', async () => {
+test('does not expose a fabricated heads-up EV for a multiway preflop all-in', async () => {
   const { batch, hands: [hand] } = await request<{ batch: AnalysisBatchRecord; hands: [HandHistoryRecord] }>(
     routes.workbenchApi.hhUpload.href(), { text: MULTIWAY_ALL_IN_HAND, filename: 'multiway.txt' },
   )
@@ -108,25 +108,11 @@ test('does not expose a fabricated heads-up EV for a multiway preflop all-in, in
   expect(current.series[0]).toMatchObject({ cumWonBb: 20, cumEvBb: null })
   expect(current.recentHands[0]!.allInEvBb).toBeNull()
 
-  const replay = JSON.parse(hand.replayJson)
-  delete replay.allInEvUnavailable
-  const legacyBatch = storage.analysis.createBatch(hand.userId, {
-    source: hand.site, filename: 'legacy.txt', handCount: 1, gradedCount: 0,
-    avgGtoScore: 0, netWonBb: 20, allInEvBb: 17.36, status: 'completed',
-  })
-  storage.analysis.insertHands(hand.userId, legacyBatch.id, [{
-    ...hand, externalHandId: 'legacy-preflop-all-in', allInEvBb: 17.36, replayJson: JSON.stringify(replay),
-  }])
-  const legacy = await report(legacyBatch.id)
-  expect(legacy.recentHands[0]!.allInEvBb).toBeNull()
-  expect(legacy.allInEvBb).toBeNull()
-
   const known = await upload(CASH_HAND)
   const { results } = await request<{ results: AnalysisBatchRecord[] }>(
     routes.workbenchApi.hhBatchesList.href(), undefined, 'GET',
   )
   expect(results.find((row) => row.id === batch.id)?.allInEvBb).toBeNull()
-  expect(results.find((row) => row.id === legacyBatch.id)?.allInEvBb).toBeNull()
   expect(results.find((row) => row.id === known.batchId)?.allInEvBb).toBe(known.allInEvBb)
 
   const sidePot = await upload(MULTIWAY_ALL_IN_HAND

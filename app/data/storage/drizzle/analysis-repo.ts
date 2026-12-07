@@ -20,7 +20,7 @@ import type {
   IHandAnalysisRepository,
 } from '../interfaces.ts'
 import { createGtoReportBuilder, extractHeroStreetMoves, summarizeHandResults, summarizeHandStats } from '../../analysis-reports.ts'
-import { addKnownEv, markAllInEvUnavailable, readStoredAllInEv, roundKnownEv } from '../../hand-all-in-ev.ts'
+import { addKnownEv, roundKnownEv } from '../../hand-all-in-ev.ts'
 import type { WorkbenchDb } from './connection.ts'
 import { numericId, recordId, requireUserId, resolveUserId } from './integer-id.ts'
 import { analysisBatches, handHistories, quotaUsageLogs, savedFilters, users } from './schema.ts'
@@ -48,7 +48,6 @@ function mapBatch(r: typeof analysisBatches.$inferSelect): AnalysisBatchRecord {
 
 function mapHand(
   r: typeof handHistories.$inferSelect,
-  allInEvBb = readStoredAllInEv(r.allInEvBb, r.replayJson, r.heroNickname, r.rawText),
 ): HandHistoryRecord {
   return {
     id: String(r.id),
@@ -74,7 +73,7 @@ function mapHand(
     effStackBb: r.effStackBb,
     potBb: r.potBb,
     winLossBb: r.winLossBb,
-    allInEvBb,
+    allInEvBb: r.allInEvBb,
     wonWithSdBb: r.wonWithSdBb,
     wonWithoutSdBb: r.wonWithoutSdBb,
     evLossBb: r.evLossBb,
@@ -130,7 +129,7 @@ function buildHandConditions(db: WorkbenchDb, userId: string, f?: HandHistoryFil
 
   if (f.batchId) {
     const batch = db.select({ id: analysisBatches.id }).from(analysisBatches)
-      .where(and(eq(analysisBatches.userId, ownerId), recordId(analysisBatches.id, analysisBatches.legacyId, f.batchId)))
+      .where(and(eq(analysisBatches.userId, ownerId), recordId(analysisBatches.id, f.batchId)))
     conds.push(inArray(handHistories.batchId, batch))
   }
   if (f.formatGroup === 'CASH') conds.push(eq(handHistories.format, 'Cash'))
@@ -226,21 +225,7 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
       .limit(opts?.limit ?? 100)
       .offset(opts?.offset ?? 0)
       .all()
-    const evBatchIds = batches.filter((batch) => batch.allInEvBb !== null).map((batch) => batch.id)
-    if (!evBatchIds.length) return batches.map(mapBatch)
-
-    // Older replays can lack the availability flag used by the SQL migration.
-    const h = handHistories
-    const legacyHands = this.db
-      .select({ batchId: h.batchId, allInEvBb: h.allInEvBb, replayJson: h.replayJson, hero: h.heroNickname, raw: h.rawText })
-      .from(h)
-      .where(and(eq(h.userId, ownerId), inArray(h.batchId, evBatchIds),
-        sql`${h.replayJson} like '%"allIn"%' and ${h.replayJson} not like '%"allInEvUnavailable"%'`))
-      .all()
-    const unknownIds = new Set(legacyHands
-      .filter((hand) => readStoredAllInEv(hand.allInEvBb, hand.replayJson, hand.hero, hand.raw) === null)
-      .map((hand) => hand.batchId))
-    return batches.map((batch) => mapBatch(unknownIds.has(batch.id) ? { ...batch, allInEvBb: null } : batch))
+    return batches.map(mapBatch)
   }
 
   deleteBatch(userId: string, batchId: string): boolean {
@@ -248,7 +233,7 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
     if (ownerId === undefined) return false
     return Boolean(this.db
       .delete(analysisBatches)
-      .where(and(recordId(analysisBatches.id, analysisBatches.legacyId, batchId), eq(analysisBatches.userId, ownerId)))
+      .where(and(recordId(analysisBatches.id, batchId), eq(analysisBatches.userId, ownerId)))
       .returning({ id: analysisBatches.id })
       .get())
   }
@@ -328,7 +313,7 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
     return this.db.transaction((tx) => {
       const ownerId = requireUserId(tx, userId)
       const batch = tx.select({ id: analysisBatches.id }).from(analysisBatches)
-        .where(and(eq(analysisBatches.userId, ownerId), recordId(analysisBatches.id, analysisBatches.legacyId, batchId)))
+        .where(and(eq(analysisBatches.userId, ownerId), recordId(analysisBatches.id, batchId)))
         .get()
       if (!batch) throw new Error('未找到导入批次。')
 
@@ -355,8 +340,7 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
         effStackBb: h.effStackBb,
         potBb: h.potBb,
         winLossBb: h.winLossBb,
-        // The legacy SQLite column is required. Replay metadata preserves the unavailable value.
-        allInEvBb: h.allInEvBb ?? h.winLossBb,
+        allInEvBb: h.allInEvBb,
         wonWithSdBb: h.wonWithSdBb,
         wonWithoutSdBb: h.wonWithoutSdBb,
         evLossBb: h.evLossBb,
@@ -366,7 +350,7 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
         freqDiffPct: h.freqDiffPct,
         status: h.status,
         actionsJson: h.actionsJson,
-        replayJson: h.allInEvBb === null ? markAllInEvUnavailable(h.replayJson) : h.replayJson,
+        replayJson: h.replayJson,
         rawText: h.rawText,
         tag: h.tag,
         tagColor: h.tagColor,
@@ -380,7 +364,7 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
       for (let i = 0; i < rowsToInsert.length; i += 20) {
         const rows = tx.insert(handHistories).values(rowsToInsert.slice(i, i + 20)).returning().all()
         rows.sort((a, b) => a.id - b.id)
-        inserted.push(...rows.map((row, index) => mapHand(row, hands[i + index]!.allInEvBb)))
+        inserted.push(...rows.map(mapHand))
       }
       // The quota entry survives deletion of the batch and its hands.
       tx.insert(quotaUsageLogs).values({
@@ -504,13 +488,7 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
     const handIds = ids.map(numericId).filter((id) => id !== undefined)
     const owner = eq(h.userId, ownerId)
     const rows = this.db.select().from(h).where(and(owner, inArray(h.id, handIds))).all()
-    const byId = new Map(rows.map((row) => [String(row.id), row]))
-    const aliases = ids.filter((value) => !byId.has(value))
-    if (aliases.length) {
-      const legacyRows = this.db.select().from(h).where(and(owner, inArray(h.legacyId, aliases))).all()
-      for (const row of legacyRows) byId.set(String(row.id), row)
-    }
-    return Array.from(byId.values(), (row) => mapHand(row))
+    return rows.map((row) => mapHand(row))
   }
 
   getHand(userId: string, handId: string): HandHistoryRecord | null {
@@ -519,7 +497,7 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
     const row = this.db
       .select()
       .from(handHistories)
-      .where(and(eq(handHistories.userId, ownerId), recordId(handHistories.id, handHistories.legacyId, handId)))
+      .where(and(eq(handHistories.userId, ownerId), recordId(handHistories.id, handId)))
       .get()
     return row ? mapHand(row) : null
   }
@@ -539,7 +517,7 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
     const row = this.db
       .update(handHistories)
       .set(updateFields)
-      .where(and(recordId(handHistories.id, handHistories.legacyId, handId), eq(handHistories.userId, ownerId)))
+      .where(and(recordId(handHistories.id, handId), eq(handHistories.userId, ownerId)))
       .returning().get()
     return row ? mapHand(row) : null
   }
@@ -561,7 +539,7 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
       const ownerId = resolveUserId(tx, userId)
       if (ownerId === undefined) return null
       const h = handHistories
-      const handScope = and(recordId(h.id, h.legacyId, handId), eq(h.userId, ownerId))
+      const handScope = and(recordId(h.id, handId), eq(h.userId, ownerId))
       const current = tx.select({ replayJson: h.replayJson, batchId: h.batchId }).from(h).where(handScope).get()
       if (!current) return null
       const nextReplayJson = patch.grading
@@ -686,7 +664,7 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
     if (ownerId === undefined) return false
     return Boolean(this.db
       .delete(savedFilters)
-      .where(and(recordId(savedFilters.id, savedFilters.legacyId, id), eq(savedFilters.userId, ownerId)))
+      .where(and(recordId(savedFilters.id, id), eq(savedFilters.userId, ownerId)))
       .returning({ id: savedFilters.id })
       .get())
   }

@@ -85,7 +85,6 @@ namespace {
     };
 
     struct Model {
-        unsigned version = 1;
         std::string profile_id;
         unsigned depth;
         Chips chips_per_bb;
@@ -121,8 +120,6 @@ namespace {
         if(auto parsed = riverbench::cfr::parse(name)) return *parsed;
         throw std::invalid_argument("unknown CFR algorithm");
     }
-
-    std::string_view algorithm_name(gto::Algorithm algorithm) { return riverbench::cfr::name(algorithm, "vanilla"); }
 
     std::string_view abstraction_name(Abstraction abstraction) {
         if(abstraction == Abstraction::canonical) return "canonical";
@@ -171,15 +168,6 @@ namespace {
                 seat.range.push_back({input.cards(hole), weight});
             }
             config.seats.push_back(std::move(seat));
-        }
-    }
-
-    void load_raises_v1(Input &input, Config &config) {
-        for(std::size_t street = 0; street < config.raises.size(); ++street) {
-            input.expect("raises");
-            if(input.count("street", 3) != street) throw std::invalid_argument("raises streets must be ordered 0 through 3");
-            const auto count = input.count("raise", 256);
-            for(std::size_t i = 0; i < count; ++i) config.raises[street].push_back(load_size(input));
         }
     }
 
@@ -257,11 +245,7 @@ namespace {
         Input input(file);
         Model model{};
         auto &config = model.config;
-        const auto header = input.word();
-        if(header == "river-gto-v1") model.version = 1;
-        else if(header == "river-gto-v2") model.version = 2;
-        else throw std::invalid_argument("expected river-gto-v1 or river-gto-v2 model header");
-
+        input.expect("river-gto-v2");
         input.expect("mode");
         model.profile_id = input.word();
         model.depth = input.integer<unsigned>("depth");
@@ -278,10 +262,8 @@ namespace {
         model.options.max_work = input.integer<std::size_t>("max work");
         model.options.max_depth = input.integer<std::size_t>("max depth");
         config.max_range_combinations = input.count("range combinations", maximum_range_limit);
-        if(model.version >= 2) {
-            input.expect("algorithm");
-            model.options.algorithm = parse_algorithm(input.word());
-        }
+        input.expect("algorithm");
+        model.options.algorithm = parse_algorithm(input.word());
         input.expect("state");
         config.first_to_act = input.integer<std::size_t>("first actor");
         config.postflop_first = input.integer<std::size_t>("postflop first actor");
@@ -292,7 +274,7 @@ namespace {
         config.dead_pot = input.integer<Chips>("dead pot");
         config.allow_limp = input.flag("allow limp");
         config.allow_cold_call = input.flag("allow cold call");
-        if(model.version >= 2) { config.initial_street_raises = input.count("initial street raises", 256); }
+        config.initial_street_raises = input.count("initial street raises", 256);
         input.expect("straddle");
         const auto straddle_seat = input.integer<int>("straddle seat");
         const auto straddle_chips = input.integer<Chips>("straddle amount");
@@ -305,13 +287,9 @@ namespace {
         input.expect("deck");
         config.runout_deck = input.cards(input.count("deck", 52));
         load_seats(input, config);
-        if(model.version == 1) {
-            load_raises_v1(input, config);
-        } else {
-            load_street_trees_v2(input, config);
-            load_locks_v2(input, config);
-            load_preflop_sizes_v2(input, config);
-        }
+        load_street_trees_v2(input, config);
+        load_locks_v2(input, config);
+        load_preflop_sizes_v2(input, config);
         std::optional<Tournament> tournament;
         if(kind != UtilityKind::chip_ev) tournament = load_tournament(input, config.seats.size(), kind);
         input.end();
@@ -385,6 +363,8 @@ namespace {
             array(compact->supported_hands, [](std::size_t hands) { std::cout << hands; });
             if(model.options.compress_runouts) { std::cout << ",\"compressed_turn_orbits\":" << compact->compressed_turn_orbits << ",\"compressed_river_orbits\":" << compact->compressed_river_orbits; }
             std::cout << ',';
+        } else {
+            std::cout << "\"schema\":\"river-gto-exact/v1\",";
         }
         const auto number = [](double value) { std::cout << value; };
         std::cout << "\"profile\":" << std::quoted(model.profile_id) << ",\"variant\":" << std::quoted(std::string(variant_name(model.config.variant))) << ",\"depth_bb\":" << model.depth << ",\"chips_per_bb\":" << model.chips_per_bb
@@ -463,9 +443,7 @@ namespace {
 
     void emit_replay(const Model &model, const char *trace_file) {
         Input trace(trace_file);
-        const auto header = trace.word();
-        const bool v2 = (header == "river-gto-trace-v2");
-        if(!v2 && header != "river-gto-trace-v1") { throw std::invalid_argument("expected river-gto-trace-v1 or river-gto-trace-v2 header"); }
+        trace.expect("river-gto-trace-v2");
         trace.expect("seats");
         const auto count = trace.count("trace seat", 10);
         if(count != model.config.seats.size()) throw std::invalid_argument("trace seat count differs from model");
@@ -484,27 +462,6 @@ namespace {
         trace.expect("forced");
         ForcedBets forced{seat_named(trace.word()), seat_named(trace.word()), seat_named(trace.word()), trace.integer<Chips>("small blind"), trace.integer<Chips>("big blind")};
         const auto result = [&] {
-            if(!v2) {
-                trace.expect("actions");
-                const auto action_count = trace.count("trace action", 1024);
-                std::vector<PublicAction> actions;
-                for(std::size_t step = 0; step < action_count; ++step) {
-                    trace.expect("act");
-                    actions.push_back({seat_named(trace.word()), trace.word()});
-                }
-                const auto stop = trace.word();
-                if(stop == "flop") {
-                    const auto flop = trace.cards(trace.count("flop card", 3));
-                    trace.end();
-                    return replay_to_flop(model.config, forced, actions, flop);
-                }
-                if(stop == "preflop") {
-                    const auto expected_actor = seat_named(trace.word());
-                    trace.end();
-                    return replay_to_preflop_decision(model.config, forced, actions, expected_actor);
-                }
-                throw std::invalid_argument("trace needs a flop or a preflop actor target");
-            }
             trace.expect("steps");
             const auto step_count = trace.count("trace step", 1024);
             std::vector<ReplayStep> steps;
@@ -539,8 +496,8 @@ namespace {
             trace.end();
             return replay_trace(model.config, forced, steps, stop);
         }();
-        std::cout << "{\"schema\":" << (v2 ? "\"river-gto-replay/v2\"" : "\"river-gto-replay/v1\"") << ",\"profile\":" << std::quoted(model.profile_id) << ",\"variant\":" << std::quoted(std::string(variant_name(model.config.variant)))
-                  << ",\"depth_bb\":" << model.depth << ",\"chips_per_bb\":" << model.chips_per_bb << ",\"street\":" << result.street << ",\"initial_street_raises\":" << result.initial_street_raises << ",\"actor_seat\":" << result.first_to_act
+        std::cout << "{\"schema\":" << "\"river-gto-replay/v2\"" << ",\"profile\":" << std::quoted(model.profile_id) << ",\"variant\":" << std::quoted(std::string(variant_name(model.config.variant))) << ",\"depth_bb\":" << model.depth
+                  << ",\"chips_per_bb\":" << model.chips_per_bb << ",\"street\":" << result.street << ",\"initial_street_raises\":" << result.initial_street_raises << ",\"actor_seat\":" << result.first_to_act
                   << ",\"actor_pos\":" << std::quoted(names[result.first_to_act]) << ",\"postflop_first\":" << model.config.postflop_first << ",\"odd_chip_first\":" << model.config.odd_chip_first << ",\"minimum_bet\":" << model.config.minimum_bet
                   << ",\"external_dead_pot\":" << model.config.dead_pot << ",\"current_bet\":" << result.current_bet << ",\"last_full_raise\":" << result.last_full_raise << ",\"pot\":" << result.pot
                   << ",\"action_history\":" << std::quoted(result.action_history) << ",\"board\":";
@@ -562,9 +519,9 @@ namespace {
     void apply_solve_flags(int argc, char *argv[], int start, Model &model, bool allow_compact_flags = false) {
         for(int i = start; i < argc; ++i) {
             const std::string_view flag(argv[i]);
-            if(flag == "--cfr+" || flag == "--cfr-plus") model.options.algorithm = gto::Algorithm::cfr_plus;
+            if(flag == "--cfr-plus") model.options.algorithm = gto::Algorithm::cfr_plus;
             else if(flag == "--dcfr") model.options.algorithm = gto::Algorithm::dcfr;
-            else if(flag == "--cfr" || flag == "--vanilla") {
+            else if(flag == "--cfr") {
                 if(allow_compact_flags) throw std::invalid_argument("compact solver supports only CFR+ and DCFR");
                 model.options.algorithm = gto::Algorithm::cfr;
             } else if(allow_compact_flags && flag == "--float") model.options.single_precision = true;
@@ -600,7 +557,6 @@ int main(int argc, char *argv[]) {
         }
         if(argc >= 3 && std::string_view(argv[1]) == "compact") {
             auto model = load_model(argv[2], std::numeric_limits<std::size_t>::max());
-            if(model.version == 1) model.options.algorithm = default_compact_options().algorithm;
             apply_solve_flags(argc, argv, 3, model, true);
             const auto result = solve_compact(model.config, model.options);
             emit(model, result.solution, &result);
@@ -625,7 +581,7 @@ int main(int argc, char *argv[]) {
                     sample_opts.uniform_private_ranges = true;
                 } else if(arg == "--canonical") {
                     sample_opts.abstraction = Abstraction::canonical;
-                } else if(arg == "--cfr+" || arg == "--cfr-plus") {
+                } else if(arg == "--cfr-plus") {
                     sample_opts.algorithm = gto::Algorithm::cfr_plus;
                 } else if(arg == "--dcfr") {
                     sample_opts.algorithm = gto::Algorithm::dcfr;
@@ -659,8 +615,8 @@ int main(int argc, char *argv[]) {
             emit_sample(model, argv[3], sample_opts);
             return 0;
         }
-        const char *usage = "river-gto --profiles | river-gto solve MODEL [--cfr|--cfr+|--dcfr] | river-gto replay MODEL TRACE | river-gto sample MODEL SEED [--uniform-private] [--canonical|--buckets N|--postflop-buckets N] [--threads N] [--algorithm "
-                            "cfr|cfr_plus|dcfr] [--eval N] | river-gto compact MODEL [--cfr+|--dcfr] [--float] [--compress-runouts] [--max-cells N]";
+        const char *usage = "river-gto --profiles | river-gto solve MODEL [--cfr|--cfr-plus|--dcfr] | river-gto replay MODEL TRACE | river-gto sample MODEL SEED [--uniform-private] [--canonical|--buckets N|--postflop-buckets N] [--threads N] [--algorithm "
+                            "cfr|cfr_plus|dcfr] [--eval N] | river-gto compact MODEL [--cfr-plus|--dcfr] [--float] [--compress-runouts] [--max-cells N]";
         if(argc == 2 && std::string_view(argv[1]) == "--help") {
             std::cout << "Usage: " << usage << '\n';
             return 0;

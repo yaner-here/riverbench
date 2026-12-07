@@ -8,7 +8,7 @@ Run the versioned batch runner with Bun and a built `river-gto-catalog` executab
 bun scripts/gto/batch.ts --manifest /work/batch.json --solver /work/bin/river-gto-catalog --output /work/results --jobs 2
 ```
 
-Each job invokes the native solver with its explicit `.gto` model (`river-gto-v1` or `river-gto-v2`). Set `"backend": "compact"` on a job (or pass `--backend compact` on the CLI) to execute `river-gto-catalog compact` for exact postflop 2-active-seat NLHE/PLO4/PLO5 Flop/Turn/River spots; set `"backend": "sample"` with `"sample": {"seed": 1, "abstraction": "canonical", "evalIterations": 4000}` for sampled MCCFR preflop/multiway certification (`sampled_mccfr`); omitted or `"solve"` executes `river-gto solve`. See [profile-specs.ts](../../app/data/gto/profile-specs.ts) for explicit 19-profile specifications (NL25–NL500 & PLO4/PLO5 rake schedules, Big Blind Ante & UTG live straddle amounts, cEV/ICM/PKO/chip_ev_pko tournament models, `compact_trunk` continuation trees, and v1/v2 replay trace generation), `posterior.ts` (`river-gto-posterior/v1` and multi-street `v2`) for Bayesian range projection across Preflop, Flop, Turn, and River (including `--canonical` suit expansion), and `convert-native-output.ts` for translating native output into spot payloads. Choose `--jobs` for process-level concurrency and set native thread counts in each model. `--timeout-ms` optionally limits each native process, including the profile probe. An interrupted job without an accepted receipt can be rerun by repeating the command. `--require-complete` also fails the run when the supplied catalog has uncovered spots.
+Each job invokes the native solver with its explicit `.gto` model (`river-gto-v2`). Set `"backend": "compact"` on a job (or pass `--backend compact` on the CLI) to execute `river-gto-catalog compact` for exact postflop 2-active-seat NLHE/PLO4/PLO5 Flop/Turn/River spots; set `"backend": "sample"` with `"sample": {"seed": 1, "abstraction": "canonical", "evalIterations": 4000}` for sampled MCCFR preflop/multiway certification (`sampled_mccfr`); omitted or `"solve"` executes `river-gto solve`. See [profile-specs.ts](../../app/data/gto/profile-specs.ts) for explicit 19-profile specifications (NL25–NL500 & PLO4/PLO5 rake schedules, Big Blind Ante & UTG live straddle amounts, cEV/ICM/PKO/chip_ev_pko tournament models, `compact_trunk` continuation trees, and v2 replay trace generation), `posterior.ts` (`river-gto-posterior/v2`) for Bayesian range projection across Preflop, Flop, Turn, and River (including `--canonical` suit expansion), and `convert-native-output.ts` for translating native output into spot payloads. Choose `--jobs` for process-level concurrency and set native thread counts in each model. `--timeout-ms` optionally limits each native process, including the profile probe. An interrupted job without an accepted receipt can be rerun by repeating the command. `--require-complete` also fails the run when the supplied catalog has uncovered spots.
 
 ## Generate the GTO library
 
@@ -75,7 +75,7 @@ Receipts and summaries are written via same-directory temporary files, synced an
 bun scripts/gto/posterior.ts --request /work/posterior-request.json --evidence /work/results --output /work/projected.json
 ```
 
-The request has schema `river-gto-posterior/v1`, `priorReceipt` as `{path, sha256}`, the exact `targetSpotKey`, and `actions` in observed order. Each action has `seat`, native `action` such as `raise:5`, and `legacyAction` such as `R2.5`. The receipt path is relative to the request. The target is a flop root of the same profile and depth. The archived preflop strategy must contain the precise action trace and a decision at the resulting flop. The native raise target must agree with the legacy action in big blinds.
+Use `river-gto-posterior/v2` with a `priorReceipt` containing its path and SHA-256, an exact `targetSpotKey`, and ordered `steps`. Action steps carry `kind`, `seat`, `action` and `legacyAction` (the catalog token). Deal steps carry `kind: "deal"` and `cards`. Receipt paths are relative to the request.
 
 For each private combination, projection multiplies its starting weight by the accepted strategy probability of that seat's observed actions. It removes board blockers and zero-likelihood hands, retains folded seats as blockers, and reports each remaining relative weight and its per-seat normalization factor. Positive-weight hands require all relevant strategy rows. A restricted deck is supported when every board-compatible hand within each seat blocks the same number of permitted deck cards. Otherwise the observed flop likelihood cannot be represented by the per-seat product used by the poker builder and projection fails. The result is an input for constructing a flop model with the separately specified betting state and utility.
 
@@ -105,17 +105,6 @@ Add `--require-replay` to batch and audit to require native replay evidence for 
 The runner seals both files and runs the archived `river-gto-catalog replay`. It checks forced posts, named actors, legacy action tokens against the exact key, the exact board, all public seat balances and commitments, state and utility rules, and the legal actions in every solved root strategy row. The catalog may specify exact `livePositions`, clockwise `seatPositions`, and ordered `startingStacksBb` before forced posts. The gate checks each supplied field. The `.gto` depth field is a catalog key. Use `startingStacksBb` when a particular release requires exact stack sizes.
 
 A verified receipt stores the native report checksum in `replayOutputSha256` and marks its evidence as `native_public_replay` with scope `public_state`. The audit revalidates the sealed inputs and archived report without executing the binary. This evidence concerns public betting legality and the supplied public model. Private ranges require their own source and verification.
-
-## Reproduce revised target inventories
-
-```sh
-bun scripts/gto/emit-corrected-catalogs.ts \
-  --flop-audit data/offline-tier3/corrected-flop-catalog-audit.json \
-  --ancestor-audit data/offline-tier3/flop-ancestor-preflop-audit.json \
-  --output-dir data/offline-tier3 --verified-uniform-depth
-```
-
-The emitter joins the audited corrected flop families to their original exact board keys and verifies that each ancestor is a strict action-prefix consumer of an audited family. It emits two new `-v2.json` catalogs with named seat order and, for flop roots, exact live players and public pots. `--verified-uniform-depth` records the modeled starting-stack equality established for these source audits. Omit it for inputs without that evidence. Originals and their source hashes are retained. The emitted `strategyStatus` remains `uncovered` until independently validated strategy receipts exist.
 
 ## Four-way preflop pilot
 

@@ -42,7 +42,7 @@ const row = {
   action_evs: kind === 'invalid-action-ev' ? [null, 0] : [-nashConv / .75, 0],
 }
 console.log(JSON.stringify({
-  schema: kind === 'sampled-output' ? 'river-gto-sampled/v1' : undefined,
+  schema: kind === 'sampled-output' ? 'river-gto-sampled/v1' : 'river-gto-exact/v1',
   profile: kind === 'wrong-profile' ? 'HuSngGeneral_Hu20' : profile,
   variant: 'nlhe',
   depth_bb: Number(depth),
