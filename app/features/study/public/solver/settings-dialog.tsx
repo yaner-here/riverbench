@@ -83,12 +83,12 @@ export function StudySolverSettingsDialog(handle: Handle<{
         id="study-solver-settings-dialog"
         data-tst="study-solver-settings-dialog"
         aria-labelledby="study-solver-settings-title"
-        class="rw-dialog"
+        class="rw-dialog rw-solver-dialog"
         mix={[ref(setDialogRef), on('click', (event) => {
           handleDialogBackdropClick(event, () => closeTopLayerDialog(event.currentTarget))
         })]}
       >
-        <form noValidate aria-labelledby="study-solver-settings-title" class="flex w-[min(620px,92vw)] flex-col gap-4 p-5" mix={[
+        <form noValidate aria-labelledby="study-solver-settings-title" class="flex flex-col gap-4 p-5" mix={[
           on('reset', (event) => syncControls(event.currentTarget, true)),
           on('change', (event) => syncControls(event.currentTarget, false, event.target)),
           on('submit', (event) => {
@@ -133,33 +133,33 @@ export function StudySolverSettingsDialog(handle: Handle<{
                     STUDY_PRIMARY_ALGORITHMS, options.primary)}
                   <fieldset class="rw-solver-execution">
                     <legend>{copy.execution}</legend>
-                    <div class="flex flex-wrap gap-1.5">
-                      <label class="rw-solver-setting-card" data-tst={`study-${street}-compact`}>
-                        <input type="checkbox" name={`${street}-compact`} defaultChecked={options.compact}
-                          disabled={options.primary === 'vanilla' || !options.compact && !handle.props.canCompact(street)}
-                          aria-describedby={`study-${street}-compact-help`} />
-                        <span>Compact</span>
-                      </label>
-                      <label class="rw-solver-setting-card" data-tst={`study-${street}-sampling`}>
-                        <input type="checkbox" name={`${street}-sampling`} defaultChecked={options.sampling} />
-                        <span>{copy.monteCarlo}</span>
-                      </label>
-                    </div>
-                    <p id={`study-${street}-compact-help`}>{copy.compactHelp} {copy.fullTraversal}</p>
+                    <dl class="rw-solver-options">
+                      <dt>
+                        <label class="rw-solver-setting-card" data-tst={`study-${street}-compact`}>
+                          <input type="checkbox" name={`${street}-compact`} defaultChecked={options.compact}
+                            disabled={options.primary === 'vanilla' || !options.compact && !handle.props.canCompact(street)}
+                            aria-describedby={`study-${street}-compact-help`} />
+                          <span>Compact</span>
+                        </label>
+                      </dt>
+                      <dd id={`study-${street}-compact-help`}>{copy.compactHelp}</dd>
+                      <dt>
+                        <label class="rw-solver-setting-card" data-tst={`study-${street}-sampling`}>
+                          <input type="checkbox" name={`${street}-sampling`} defaultChecked={options.sampling}
+                            aria-describedby={`study-${street}-sampling-help`} />
+                          <span>{copy.monteCarlo}</span>
+                        </label>
+                      </dt>
+                      <dd id={`study-${street}-sampling-help`}>{copy.samplingHelp}</dd>
+                    </dl>
+                    <p>{copy.fullTraversal}</p>
                   </fieldset>
-                  {street !== 'preflop' ? (
-                    <p id={`study-${street}-sampled-nash-conv-help`} hidden={!options.sampling} class="text-text-secondary">{copy.postflopSampledNashConvHelp}</p>
-                  ) : null}
                   {solverOptionCards(`${street}-cache`, copy.cache, copy.cacheModes, settings[street].cache)}
                 </div>
-                {street === 'preflop' && handle.props.canSetPreflopBound ? <label class="block mt-2 text-[12px]">
-                  {copy.seatGainTarget}
-                  <input type="number" min="0" step="any" name="preflop-max-seat-target"
-                    class="rw-input ml-2" defaultValue={settings.preflop.wasmBudget.maxSeatGainTarget ?? ''}
-                    disabled={settings.preflop.cache === 'only' || !options.sampling} placeholder={copy.inactive} />
-                </label> : null}
-                {solverBudget(street, settings[street].wasmBudget, copy,
-                  settings[street].cache !== 'only' && canSetNashConv(street, settings[street]))}
+                {solverBudget(street, settings[street].wasmBudget, copy, options.sampling,
+                  settings[street].cache !== 'only' && canSetNashConv(street, settings[street]),
+                  street === 'preflop' && handle.props.canSetPreflopBound
+                    ? settings.preflop.cache !== 'only' && options.sampling : undefined)}
               </div>
             )
           })}
@@ -176,7 +176,7 @@ export function StudySolverSettingsDialog(handle: Handle<{
 }
 
 function solverBudget(street: StudyStreet, budget: StudySolverSettings[StudyStreet]['wasmBudget'],
-  copy: ReturnType<typeof studyCopy>, canSetNashConv: boolean) {
+  copy: ReturnType<typeof studyCopy>, sampling: boolean, canSetNashConv: boolean, canSetSeatGain?: boolean) {
   const prefix = `${street}-wasm`
   const sampledPreflop = street === 'preflop'
   return (
@@ -201,12 +201,20 @@ function solverBudget(street: StudyStreet, budget: StudySolverSettings[StudyStre
           data-tst={sampledPreflop ? 'study-preflop-wasm-nash-conv-unavailable' : undefined}>
           {sampledPreflop ? copy.preflopNashConvUnavailable : copy.defaultNashConvHelp(DEFAULT_NASH_CONV_TARGET_BB)}
         </p>
+        {!sampledPreflop && <p id={`study-${street}-sampled-nash-conv-help`} hidden={!sampling}
+          class="text-text-secondary">{copy.postflopSampledNashConvHelp}</p>}
         <div class="flex items-center gap-1.5 text-text-secondary">
           <input id={`study-${prefix}-nash-conv-off`} name={`${prefix}-nash-conv-off`} type="checkbox"
             class="disabled:opacity-40" defaultChecked={budget.nashConvTarget === null} disabled={!canSetNashConv} />
           <label for={`study-${prefix}-nash-conv-off`}>{copy.disableEarlyStop}</label>
         </div>
       </div>
+      {canSetSeatGain !== undefined && <div class="grid content-start gap-1">
+        <label for="study-preflop-max-seat-target" class="text-text-secondary">{copy.seatGainTarget}</label>
+        <input id="study-preflop-max-seat-target" name="preflop-max-seat-target" type="number" min="0" step="any"
+          class="w-full rounded border border-white/15 bg-paper-elevation3 px-2 py-1 text-base text-text-primary disabled:opacity-40"
+          defaultValue={budget.maxSeatGainTarget ?? ''} disabled={!canSetSeatGain} placeholder={copy.inactive} />
+      </div>}
     </fieldset>
   )
 }

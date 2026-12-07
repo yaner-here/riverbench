@@ -770,6 +770,15 @@ dialog.rw-dialog[open]:where(:not([data-closing])) {
   outline-offset: -3px;
 }
 
+dialog.rw-solver-dialog {
+  width: 92%;
+  max-width: 52rem;
+}
+
+.rw-solver-dialog > form {
+  container: solver-settings / inline-size;
+}
+
 .rw-solver-setting-card {
   position: relative;
   display: inline-flex;
@@ -778,20 +787,37 @@ dialog.rw-dialog[open]:where(:not([data-closing])) {
 }
 
 .rw-solver-execution {
+  min-width: 0;
   margin: 0;
-  padding: 0.25rem 0 0.15rem 0.85rem;
+  padding: 0;
   border: 0;
-  border-inline-start: 2px solid var(--palette-paper-elevation4);
   color: var(--palette-text-secondary);
 }
 
 .rw-solver-execution legend {
-  margin-bottom: 0.25rem;
+  margin-bottom: 0.4rem;
+}
+
+.rw-solver-options {
+  display: grid;
+  grid-template-columns: fit-content(44%) minmax(0, 1fr);
+  align-items: center;
+  gap: 0.45rem 0.85rem;
+  margin: 0;
+}
+
+.rw-solver-options :is(dt, dd) {
+  min-width: 0;
+  margin: 0;
+}
+
+.rw-solver-options .rw-solver-setting-card,
+.rw-solver-options .rw-solver-setting-card span {
+  width: 100%;
 }
 
 .rw-solver-execution p {
-  margin-top: 0.45rem;
-  line-height: 1.5;
+  margin-top: 0.5rem;
 }
 
 .rw-solver-setting-card:has(input:disabled) {
@@ -800,7 +826,15 @@ dialog.rw-dialog[open]:where(:not([data-closing])) {
 }
 
 .rw-solver-budget {
+  align-items: start;
   margin-block: 1.25rem 0.75rem;
+}
+
+@container solver-settings (min-width: 32rem) {
+  .rw-solver-budget {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 1.25rem;
+  }
 }
 
 .rw-solver-setting-card input {

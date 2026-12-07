@@ -320,23 +320,6 @@ describe('Study live solver and settings', () => {
       for (const street of ['flop', 'turn', 'river']) {
         expect(await browser.eval(`document.querySelector('${dialog} [name="${street}-algorithm"]:checked').value`)).toBe('full-vanilla')
       }
-      const layout = await browser.eval<{ singleColumn: boolean; gapAbove: number; gapBelow: number }>(`(() => {
-        const panel = document.querySelector('#study-solver-panel-flop');
-        const budget = panel.querySelector('.rw-solver-budget');
-        const algorithm = panel.querySelector('[name=flop-algorithm]').closest('fieldset').getBoundingClientRect();
-        const cache = panel.querySelector('[name=flop-cache]').closest('fieldset').getBoundingClientRect();
-        const fields = Array.from(budget.querySelectorAll('input[type=number]'), (input) => input.getBoundingClientRect());
-        const apply = document.querySelector('[data-tst="study-solver-settings-apply"]').getBoundingClientRect();
-        const area = budget.getBoundingClientRect();
-        return {
-          singleColumn: algorithm.left === cache.left && cache.top >= algorithm.bottom &&
-            fields.every((rect, index) => rect.left === fields[0].left && (!index || rect.top > fields[index-1].bottom)),
-          gapAbove: area.top - cache.bottom, gapBelow: apply.top - area.bottom,
-        };
-      })()`)
-      expect(layout.singleColumn).toBe(true)
-      expect(layout.gapAbove).toBeGreaterThanOrEqual(16)
-      expect(layout.gapBelow).toBeGreaterThanOrEqual(16)
       await browser.clickSelector('[data-tst="study-flop-cache-only"]')
       expect(await browser.eval(`document.querySelector('${dialog} [name="flop-cache"]:checked').value`)).toBe('only')
       await browser.clickSelector('#study-solver-tab-river')
@@ -695,6 +678,45 @@ describe('Study live solver and settings', () => {
       await browser.eval(`localStorage.removeItem('riverbench.study-solver-settings.v1')`)
     }
   }, 60_000)
+
+  test('Study keeps a stable dialog width and adapts the budget columns to the available space', async () => {
+    const { ctx, cdp: browser } = getWorkbench()
+    if (!browser) return
+    await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=F-F-F-R2.5-F-C&board=AsKd7c`)
+    await browser.clickSelector('[data-tst="study-solver-settings-open"]')
+    try {
+      for (const width of [1280, 390]) {
+        await browser.setViewport(width, 900)
+        const layout = await browser.eval(`(() => {
+          const panel = document.querySelector('#study-solver-panel-flop')
+          const dialog = panel.closest('dialog')
+          const rect = selector => panel.querySelector(selector).getBoundingClientRect()
+          const [compact, sampling] = [...panel.querySelectorAll('.rw-solver-options label')].map(el => el.getBoundingClientRect())
+          const iterations = rect('[name=flop-wasm-iterations]'), target = rect('[name=flop-wasm-nash-conv-target]')
+          const budget = rect('.rw-solver-budget'), cache = panel.querySelector('[name=flop-cache]').closest('fieldset').getBoundingClientRect()
+          const apply = dialog.querySelector('[type=submit]').getBoundingClientRect()
+          return {
+            dialogWidth: dialog.offsetWidth, overflow: dialog.scrollWidth - dialog.clientWidth,
+            equalButtons: compact.width === sampling.width && compact.left === sampling.left && compact.bottom <= sampling.top,
+            descriptionsOnRight: [...panel.querySelectorAll('.rw-solver-options dd')].every(el => el.getBoundingClientRect().left > compact.right),
+            twoColumns: target.left > iterations.right && Math.abs(target.top - iterations.top) < 1,
+            stacked: target.left === iterations.left && target.top > iterations.bottom,
+            gapAbove: budget.top - cache.bottom, gapBelow: apply.top - budget.bottom,
+          }
+        })()`)
+        expect(layout).toMatchObject({ overflow: 0, equalButtons: true, descriptionsOnRight: true,
+          twoColumns: width === 1280, stacked: width === 390 })
+        expect(layout.gapAbove).toBeGreaterThanOrEqual(16)
+        expect(layout.gapBelow).toBeGreaterThanOrEqual(16)
+        await browser.clickSelector('#study-solver-tab-preflop')
+        expect(await browser.eval('document.querySelector("#study-solver-settings-dialog").offsetWidth')).toBe(layout.dialogWidth)
+        await browser.clickSelector('#study-solver-tab-flop')
+      }
+    } finally {
+      await browser.setViewport(1440, 900)
+      await browser.clickSelector('[data-tst="study-solver-settings-cancel"]')
+    }
+  })
 
   test('Study separates the primary rule from Compact and sampling and restores saved choices', async () => {
     const { ctx, cdp: browser } = getWorkbench()
