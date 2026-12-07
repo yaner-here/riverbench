@@ -24,7 +24,8 @@ function readSpotQuery(q: URLSearchParams): GtoSpotQuery {
 }
 
 function fullTreePlanResponse(service: SolutionsService, q: URLSearchParams, seatRanges?: StudySeatRanges, english = false) {
-  const algorithm = q.get('full_tree_algorithm')
+  const requested = q.get('full_tree_algorithm')
+  const algorithm = requested === 'cfr' ? 'vanilla' : requested
   if (algorithm !== 'vanilla' && algorithm !== 'cfr_plus' && algorithm !== 'dcfr') {
     return json({ error: english ? 'Invalid full-tree algorithm.' : '无效的全树算法。' }, 400)
   }

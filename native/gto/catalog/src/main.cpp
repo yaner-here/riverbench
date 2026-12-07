@@ -564,9 +564,9 @@ namespace {
             const std::string_view flag(argv[i]);
             if(flag == "--cfr+" || flag == "--cfr-plus") model.options.algorithm = gto::Algorithm::cfr_plus;
             else if(flag == "--dcfr") model.options.algorithm = gto::Algorithm::dcfr;
-            else if(flag == "--vanilla") {
+            else if(flag == "--cfr" || flag == "--vanilla") {
                 if(allow_compact_flags) throw std::invalid_argument("compact solver supports only CFR+ and DCFR");
-                model.options.algorithm = gto::Algorithm::vanilla;
+                model.options.algorithm = gto::Algorithm::cfr;
             } else if(allow_compact_flags && flag == "--float") model.options.single_precision = true;
             else if(allow_compact_flags && flag == "--compress-runouts") model.options.compress_runouts = true;
             else if(allow_compact_flags && flag == "--initial-street-only") model.options.initial_street_only = true;
@@ -659,8 +659,8 @@ int main(int argc, char *argv[]) {
             emit_sample(model, argv[3], sample_opts);
             return 0;
         }
-        const char *usage = "river-gto --profiles | river-gto solve MODEL [--vanilla|--cfr+|--dcfr] | river-gto replay MODEL TRACE | river-gto sample MODEL SEED [--uniform-private] [--canonical|--buckets N|--postflop-buckets N] [--threads N] [--algorithm "
-                            "vanilla|cfr_plus|dcfr] [--eval N] | river-gto compact MODEL [--cfr+|--dcfr] [--float] [--compress-runouts] [--max-cells N]";
+        const char *usage = "river-gto --profiles | river-gto solve MODEL [--cfr|--cfr+|--dcfr] | river-gto replay MODEL TRACE | river-gto sample MODEL SEED [--uniform-private] [--canonical|--buckets N|--postflop-buckets N] [--threads N] [--algorithm "
+                            "cfr|cfr_plus|dcfr] [--eval N] | river-gto compact MODEL [--cfr+|--dcfr] [--float] [--compress-runouts] [--max-cells N]";
         if(argc == 2 && std::string_view(argv[1]) == "--help") {
             std::cout << "Usage: " << usage << '\n';
             return 0;

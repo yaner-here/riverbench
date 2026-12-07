@@ -251,7 +251,7 @@ describe('Study live solver and settings', () => {
     await waitForStatus('离线 GTO 数据库')
     try {
       await configureStudySolver(browser, { 'preflop-algorithm': 'mccfr' })
-      await waitForStatus('MCCFR（Vanilla） · 种子')
+      await waitForStatus('MCCFR + CFR · 种子')
       await configureStudySolver(browser, { 'preflop-algorithm': 'fast' })
       await waitForStatus('次迭代')
       expect(await browser.eval<string>(status)).toContain('快速 CFR+（摊牌近似）')
@@ -511,7 +511,7 @@ describe('Study live solver and settings', () => {
         const header = document.querySelector('[data-tst="study-solve-header"]');
         const railProgress = document.querySelector('[data-tst="study-rail-progress"]');
         const observer = new MutationObserver(() => {
-          if (!(${status}).includes('正在实时求解 · 全树 Vanilla CFR')) {
+          if (!(${status}).includes('正在实时求解 · 全树 CFR')) {
             if (values.length) observer.disconnect();
             return;
           }
@@ -541,7 +541,7 @@ describe('Study live solver and settings', () => {
       expect(await browser.eval(`document.querySelector('${evidence}').hidden`)).toBe(false)
       const details = await browser.eval<string>(`document.querySelector('${evidence}').textContent`)
       expect(details).not.toContain('求解引擎')
-      expect(details).toContain('更新规则Vanilla CFR')
+      expect(details).toContain('更新规则CFR')
       expect(details).not.toContain('NashConv 目标')
       expect(details).not.toContain('独立评估样本')
       await browser.hoverSelector(evidence)
@@ -627,7 +627,7 @@ describe('Study live solver and settings', () => {
         }
         expect(details).toContain(`${rounds} / ${rounds}`)
         expect(details).not.toContain('求解引擎')
-        expect(details).toContain('更新规则Vanilla CFR')
+        expect(details).toContain('更新规则CFR')
         // The sampler expands only visited branches. A better continuation
         // policy can complete the same round budget with fewer public nodes.
         expect(details).toMatch(/后续决策覆盖率[\d.]+%/)
@@ -641,7 +641,7 @@ describe('Study live solver and settings', () => {
     }, 110_000)
   }
 
-  test('Study sampled Vanilla CFR carries the four-seat turn through the sampled river', async () => {
+  test('Study sampled CFR carries the four-seat turn through the sampled river', async () => {
     const { ctx, cdp: browser } = getWorkbench()
     if (!browser) return
     try {
@@ -657,10 +657,10 @@ describe('Study live solver and settings', () => {
         const deadline = Date.now() + 20_000
         while (Date.now() < deadline) {
           const details = await browser.eval<string>(`document.querySelector('${selector}')?.textContent ?? ''`)
-          if (details.includes('更新规则Vanilla CFR')) return details
+          if (details.includes('更新规则CFR')) return details
           await sleep(50)
         }
-        throw new Error('Timed out waiting for the sampled Vanilla CFR result')
+        throw new Error('Timed out waiting for the sampled CFR result')
       }
       const turn = await readSolve()
       expect(turn).toContain('后续街策略分组')

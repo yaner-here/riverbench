@@ -241,7 +241,7 @@ def run(cli, number, algorithm="cfr_plus", iterations=1500, max_root_frequency_d
         hands = reference_policy.setdefault(history, {})
         assert row["hand"] not in hands
         hands[row["hand"]] = row["actions"]
-    # Vanilla CFR is supported by the full-tree backend. River cards are fixed,
+    # CFR is supported by the full-tree backend. River cards are fixed,
     # so both representations solve the same game (menus and BR are audited below).
     backend=backend or ("full_tree" if algorithm=="cfr" else "compact")
     command="solve" if backend=="full_tree" else "compact"

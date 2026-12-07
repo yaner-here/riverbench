@@ -6,7 +6,7 @@ export type StudyPreflopAlgorithm = LivePreflopAlgorithm | 'fast'
 
 export const PREFLOP_ALGORITHM_LABELS: Record<StudyPreflopAlgorithm, string> = {
   sample: 'sample（MCCFR + CFR+）',
-  mccfr: 'MCCFR（Vanilla）',
+  mccfr: 'MCCFR + CFR',
   fast: '快速 CFR+（摊牌近似）',
 }
 

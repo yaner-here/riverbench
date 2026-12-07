@@ -1,4 +1,4 @@
-"""Trace simultaneous vanilla CFR with uniform iteration weights against the historical synchronous diagnostic.
+"""Trace simultaneous CFR with uniform iteration weights against the historical synchronous diagnostic.
 
 Reads only chance-weighted terminal sequence payoffs from the independent game
 builder. All players choose strategies from the previous regrets before any

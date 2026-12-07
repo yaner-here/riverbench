@@ -78,7 +78,7 @@ test('Study solve details show compact sampled training metadata and no unsuppor
   const details = detailsText(html)
   expect(details).toContain('训练轮数48 / 48 轮')
   expect(details).not.toMatch(/求解耗时|求解引擎/)
-  expect(details).toContain('更新规则Vanilla CFR')
+  expect(details).toContain('更新规则CFR')
   expect(details).not.toMatch(/NashConv|未启用/)
   expect(details).toContain('各座输入底牌')
   expect(details).toContain('手型覆盖169/169')

@@ -569,12 +569,16 @@ test('sampled Study flop plans preserve the legal deck and explicit convergence 
 
 test('sampled Study plans preserve ICM utility with NashConv early stopping disabled', async () => {
   const query = new URLSearchParams({
-    cache_policy: 'bypass', full_tree_algorithm: 'vanilla', gametype: 'Spins3mGeneral_NoLimp', depth: '20',
+    cache_policy: 'bypass', full_tree_algorithm: 'cfr', gametype: 'Spins3mGeneral_NoLimp', depth: '20',
   })
   const request = () => router.fetch(new Request('http://127.0.0.1' + routes.workbenchApi.spotSolution.href() + '?' + query))
   const response = await request()
   expect(response.status).toBe(200)
   const result = await response.json() as { plan: { model: string; trace: string; nashConvTarget?: number } }
+  query.set('full_tree_algorithm', 'vanilla')
+  const legacy = await request()
+  expect(legacy.status).toBe(200)
+  expect(await legacy.json()).toEqual(result)
   expect(result.plan.model).toContain('utility icm\n')
   expect(result.plan.trace).not.toContain('target_nash_conv')
   expect(result.plan.nashConvTarget).toBeUndefined()

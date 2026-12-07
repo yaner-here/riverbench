@@ -1,6 +1,6 @@
 /**
  * @file cfr.cpp
- * @brief Vanilla counterfactual regret minimization for a poker spot.
+ * @brief Counterfactual regret minimization for a poker spot.
  *
  * make_cfr() creates the full-tree engine. It alternates seat updates, keeps
  * signed cumulative regrets, and averages each seat's policy with its own
@@ -8,7 +8,7 @@
  *
  * cfr_backend() also supports external sampling. It samples chance and
  * opponent actions and visits every action of the updating player. Both the
- * general spot and the six-player preflop opening use the vanilla update.
+ * general spot and the six-player preflop opening use the CFR update.
  *
  * RIVER_CFR_DYNAMICS enables a simultaneous-update diagnostic that records
  * regret, policy evaluation, and the mean EV of the per-round joint policies.

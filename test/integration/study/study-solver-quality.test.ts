@@ -212,7 +212,7 @@ test('the browser method uses exactly the selected heads-up algorithm', () => {
   expect(postflopBrowserMethod('full-vanilla')).toBeUndefined()
 })
 
-test('saved Compact Vanilla selections use DCFR and keep their per-street cache setting', () => {
+test('legacy Compact CFR selections use DCFR and keep their per-street cache setting', () => {
   const settings = parseStudySolverSettings({
     preflop: { algorithm: 'mccfr' },
     flop: { algorithm: 'vanilla', cache: 'only' },

@@ -2,7 +2,7 @@ import type { LocaleCode } from '../../../ui/public/i18n/i18n.ts'
 import type { FullTreeAlgorithm } from '../../../data/public/full-tree.ts'
 import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 
-export const STUDY_UPDATE_RULE_LABELS = { vanilla: 'Vanilla CFR', cfr_plus: 'CFR+', dcfr: 'DCFR' } as const
+export const STUDY_UPDATE_RULE_LABELS = { vanilla: 'CFR', cfr_plus: 'CFR+', dcfr: 'DCFR' } as const satisfies Record<FullTreeAlgorithm, string>
 const SAMPLED_MCCFR_LABELS: Record<LocaleCode, string> = { zh: '采样 MCCFR', en: 'Sampled MCCFR' }
 
 const zh = {
@@ -124,7 +124,7 @@ const zh = {
     handClasses: (count: number) => `手牌范围（${count} 类）`,
     heading: (list: string, action?: string) => action ? `导出 ${action} 加权范围 · ${list}` : `导出${list}`,
   },
-  preflopAlgorithms: { sample: 'sample（MCCFR + CFR+）', mccfr: 'MCCFR（Vanilla）', fast: '快速 CFR+（摊牌近似）' },
+  preflopAlgorithms: { sample: 'sample（MCCFR + CFR+）', mccfr: 'MCCFR + CFR', fast: '快速 CFR+（摊牌近似）' },
   strategySource: {
     live: (algorithm: string) => `实时采样近似 · ${algorithm}`,
     sampled: (headsUp: boolean, algorithm: string, noConditionalEv: boolean) =>
@@ -428,7 +428,7 @@ const en: typeof zh = {
     handClasses: (count) => `hand range (${count} classes)`,
     heading: (list, action) => action ? `Export range weighted by ${action} · ${list}` : `Export ${list}`,
   },
-  preflopAlgorithms: { sample: 'Sampled MCCFR + CFR+', mccfr: 'MCCFR (Vanilla)', fast: 'Fast CFR+ (showdown approximation)' },
+  preflopAlgorithms: { sample: 'Sampled MCCFR + CFR+', mccfr: 'MCCFR + CFR', fast: 'Fast CFR+ (showdown approximation)' },
   strategySource: {
     live: (algorithm) => `Live sampling approximation · ${algorithm}`,
     sampled: (headsUp, algorithm, noConditionalEv) =>

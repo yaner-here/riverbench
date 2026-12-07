@@ -102,7 +102,7 @@ async function fetchTablePlan(preview: SpotSolutionModel, algorithm: FullTreeAlg
   target: number | null | undefined, maxSeatGainTarget: number | undefined, manualRanges: StudySeatRanges | undefined, signal: AbortSignal, rangeSource: StudyRangeSource, sampling: boolean) {
   const params = spotSolutionSearchParams(preview)
   params.set('cache_policy', 'bypass')
-  params.set('full_tree_algorithm', algorithm)
+  params.set('full_tree_algorithm', algorithm === 'vanilla' ? 'cfr' : algorithm)
   if (!sampling) params.set('full_tree_sampling', 'off')
   if (rangeSource === 'parent-action') params.set('range_source', rangeSource)
   if (iterations !== undefined) params.set('full_tree_iterations', String(iterations))

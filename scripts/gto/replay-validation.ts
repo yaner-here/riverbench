@@ -72,7 +72,7 @@ function publicModel(input: string, profile: Profile) {
   if (version === 2) {
     state.expect('algorithm')
     const alg = state.word()
-    if (!['vanilla', 'cfr_plus', 'cfr+', 'dcfr'].includes(alg)) throw new Error('Invalid replay model algorithm')
+    if (!['cfr', 'vanilla', 'cfr_plus', 'cfr+', 'dcfr'].includes(alg)) throw new Error('Invalid replay model algorithm')
   }
   state.expect('state')
   const first = state.integer('model first actor')

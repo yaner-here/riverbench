@@ -309,10 +309,10 @@ export function inspectModel(model: string, job: Job, profile: Profile) {
   if (version === 2) {
     expect('algorithm')
     const alg = shift()
-    if (alg !== 'vanilla' && alg !== 'cfr_plus' && alg !== 'cfr+' && alg !== 'dcfr') {
+    if (alg !== 'cfr' && alg !== 'vanilla' && alg !== 'cfr_plus' && alg !== 'cfr+' && alg !== 'dcfr') {
       throw new Error('Invalid model algorithm')
     }
-    algorithm = alg === 'cfr+' ? 'cfr_plus' : alg
+    algorithm = alg === 'cfr+' ? 'cfr_plus' : alg === 'cfr' ? 'vanilla' : alg
   }
   expect('state')
   const firstActor = parseDecimal(shift(), 'model first actor')

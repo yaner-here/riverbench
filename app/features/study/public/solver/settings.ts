@@ -2,12 +2,13 @@ import type { BrowserSolveRequest, BrowserSolveResult, CompactBrowserAlgorithm }
 import { FULL_TREE_LABELS, type FullTreeAlgorithm, type FullTreeBudget } from '../../../../data/public/full-tree.ts'
 import { DEFAULT_NASH_CONV_TARGET_BB, parseNashConvTarget, parseWasmIterationBudget } from '../../../../data/public/wasm-solver.ts'
 
+export { STUDY_UPDATE_RULE_LABELS as STUDY_PRIMARY_ALGORITHMS } from '../copy.ts'
+
 export const STUDY_STREETS = ['preflop', 'flop', 'turn', 'river'] as const
 export type StudyStreet = typeof STUDY_STREETS[number]
 
 export const STUDY_STREET_LABELS = { preflop: '翻前', flop: '翻牌', turn: '转牌', river: '河牌' } as const
 export const STUDY_CACHE_LABELS = { prefer: '缓存优先', only: '仅查离线缓存', bypass: '跳过缓存' } as const
-export const STUDY_PRIMARY_ALGORITHMS = { vanilla: 'CFR', cfr_plus: 'CFR+', dcfr: 'DCFR' } as const
 const EXACT_METHODS = { 'exact-vanilla': 'vanilla', 'exact-cfr-plus': 'cfr_plus', 'exact-dcfr': 'dcfr' } as const
 const FULL_TREE_METHODS = {
   'full-vanilla': 'vanilla', 'full-cfr-plus': 'cfr_plus', 'full-dcfr': 'dcfr',

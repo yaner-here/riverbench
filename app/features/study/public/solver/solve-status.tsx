@@ -99,7 +99,7 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
     const elapsedSeconds = ((spot.elapsedMs ?? 0) / 1000).toFixed(3)
     const algorithm = evidence?.algorithm === 'mccfr' ? copy.sampledMccfr
       : evidence
-        ? locale === 'zh' ? `全树${STUDY_UPDATE_RULE_LABELS[evidence.algorithm]}` : `Full-tree ${STUDY_UPDATE_RULE_LABELS[evidence.algorithm]}`
+        ? locale === 'zh' ? `全树 ${STUDY_UPDATE_RULE_LABELS[evidence.algorithm]}` : `Full-tree ${STUDY_UPDATE_RULE_LABELS[evidence.algorithm]}`
         : compactStudyLabel(spot.solverBackend) ?? (spot.street === 'preflop' ? copy.preflopAlgorithms.fast : copy.streetCfr)
     const iterationBudget = evidence ? evidence.iterationBudget
       : spot.browserConvergence?.iterationBudget ?? spot.browserSolveRequest?.iterationBudget

@@ -25,7 +25,7 @@ with TemporaryDirectory() as tmp:
             root, = out["strategy"]
             assert root["actions"] == ["fold", "call"], root
             power = {"vanilla": 0, "cfr_plus": 1, "dcfr": 2}[rule]
-            # The legacy parallel vanilla/CFR+ sampler freezes four rounds per batch.
+            # The legacy parallel CFR and CFR+ sampler freezes four rounds per batch.
             first = 4 if threads > 1 and rule != "dcfr" else 1
             mass = lambda n: sum(t**power for t in range(1, n + 1))
             expected_fold = .5 * mass(first) / mass(rounds)

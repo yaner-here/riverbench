@@ -4,7 +4,7 @@ export type FullTreeAlgorithm = 'vanilla' | 'cfr_plus' | 'dcfr'
 export type StudyRangeSource = 'independent' | 'parent-action'
 export type StudySeatRanges = Readonly<Record<string, string>>
 export const FULL_TREE_LABELS = {
-  vanilla: '全树 Vanilla CFR', cfr_plus: '全树 CFR+', dcfr: '全树 DCFR',
+  vanilla: '全树 CFR', cfr_plus: '全树 CFR+', dcfr: '全树 DCFR',
 } as const satisfies Record<FullTreeAlgorithm, string>
 
 export interface FullTreeBudget {

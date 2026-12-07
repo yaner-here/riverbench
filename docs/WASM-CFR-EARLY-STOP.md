@@ -36,7 +36,7 @@ Study 全树在翻前和翻牌使用代表底牌、简化下注尺寸和后续�
 
 ## NL25 30BB 节点复算
 
-沿用首个 limp 后的节点（`preflop_actions=C`、`history_spot=1`），用同一份本地 WASM 独立运行 10、25、50 轮 Vanilla CFR。三次运行使用同一模型，根底池为 2.5 BB，共 860 个节点、4,168 组兼容底牌，每组 32 次发牌样本。 [方案生成](../app/services/implementations/full-tree-plan.ts) · [WASM 求解入口](../app/data/public/full-tree.ts)
+沿用首个 limp 后的节点（`preflop_actions=C`、`history_spot=1`），用同一份本地 WASM 独立运行 10、25、50 轮 CFR。三次运行使用同一模型，根底池为 2.5 BB，共 860 个节点、4,168 组兼容底牌，每组 32 次发牌样本。 [方案生成](../app/services/implementations/full-tree-plan.ts) · [WASM 求解入口](../app/data/public/full-tree.ts)
 
 | 完成轮数 | 模型 NashConv（BB） |
 | ---: | ---: |
