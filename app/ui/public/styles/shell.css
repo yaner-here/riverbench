@@ -831,6 +831,11 @@ dialog.rw-solver-dialog {
 }
 
 @container solver-settings (min-width: 32rem) {
+  .rw-solver-methods {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 7fr);
+    align-items: start;
+  }
+
   .rw-solver-budget {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     column-gap: 1.25rem;

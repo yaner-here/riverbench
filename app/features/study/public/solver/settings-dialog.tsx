@@ -129,31 +129,33 @@ export function StudySolverSettingsDialog(handle: Handle<{
               <div key={street} id={`study-solver-panel-${street}`} role="tabpanel" aria-labelledby={`study-solver-tab-${street}`}
                 hidden={activeStreet !== street}>
                 <div class="grid min-w-0 gap-3 text-[12px]">
-                  {solverOptionCards(`${street}-algorithm`, copy.algorithm,
-                    STUDY_PRIMARY_ALGORITHMS, options.primary)}
-                  <fieldset class="rw-solver-execution">
-                    <legend>{copy.execution}</legend>
-                    <dl class="rw-solver-options">
-                      <dt>
-                        <label class="rw-solver-setting-card" data-tst={`study-${street}-compact`}>
-                          <input type="checkbox" name={`${street}-compact`} defaultChecked={options.compact}
-                            disabled={options.primary === 'vanilla' || !options.compact && !handle.props.canCompact(street)}
-                            aria-describedby={`study-${street}-compact-help`} />
-                          <span>Compact</span>
-                        </label>
-                      </dt>
-                      <dd id={`study-${street}-compact-help`}>{copy.compactHelp}</dd>
-                      <dt>
-                        <label class="rw-solver-setting-card" data-tst={`study-${street}-sampling`}>
-                          <input type="checkbox" name={`${street}-sampling`} defaultChecked={options.sampling}
-                            aria-describedby={`study-${street}-sampling-help`} />
-                          <span>{copy.monteCarlo}</span>
-                        </label>
-                      </dt>
-                      <dd id={`study-${street}-sampling-help`}>{copy.samplingHelp}</dd>
-                    </dl>
-                    <p>{copy.fullTraversal}</p>
-                  </fieldset>
+                  <div class="rw-solver-methods grid gap-3">
+                    {solverOptionCards(`${street}-algorithm`, copy.algorithm,
+                      STUDY_PRIMARY_ALGORITHMS, options.primary)}
+                    <fieldset class="rw-solver-execution">
+                      <legend>{copy.execution}</legend>
+                      <dl class="rw-solver-options">
+                        <dt>
+                          <label class="rw-solver-setting-card" data-tst={`study-${street}-compact`}>
+                            <input type="checkbox" name={`${street}-compact`} defaultChecked={options.compact}
+                              disabled={options.primary === 'vanilla' || !options.compact && !handle.props.canCompact(street)}
+                              aria-describedby={`study-${street}-compact-help`} />
+                            <span>Compact</span>
+                          </label>
+                        </dt>
+                        <dd id={`study-${street}-compact-help`}>{copy.compactHelp}</dd>
+                        <dt>
+                          <label class="rw-solver-setting-card" data-tst={`study-${street}-sampling`}>
+                            <input type="checkbox" name={`${street}-sampling`} defaultChecked={options.sampling}
+                              aria-describedby={`study-${street}-sampling-help`} />
+                            <span>{copy.monteCarlo}</span>
+                          </label>
+                        </dt>
+                        <dd id={`study-${street}-sampling-help`}>{copy.samplingHelp}</dd>
+                      </dl>
+                      <p>{copy.fullTraversal}</p>
+                    </fieldset>
+                  </div>
                   {solverOptionCards(`${street}-cache`, copy.cache, copy.cacheModes, settings[street].cache)}
                 </div>
                 {solverBudget(street, settings[street].wasmBudget, copy, options.sampling,

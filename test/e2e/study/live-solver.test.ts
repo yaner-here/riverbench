@@ -679,24 +679,29 @@ describe('Study live solver and settings', () => {
     }
   }, 60_000)
 
-  test('Study keeps a stable dialog width and adapts the budget columns to the available space', async () => {
+  test('Study keeps a stable dialog width and adapts the solver and budget columns to the available space', async () => {
     const { ctx, cdp: browser } = getWorkbench()
     if (!browser) return
     await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=F-F-F-R2.5-F-C&board=AsKd7c`)
     await browser.clickSelector('[data-tst="study-solver-settings-open"]')
     try {
-      for (const width of [1280, 390]) {
+      for (const width of [1280, 640, 390]) {
         await browser.setViewport(width, 900)
         const layout = await browser.eval(`(() => {
           const panel = document.querySelector('#study-solver-panel-flop')
           const dialog = panel.closest('dialog')
           const rect = selector => panel.querySelector(selector).getBoundingClientRect()
+          const primary = panel.querySelector('[name=flop-algorithm]').closest('fieldset').getBoundingClientRect()
+          const execution = rect('.rw-solver-execution')
           const [compact, sampling] = [...panel.querySelectorAll('.rw-solver-options label')].map(el => el.getBoundingClientRect())
           const iterations = rect('[name=flop-wasm-iterations]'), target = rect('[name=flop-wasm-nash-conv-target]')
           const budget = rect('.rw-solver-budget'), cache = panel.querySelector('[name=flop-cache]').closest('fieldset').getBoundingClientRect()
           const apply = dialog.querySelector('[type=submit]').getBoundingClientRect()
           return {
             dialogWidth: dialog.offsetWidth, overflow: dialog.scrollWidth - dialog.clientWidth,
+            splitMethods: execution.left > primary.right && Math.abs(execution.top - primary.top) < 1,
+            stackedMethods: primary.left === execution.left && execution.top >= primary.bottom,
+            primaryShare: primary.width / (primary.width + execution.width),
             equalButtons: compact.width === sampling.width && compact.left === sampling.left && compact.bottom <= sampling.top,
             descriptionsOnRight: [...panel.querySelectorAll('.rw-solver-options dd')].every(el => el.getBoundingClientRect().left > compact.right),
             twoColumns: target.left > iterations.right && Math.abs(target.top - iterations.top) < 1,
@@ -705,7 +710,9 @@ describe('Study live solver and settings', () => {
           }
         })()`)
         expect(layout).toMatchObject({ overflow: 0, equalButtons: true, descriptionsOnRight: true,
-          twoColumns: width === 1280, stacked: width === 390 })
+          twoColumns: width !== 390, stacked: width === 390,
+          splitMethods: width !== 390, stackedMethods: width === 390 })
+        if (width !== 390) expect(layout.primaryShare).toBeCloseTo(0.3, 3)
         expect(layout.gapAbove).toBeGreaterThanOrEqual(16)
         expect(layout.gapBelow).toBeGreaterThanOrEqual(16)
         await browser.clickSelector('#study-solver-tab-preflop')
