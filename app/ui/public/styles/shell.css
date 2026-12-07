@@ -786,16 +786,29 @@ dialog.rw-solver-dialog {
   cursor: pointer;
 }
 
-.rw-solver-execution {
-  min-width: 0;
+.rw-solver-card {
+  display: grid;
+  align-content: start;
+  gap: 0.5rem;
+  min-inline-size: 0;
   margin: 0;
-  padding: 0;
-  border: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--palette-paper-elevation9);
+  border-radius: 0.625rem;
+  background: var(--palette-paper-elevation3);
   color: var(--palette-text-secondary);
 }
 
-.rw-solver-execution legend {
-  margin-bottom: 0.4rem;
+.rw-solver-card input[type="radio"] + span {
+  padding-inline: 1.55rem 0.4rem;
+}
+
+.rw-solver-card > legend {
+  float: left;
+  grid-column: 1 / -1;
+  padding: 0;
+  font-weight: 600;
+  color: var(--palette-text-primary);
 }
 
 .rw-solver-options {
@@ -816,10 +829,6 @@ dialog.rw-solver-dialog {
   width: 100%;
 }
 
-.rw-solver-execution p {
-  margin-top: 0.5rem;
-}
-
 .rw-solver-setting-card:has(input:disabled) {
   cursor: default;
   opacity: 0.5;
@@ -833,7 +842,6 @@ dialog.rw-solver-dialog {
 @container solver-settings (min-width: 32rem) {
   .rw-solver-methods {
     grid-template-columns: minmax(0, 3fr) minmax(0, 7fr);
-    align-items: start;
   }
 
   .rw-solver-budget {

@@ -11,8 +11,8 @@ import {
 
 function solverOptionCards(name: string, legend: string, options: Record<string, string>, selected: string) {
   return (
-    <fieldset class="min-w-0 border-0 p-0 text-text-secondary">
-      <legend class="mb-1">{legend}</legend>
+    <fieldset class="rw-solver-card">
+      <legend>{legend}</legend>
       <div class="flex flex-wrap gap-1.5">
         {Object.entries(options).map(([id, label]) => (
           <label key={id} class="rw-solver-setting-card" data-tst={`study-${name}-${id}`}>
@@ -132,7 +132,7 @@ export function StudySolverSettingsDialog(handle: Handle<{
                   <div class="rw-solver-methods grid gap-3">
                     {solverOptionCards(`${street}-algorithm`, copy.algorithm,
                       STUDY_PRIMARY_ALGORITHMS, options.primary)}
-                    <fieldset class="rw-solver-execution">
+                    <fieldset class="rw-solver-card rw-solver-execution">
                       <legend>{copy.execution}</legend>
                       <dl class="rw-solver-options">
                         <dt>
@@ -182,8 +182,8 @@ function solverBudget(street: StudyStreet, budget: StudySolverSettings[StudyStre
   const prefix = `${street}-wasm`
   const sampledPreflop = street === 'preflop'
   return (
-    <fieldset class="rw-solver-budget grid min-w-0 gap-3 border-0 p-0 text-[12px]">
-      <legend class="mb-2 font-semibold text-text-primary">{copy.budget}</legend>
+    <fieldset class="rw-solver-card rw-solver-budget text-[12px]">
+      <legend>{copy.budget}</legend>
       <div class="grid content-start gap-1">
         <label for={`study-${prefix}-iterations`} class="text-text-secondary">{copy.iterationLimit}</label>
         <input id={`study-${prefix}-iterations`} name={`${prefix}-iterations`} type="number" inputmode="numeric"
